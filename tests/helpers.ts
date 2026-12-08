@@ -13,3 +13,8 @@ export function draftFor(seed: string, overrides: Partial<GenerationParams>): Dr
   const kinds = new KindChooser(rng.fork('kinds'), params, planned, target);
   return growLayout(rng, params, workAreaSide(params.roomCount), kinds);
 }
+
+/** Choix des types en mode auto, indépendant de la croissance du plan `d`. */
+export function kindsFor(d: Draft): KindChooser {
+  return new KindChooser(new Rng('kinds'), normalizeParams({ seed: 'kinds' }), d.connections.length, null);
+}

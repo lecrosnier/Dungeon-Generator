@@ -45,14 +45,14 @@ const CENTER_JITTER = 2;
 const TRIES_PER_ROOM = 60;
 const TRIES_PER_PARENT = 20;
 
-const SIDES: readonly Side[] = ['n', 's', 'e', 'w'];
+export const SIDES: readonly Side[] = ['n', 's', 'e', 'w'];
 const EDGE_SIDES: Record<'edge-n' | 'edge-s' | 'edge-e' | 'edge-w', Side> = {
   'edge-n': 'n',
   'edge-s': 's',
   'edge-e': 'e',
   'edge-w': 'w',
 };
-const DIRS: Record<Side, Point> = {
+export const DIRS: Record<Side, Point> = {
   n: { x: 0, y: -1 },
   s: { x: 0, y: 1 },
   e: { x: 1, y: 0 },
@@ -64,8 +64,8 @@ export function workAreaSide(roomCount: number): number {
   return Math.max(24, Math.round(Math.sqrt(roomCount * 30 * 3)));
 }
 
-const step = (p: Point, d: Point): Point => ({ x: p.x + d.x, y: p.y + d.y });
-const orientationOf = (d: Point): 'h' | 'v' => (d.y !== 0 ? 'h' : 'v');
+export const step = (p: Point, d: Point): Point => ({ x: p.x + d.x, y: p.y + d.y });
+export const orientationOf = (d: Point): 'h' | 'v' => (d.y !== 0 ? 'h' : 'v');
 
 /** Case de mur tirée le long du côté `side` de `r`, hors coins. */
 function wallCell(rng: Rng, r: Rect, side: Side): Point {
