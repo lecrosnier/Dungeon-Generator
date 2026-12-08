@@ -10,6 +10,33 @@ Node 22, via nvm :
 source ~/.nvm/nvm.sh
 ```
 
+## Lancer l'application
+
+1. Charger Node 22 dans le terminal :
+   ```bash
+   source ~/.nvm/nvm.sh
+   ```
+2. Se placer dans le dossier du projet et installer les dépendances (la première fois, ou après une mise à jour de `package.json`) :
+   ```bash
+   cd dungeon_generator
+   npm install
+   ```
+3. Démarrer le serveur de développement :
+   ```bash
+   npm run dev
+   ```
+4. Ouvrir dans le navigateur l'adresse affichée par Vite (par défaut http://localhost:5173).
+5. Arrêter le serveur avec `Ctrl+C` dans le terminal.
+
+Si Vite refuse de démarrer parce qu'un autre serveur tourne déjà sur ce projet, arrêtez l'ancien (`Ctrl+C` dans son terminal) ou utilisez l'onglet déjà ouvert sur http://localhost:5173.
+
+Pour une version statique, sans serveur de développement :
+
+```bash
+npm run build     # produit le dossier dist/
+npx vite preview  # sert dist/ sur http://localhost:4173
+```
+
 ## Commandes
 
 ```bash
