@@ -1,7 +1,13 @@
 import type { Point, Rect } from './geometry';
 
 export type RoomRole = 'entrance' | 'normal';
-export type RoomShape = { kind: 'rect'; rect: Rect };
+/** Forme d'une salle, dans son rectangle englobant `rect` (en cases). Seul `rect` est produit pour l'instant. */
+export type RoomShape =
+  | { kind: 'rect'; rect: Rect }
+  | { kind: 'round'; rect: Rect } // carré d×d, d ∈ {5,7,9}
+  | { kind: 'octagon'; rect: Rect; cut: number } // carré, coins retirés en escalier de `cut` cases
+  | { kind: 'ell'; rect: Rect; notch: Rect } // encoche retirée dans un coin
+  | { kind: 'cross'; rect: Rect; notch: { w: number; h: number } }; // quatre encoches de coin
 export type DoorKind = 'normal';
 
 export type EntrancePosition = 'edge-n' | 'edge-s' | 'edge-e' | 'edge-w' | 'edge-any' | 'center';

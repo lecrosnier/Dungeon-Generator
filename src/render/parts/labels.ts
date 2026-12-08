@@ -1,21 +1,32 @@
-import { pointKey, rectCells, type Rect } from '../../core/geometry';
+import { pointKey, type Rect } from '../../core/geometry';
 import type { Level, Room } from '../../core/model';
+import { shapeBounds, shapeCells, shapeLabelCell } from '../../core/shapes';
 import type { StylePalette } from '../styles';
 import { LABEL_FONT_FAMILY } from '../fontData';
 import { f } from '../fmt';
 
-/** Rectangle du cartouche d'une salle : centré dans la salle, largeur selon le nombre de chiffres. */
+/**
+ * Rectangle du cartouche d'une salle, largeur selon le nombre de chiffres. Centré sur le centre du
+ * rectangle englobant si la case qui le contient est la case du cartouche (toujours vrai d'un rectangle),
+ * sinon sur le centre de la case du cartouche.
+ */
 export function labelRect(room: Room): Rect {
-  const { x, y, w, h } = room.shape.rect;
+  const { x, y, w, h } = shapeBounds(room.shape);
+  const cell = shapeLabelCell(room.shape);
+  let cx = x + w / 2, cy = y + h / 2;
+  if (cell.x !== Math.floor(cx) || cell.y !== Math.floor(cy)) {
+    cx = cell.x + 0.5;
+    cy = cell.y + 0.5;
+  }
   const bw = 0.6 + 0.35 * String(room.id).length;
-  return { x: x + w / 2 - bw / 2, y: y + h / 2 - 0.45, w: bw, h: 0.9 };
+  return { x: cx - bw / 2, y: cy - 0.45, w: bw, h: 0.9 };
 }
 
-/** Cartouches de numéros, centrés dans le rectangle de chaque salle. */
+/** Cartouches de numéros, un par salle (voir `labelRect`). */
 export function labelsSvg(level: Level, palette: StylePalette, filter?: ReadonlySet<string>): string {
   let out = '';
   for (const r of level.rooms) {
-    if (filter && !rectCells(r.shape.rect).some((p) => filter.has(pointKey(p)))) continue;
+    if (filter && !shapeCells(r.shape).some((p) => filter.has(pointKey(p)))) continue;
     const lr = labelRect(r);
     const cx = lr.x + lr.w / 2, cy = lr.y + lr.h / 2;
     const text = String(r.id);

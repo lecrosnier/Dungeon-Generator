@@ -14,7 +14,7 @@ test('côté de la zone de travail', () => {
 test.each(['edge-n', 'edge-s', 'edge-e', 'edge-w'] as const)('entrée %s contre le bon bord', (entrance) => {
   for (const seed of ['a', 'b', 'c', 'd', 'e']) {
     const d = draftFor(seed, { entrance });
-    const r = d.rooms.find((r) => r.isEntrance)!.rect;
+    const r = d.rooms.find((r) => r.isEntrance)!.shape.rect;
     const b = d.bounds;
     const touches = {
       'edge-n': r.y === b.y + 1,
@@ -34,7 +34,7 @@ test.each(['edge-n', 'edge-s', 'edge-e', 'edge-w'] as const)('entrée %s contre 
 test('entrée center : la salle contient le centre de la zone à 3 cases près', () => {
   for (const seed of ['a', 'b', 'c', 'd', 'e']) {
     const d = draftFor(seed, { entrance: 'center' });
-    const r = d.rooms.find((r) => r.isEntrance)!.rect;
+    const r = d.rooms.find((r) => r.isEntrance)!.shape.rect;
     const b = d.bounds;
     // Centres en demi-cases (coordonnées doublées) pour rester en entiers.
     expect(Math.abs(2 * r.x + r.w - (2 * b.x + b.w))).toBeLessThanOrEqual(6);
@@ -64,7 +64,7 @@ test('tailles de salles et de couloirs dans les bornes', () => {
   const d = draftFor('sizes', { roomCount: 40 });
   for (const r of d.rooms) {
     const [lo, hi] = r.isEntrance ? [3, 6] : [3, 8];
-    for (const v of [r.rect.w, r.rect.h]) {
+    for (const v of [r.shape.rect.w, r.shape.rect.h]) {
       expect(v).toBeGreaterThanOrEqual(lo);
       expect(v).toBeLessThanOrEqual(hi);
     }

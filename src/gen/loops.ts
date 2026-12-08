@@ -1,4 +1,6 @@
-import type { Point, Rect, Side } from '../core/geometry';
+import { pointKey, type Point, type Rect } from '../core/geometry';
+import type { RoomShape } from '../core/model';
+import { shapeBounds, shapeCells, shapeDoorSlots, type DoorSlot } from '../core/shapes';
 import type { Rng } from '../core/rng';
 import { CORRIDOR_LENGTH, N4 } from './constants';
 import type { ConnectionKind, KindChooser } from './connectionKind';
@@ -18,21 +20,21 @@ interface LoopPlacement {
 }
 
 const same = (p: Point, q: Point) => p.x === q.x && p.y === q.y;
-const inRect = (p: Point, r: Rect) => p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h;
 const neg = (d: Point): Point => ({ x: -d.x, y: -d.y });
 const dot = (p: Point, d: Point) => p.x * d.x + p.y * d.y;
 
-/** Cases du mur `side` de `r`, hors coins, par coordonnée croissante. */
-function wallCells(r: Rect, side: Side): Point[] {
-  const cells: Point[] = [];
-  if (side === 'n' || side === 's') {
-    const y = side === 'n' ? r.y - 1 : r.y + r.h;
-    for (let x = r.x; x < r.x + r.w; x++) cells.push({ x, y });
-  } else {
-    const x = side === 'w' ? r.x - 1 : r.x + r.w;
-    for (let y = r.y; y < r.y + r.h; y++) cells.push({ x, y });
-  }
-  return cells;
+/** Géométrie d'une salle utile aux boucles, calculée une fois par salle. */
+interface RoomGeom {
+  bounds: Rect;
+  /** Emplacements de porte par côté, par position croissante. */
+  slots: Record<DoorSlot['side'], Point[]>;
+  cells: ReadonlySet<string>;
+}
+
+function roomGeom(shape: RoomShape): RoomGeom {
+  const slots: RoomGeom['slots'] = { n: [], s: [], e: [], w: [] };
+  for (const d of shapeDoorSlots(shape)) slots[d.side].push(d.at);
+  return { bounds: shapeBounds(shape), slots, cells: new Set(shapeCells(shape).map(pointKey)) };
 }
 
 /** Une porte libre : case vide (jamais une porte existante) dont seuls les voisins `linked` sont praticables. */
@@ -46,12 +48,12 @@ function doorIsFree(map: FloorMap, at: Point, linked: readonly Point[]): boolean
   return true;
 }
 
-function firstDirect(map: FloorMap, a: Rect, b: Rect): LoopPlacement | null {
+function firstDirect(map: FloorMap, a: RoomGeom, b: RoomGeom): LoopPlacement | null {
   for (const side of SIDES) {
     const dir = DIRS[side];
-    for (const at of wallCells(a, side)) {
+    for (const at of a.slots[side]) {
       const beyond = step(at, dir);
-      if (!inRect(beyond, b)) continue;
+      if (!b.cells.has(pointKey(beyond))) continue;
       if (doorIsFree(map, at, [step(at, neg(dir)), beyond])) {
         return { kind: 'direct', doors: [{ at, orientation: orientationOf(dir) }] };
       }
@@ -89,15 +91,15 @@ function corridorBetween(da: Point, va: Point, db: Point, vb: Point): Point[] | 
   return cells;
 }
 
-function firstCorridor(map: FloorMap, a: Rect, b: Rect): LoopPlacement | null {
+function firstCorridor(map: FloorMap, a: RoomGeom, b: RoomGeom): LoopPlacement | null {
   const geometries: CorridorGeometry[] = [];
   for (const sa of SIDES) {
     const va = DIRS[sa];
-    const doorsA = wallCells(a, sa);
+    const doorsA = a.slots[sa];
     for (const sb of SIDES) {
       if (sb === sa) continue;
       const vb = DIRS[sb];
-      const doorsB = wallCells(b, sb);
+      const doorsB = b.slots[sb];
       for (const da of doorsA) {
         for (const db of doorsB) {
           const cells = corridorBetween(da, va, db, vb);
@@ -124,7 +126,7 @@ function firstCorridor(map: FloorMap, a: Rect, b: Rect): LoopPlacement | null {
   return null;
 }
 
-function firstPlacement(map: FloorMap, a: Rect, b: Rect, order: readonly ConnectionKind[]): LoopPlacement | null {
+function firstPlacement(map: FloorMap, a: RoomGeom, b: RoomGeom, order: readonly ConnectionKind[]): LoopPlacement | null {
   for (const kind of order) {
     const p = kind === 'direct' ? firstDirect(map, a, b) : firstCorridor(map, a, b);
     if (p) return p;
@@ -132,7 +134,8 @@ function firstPlacement(map: FloorMap, a: Rect, b: Rect, order: readonly Connect
   return null;
 }
 
-function tooFar(a: Rect, b: Rect): boolean {
+function tooFar(ra: RoomGeom, rb: RoomGeom): boolean {
+  const a = ra.bounds, b = rb.bounds;
   const gx = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
   const gy = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
   return Math.max(gx, gy) > MAX_GAP;
@@ -151,13 +154,14 @@ export function addLoops(rng: Rng, draft: Draft, count: number, kinds: KindChoos
   kinds.beginLoops(count);
   const { map, rooms } = draft;
   const n = rooms.length;
-  const rectOf = (i: number): Rect => (rooms[i] as DraftRoom).rect;
+  const geoms = rooms.map((r: DraftRoom) => roomGeom(r.shape));
+  const geomOf = (i: number): RoomGeom => geoms[i] as RoomGeom;
   const directOk: boolean[] = new Array<boolean>(n * n).fill(false);
   const corridorOk: boolean[] = new Array<boolean>(n * n).fill(false);
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
-      const a = rectOf(i);
-      const b = rectOf(j);
+      const a = geomOf(i);
+      const b = geomOf(j);
       if (tooFar(a, b)) continue;
       directOk[i * n + j] = firstDirect(map, a, b) !== null;
       corridorOk[i * n + j] = firstCorridor(map, a, b) !== null;
@@ -196,7 +200,7 @@ export function addLoops(rng: Rng, draft: Draft, count: number, kinds: KindChoos
       const [i, j] = rng.weighted(pairs, weights);
       const k = i * n + j;
       const order = kinds.next().filter((kind) => allowed.includes(kind));
-      const placement = firstPlacement(map, rectOf(i), rectOf(j), order);
+      const placement = firstPlacement(map, geomOf(i), geomOf(j), order);
       if (!placement) {
         for (const kind of order) (kind === 'direct' ? directOk : corridorOk)[k] = false;
         continue;

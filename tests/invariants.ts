@@ -1,5 +1,6 @@
-import { pointKey, rectCells, type Point, type Rect } from '../src/core/geometry';
+import { pointKey, type Point, type Rect } from '../src/core/geometry';
 import type { Dungeon, GenerationParams, Level } from '../src/core/model';
+import { shapeBounds, shapeCells } from '../src/core/shapes';
 
 const N4: readonly Point[] = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }];
 const N8: readonly Point[] = [...N4, { x: -1, y: -1 }, { x: 1, y: -1 }, { x: -1, y: 1 }, { x: 1, y: 1 }];
@@ -29,7 +30,7 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
       errors.push(`case ${fmt(c)} de ${ownerName(o)} hors de la zone moins la marge`);
     }
   };
-  for (const r of level.rooms) for (const c of rectCells(r.shape.rect)) claim(c, { kind: 'room', id: r.id, index: 0 });
+  for (const r of level.rooms) for (const c of shapeCells(r.shape)) claim(c, { kind: 'room', id: r.id, index: 0 });
   for (const co of level.corridors) co.cells.forEach((c, index) => claim(c, { kind: 'corridor', id: co.id, index }));
   const at = (c: Point) => floor.get(pointKey(c));
 
@@ -149,7 +150,7 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
   for (const dr of level.doors) if (!dr.outside && !usedDoors.has(dr.id)) errors.push(`porte ${dr.id} sans connexion`);
   const out = outside[0];
   if (entrance && out) {
-    const r = entrance.shape.rect;
+    const r = shapeBounds(entrance.shape);
     checkDoor(out.id, [room(entrance.id)], 'porte extérieure');
     const touches = {
       n: r.y === b.y + 1,

@@ -1,4 +1,5 @@
-import { pointKey, rectCells } from '../../core/geometry';
+import { pointKey } from '../../core/geometry';
+import { shapeCells } from '../../core/shapes';
 import type { Door, Level } from '../../core/model';
 import type { StylePalette } from '../styles';
 import { f } from '../fmt';
@@ -32,7 +33,7 @@ export function doorsSvg(level: Level, palette: StylePalette, filter?: ReadonlyS
     if (d.outside) {
       if (!inside) {
         inside = new Set<string>();
-        for (const r of level.rooms) for (const p of rectCells(r.shape.rect)) inside.add(pointKey(p));
+        for (const r of level.rooms) for (const p of shapeCells(r.shape)) inside.add(pointKey(p));
         for (const c of level.corridors) for (const p of c.cells) inside.add(pointKey(p));
       }
       const { dx, dy } = inwardOf(d, inside);

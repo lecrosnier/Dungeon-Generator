@@ -1,5 +1,6 @@
-import { pointKey, rectCells, type Point, type Rect } from '../core/geometry';
+import { pointKey, type Point, type Rect } from '../core/geometry';
 import type { Level } from '../core/model';
+import { shapeCells } from '../core/shapes';
 
 export interface RenderGeometry {
   isFloor(x: number, y: number): boolean;
@@ -30,7 +31,7 @@ export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>): 
     floor.add(k);
     if (room) roomCells.add(k);
   };
-  for (const r of level.rooms) for (const p of rectCells(r.shape.rect)) add(p, true);
+  for (const r of level.rooms) for (const p of shapeCells(r.shape)) add(p, true);
   for (const c of level.corridors) for (const p of c.cells) add(p, false);
   for (const d of level.doors) add(d.at, false);
 

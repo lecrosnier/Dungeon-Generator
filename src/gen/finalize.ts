@@ -27,7 +27,7 @@ export function finalize(draft: Draft, params: GenerationParams, warnings: Gener
   const rooms: Room[] = order.map((key, i) => {
     const r = draft.rooms[key];
     if (!r) throw new Error(`finalize: salle ${key} absente`);
-    return { id: i + 1, shape: { kind: 'rect', rect: r.rect }, role: r.isEntrance ? 'entrance' : 'normal', depth: depthByKey[key] as number };
+    return { id: i + 1, shape: r.shape, role: r.isEntrance ? 'entrance' : 'normal', depth: depthByKey[key] as number };
   });
 
   const doors: Door[] = [];

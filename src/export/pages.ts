@@ -1,6 +1,7 @@
 import type { Point, Rect } from '../core/geometry';
-import { pointKey, rectCells } from '../core/geometry';
+import { pointKey } from '../core/geometry';
 import type { GenerationParams, Level } from '../core/model';
+import { shapeBounds, shapeCells } from '../core/shapes';
 import { GENERATOR_VERSION } from '../core/version';
 import { t } from '../i18n';
 import { f } from '../render/fmt';
@@ -196,11 +197,11 @@ export function roomFloorFilter(level: Level, roomId: number): Set<string> {
   const room = level.rooms.find((r) => r.id === roomId);
   const out = new Set<string>();
   if (!room) return out;
-  const rect = room.shape.rect;
-  for (const c of rectCells(rect)) out.add(pointKey(c));
-  const inRect = (p: Point) => p.x >= rect.x && p.y >= rect.y && p.x < rect.x + rect.w && p.y < rect.y + rect.h;
+  const cells = new Set(shapeCells(room.shape).map(pointKey));
+  for (const k of cells) out.add(k);
+  const inRoom = (p: Point) => cells.has(pointKey(p));
   const touches = (p: Point) =>
-    inRect(p) || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inRect({ x: p.x + dx!, y: p.y + dy! }));
+    inRoom(p) || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inRoom({ x: p.x + dx!, y: p.y + dy! }));
   const doors = level.doors.filter((d) => touches(d.at));
   const corridorCells = new Set<string>();
   for (const c of level.corridors) for (const p of c.cells) corridorCells.add(pointKey(p));
@@ -251,7 +252,8 @@ export function roomPages(level: Level, paper: PaperId, cellMm: number, mask: bo
   const rooms = [...level.rooms].sort((a, b) => a.id - b.id);
   for (const room of rooms) {
     const floorFilter = mask ? roomFloorFilter(level, room.id) : undefined;
-    const frame = floorFilter ? maskedFrame(room.shape.rect, floorFilter) : expand(room.shape.rect, 2);
+    const bounds = shapeBounds(room.shape);
+    const frame = floorFilter ? maskedFrame(bounds, floorFilter) : expand(bounds, 2);
     const withFilter = (p: PageSpec): PageSpec => (floorFilter ? { ...p, floorFilter } : p);
     const fit = sheets(paper)
       .map((s) => gridFor(s, cellMm))

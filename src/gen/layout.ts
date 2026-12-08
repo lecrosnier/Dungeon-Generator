@@ -1,5 +1,6 @@
-import { rectCells, type Point, type Rect, type Side } from '../core/geometry';
-import type { EntrancePosition, GenerationParams } from '../core/model';
+import type { Point, Rect, Side } from '../core/geometry';
+import type { EntrancePosition, GenerationParams, RoomShape } from '../core/model';
+import { shapeCells, shapeDoorSlots } from '../core/shapes';
 import type { Rng } from '../core/rng';
 import type { ConnectionKind, KindChooser } from './connectionKind';
 import { FloorMap } from './floormap';
@@ -8,7 +9,7 @@ import { CORRIDOR_LENGTH } from './constants';
 export interface DraftRoom {
   /** Ordre de création (entrée = 0). */
   key: number;
-  rect: Rect;
+  shape: RoomShape;
   isEntrance: boolean;
 }
 
@@ -67,30 +68,30 @@ export function workAreaSide(roomCount: number): number {
 export const step = (p: Point, d: Point): Point => ({ x: p.x + d.x, y: p.y + d.y });
 export const orientationOf = (d: Point): 'h' | 'v' => (d.y !== 0 ? 'h' : 'v');
 
-/** Case de mur tirée le long du côté `side` de `r`, hors coins. */
-function wallCell(rng: Rng, r: Rect, side: Side): Point {
-  switch (side) {
-    case 'n': return { x: r.x + rng.int(0, r.w - 1), y: r.y - 1 };
-    case 's': return { x: r.x + rng.int(0, r.w - 1), y: r.y + r.h };
-    case 'w': return { x: r.x - 1, y: r.y + rng.int(0, r.h - 1) };
-    case 'e': return { x: r.x + r.w, y: r.y + rng.int(0, r.h - 1) };
-  }
+/**
+ * Case de mur tirée parmi les emplacements de porte du côté `side` de la forme (un seul tirage ;
+ * pour un rectangle : position uniforme le long du côté, hors coins). Null si le côté n'en a aucun.
+ */
+function wallCell(rng: Rng, shape: RoomShape, side: Side): Point | null {
+  const slots = shapeDoorSlots(shape).filter((d) => d.side === side);
+  if (slots.length === 0) return null;
+  return (slots[rng.int(0, slots.length - 1)] as (typeof slots)[number]).at;
 }
 
-/** Rectangle w×h commençant juste après `door` dans la direction `dir` et couvrant sa ligne/colonne. */
-function rectBeyond(rng: Rng, door: Point, dir: Point, w: number, h: number): Rect {
+/** Salle rectangulaire w×h commençant juste après `door` dans la direction `dir` et couvrant sa ligne/colonne. */
+function rectBeyond(rng: Rng, door: Point, dir: Point, w: number, h: number): RoomShape {
   const first = step(door, dir);
   if (dir.y !== 0) {
-    return { x: door.x - rng.int(0, w - 1), y: dir.y < 0 ? first.y - h + 1 : first.y, w, h };
+    return { kind: 'rect', rect: { x: door.x - rng.int(0, w - 1), y: dir.y < 0 ? first.y - h + 1 : first.y, w, h } };
   }
-  return { x: dir.x < 0 ? first.x - w + 1 : first.x, y: door.y - rng.int(0, h - 1), w, h };
+  return { kind: 'rect', rect: { x: dir.x < 0 ? first.x - w + 1 : first.x, y: door.y - rng.int(0, h - 1), w, h } };
 }
 
 export function placeEntrance(
   rng: Rng,
   map: FloorMap,
   entrance: EntrancePosition,
-): { room: Rect; door: DraftDoor } {
+): { room: RoomShape; door: DraftDoor } {
   const b = map.bounds;
   const w = rng.int(ENTRANCE_SIZE[0], ENTRANCE_SIZE[1]);
   const h = rng.int(ENTRANCE_SIZE[0], ENTRANCE_SIZE[1]);
@@ -115,14 +116,17 @@ export function placeEntrance(
       room = { x: side === 'w' ? b.x + 1 : b.x + b.w - 1 - w, y, w, h };
     }
   }
+  const shape: RoomShape = { kind: 'rect', rect: room };
   // Bord : la case de mur du côté du bord est la case de marge, face à la salle.
-  const door: DraftDoor = { at: wallCell(rng, room, side), orientation: orientationOf(DIRS[side]), outside: true };
-  map.place(rectCells(room), [door.at]);
-  return { room, door };
+  const at = wallCell(rng, shape, side);
+  if (!at) throw new Error('placeEntrance: aucun emplacement de porte');
+  const door: DraftDoor = { at, orientation: orientationOf(DIRS[side]), outside: true };
+  map.place(shapeCells(shape), [door.at]);
+  return { room: shape, door };
 }
 
 interface Placement {
-  room: Rect;
+  room: RoomShape;
   /** Sol à poser : salle puis couloir éventuel. */
   floor: Point[];
   doors: DraftDoor[];
@@ -130,12 +134,14 @@ interface Placement {
 }
 
 /** Un essai de salle fille accrochée à `parent` ; null si la règle d'écart ou la zone est violée. */
-function tryPlace(rng: Rng, map: FloorMap, parent: Rect, kind: ConnectionKind, maxSize: number): Placement | null {
+function tryPlace(rng: Rng, map: FloorMap, parent: RoomShape, kind: ConnectionKind, maxSize: number): Placement | null {
   const side = rng.pick(SIDES);
   const w = rng.int(ROOM_SIZE[0], maxSize);
   const h = rng.int(ROOM_SIZE[0], maxSize);
   let dir = DIRS[side];
-  let last = wallCell(rng, parent, side);
+  const start = wallCell(rng, parent, side);
+  if (!start) return null;
+  let last = start;
   const doors: DraftDoor[] = [{ at: last, orientation: orientationOf(dir) }];
   let corridor: Point[] | undefined;
   if (kind === 'corridor') {
@@ -152,7 +158,7 @@ function tryPlace(rng: Rng, map: FloorMap, parent: Rect, kind: ConnectionKind, m
     doors.push({ at: last, orientation: orientationOf(dir) });
   }
   const room = rectBeyond(rng, last, dir, w, h);
-  const floor = corridor ? [...rectCells(room), ...corridor] : rectCells(room);
+  const floor = corridor ? [...shapeCells(room), ...corridor] : shapeCells(room);
   // Une case déjà porte (ex. la porte extérieure d'une entrée centrale) n'est jamais réutilisée.
   if (doors.some((d) => map.isDoor(d.at))) return null;
   if (!map.canPlace(floor, doors.map((d) => d.at))) return null;
@@ -163,7 +169,7 @@ export function growLayout(rng: Rng, params: GenerationParams, side: number, kin
   const bounds: Rect = { x: 0, y: 0, w: side, h: side };
   const map = new FloorMap(bounds);
   const entrance = placeEntrance(rng, map, params.entrance);
-  const rooms: DraftRoom[] = [{ key: 0, rect: entrance.room, isEntrance: true }];
+  const rooms: DraftRoom[] = [{ key: 0, shape: entrance.room, isEntrance: true }];
   const connections: DraftConnection[] = [];
   const degree: number[] = [0];
   const exhausted: boolean[] = [false];
@@ -181,7 +187,7 @@ export function growLayout(rng: Rng, params: GenerationParams, side: number, kin
         budget--;
         // Taille maximale réduite au fil des essais : les petites salles se glissent là où les grandes échouent.
         const maxSize = ROOM_SIZE[1] - Math.floor((i * (ROOM_SIZE[1] - ROOM_SIZE[0])) / TRIES_PER_PARENT);
-        const placement = tryPlace(rng, map, parent.rect, kind, maxSize);
+        const placement = tryPlace(rng, map, parent.shape, kind, maxSize);
         if (placement) placed = { kind, placement };
       }
       if (placed) break;
@@ -195,7 +201,7 @@ export function growLayout(rng: Rng, params: GenerationParams, side: number, kin
     map.place(placement.floor, placement.doors.map((d) => d.at));
     kinds.record(kind);
     const key = rooms.length;
-    rooms.push({ key, rect: placement.room, isEntrance: false });
+    rooms.push({ key, shape: placement.room, isEntrance: false });
     degree[parent.key] = (degree[parent.key] ?? 0) + 1;
     degree[key] = 1;
     exhausted[key] = false;

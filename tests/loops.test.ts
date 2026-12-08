@@ -62,8 +62,8 @@ test('boucles : portes uniques, adjacentes à ce qu’elles relient, couloirs va
     for (const c of d.connections.slice(tree)) {
       expect(c.isLoop).toBe(true);
       expect(c.a).toBeLessThan(c.b);
-      const ra = d.rooms[c.a]!.rect;
-      const rb = d.rooms[c.b]!.rect;
+      const ra = d.rooms[c.a]!.shape.rect;
+      const rb = d.rooms[c.b]!.shape.rect;
       for (const dr of c.doors) expect(d.map.isDoor(dr.at)).toBe(true);
       if (c.kind === 'direct') {
         expect(c.doors).toHaveLength(1);
