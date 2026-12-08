@@ -1,0 +1,135 @@
+import { expect, test } from 'vitest';
+import { normalizeParams } from '../src/core/params';
+import { hashString } from '../src/core/rng';
+import { roomPages } from '../src/export/pages';
+import { generate } from '../src/gen/generate';
+import { STYLE_IDS, normalizeRender } from '../src/render/options';
+import { renderLevel } from '../src/render/svg';
+
+// Empreintes figées avant le refactor des formes : un refactor ne doit faire bouger aucun plan ni aucun SVG.
+// Seuls les niveaux sont hachés, pour que l'ajout de paramètres de génération ne change pas ces valeurs.
+
+const fp = (s: string): string => hashString(s).map((n) => n.toString(16).padStart(8, '0')).join('');
+
+const SEEDS = ['a', 'b', 'c', 'grand', 'centre'] as const;
+
+function levelsPrints(seed: string): string[] {
+  const out: string[] = [];
+  for (const roomCount of [12, 40]) {
+    for (const entrance of ['edge-s', 'center'] as const) {
+      for (const connectionPreference of ['corridor', 'direct'] as const) {
+        const d = generate(normalizeParams({ seed, roomCount, entrance, connectionPreference }));
+        out.push(`${roomCount}/${entrance}/${connectionPreference} ${fp(JSON.stringify(d.levels))}`);
+      }
+    }
+  }
+  return out;
+}
+
+test('empreintes de génération : seed a', () => {
+  expect(levelsPrints(SEEDS[0])).toMatchInlineSnapshot(`
+    [
+      "12/edge-s/corridor e1eca73ff85294d6a9029df04547d85e",
+      "12/edge-s/direct c0224fe71c1caaaaa4b177322748d746",
+      "12/center/corridor 26ef9c4a7d4e7e6f8536ee64b3ec9a58",
+      "12/center/direct 92c68f52efdc9636dd24d994cc6a7291",
+      "40/edge-s/corridor 9c0c4191b1dcc50d4a2e7db52265e935",
+      "40/edge-s/direct 4e2b60f10272e0a4d238827274cc819e",
+      "40/center/corridor 4ca273c61553e316ffb68557f22684f1",
+      "40/center/direct 3d2dfc827149fb0903357a3de7ad4eb3",
+    ]
+  `);
+});
+test('empreintes de génération : seed b', () => {
+  expect(levelsPrints(SEEDS[1])).toMatchInlineSnapshot(`
+    [
+      "12/edge-s/corridor 02dd60ae973620ccd5a15e1fe66aceef",
+      "12/edge-s/direct 271b3efe1a54e4deb4ca86a566fcbe7e",
+      "12/center/corridor b85feea84e21b39267fbbe8130dfff9f",
+      "12/center/direct f0a8007852626eea3f03f61d34bc5d6d",
+      "40/edge-s/corridor f7db9ab7ba7786efba916f74cf04b4f5",
+      "40/edge-s/direct c378a4d800f939747c3cecb96ba1aaef",
+      "40/center/corridor 6c389eb3ce10d3294fea87f7bef751ea",
+      "40/center/direct e62bf5fb290ee1563072483f96e55694",
+    ]
+  `);
+});
+test('empreintes de génération : seed c', () => {
+  expect(levelsPrints(SEEDS[2])).toMatchInlineSnapshot(`
+    [
+      "12/edge-s/corridor 94e89d92a6f82bab84c96c539641b5d1",
+      "12/edge-s/direct 1ba139c6f03d05ee5a4a8717c6345dd1",
+      "12/center/corridor cadff9bf06d76289daa510e8c79705bf",
+      "12/center/direct 7b081a401773e157fbd6c48628c90b42",
+      "40/edge-s/corridor 7d22dcd0db7cc5ec4e9e1cdf6fa91b42",
+      "40/edge-s/direct b67f8f0808a3e94187c904e376ddbf28",
+      "40/center/corridor a32160faeb0833c9f8d89295d6eb13d5",
+      "40/center/direct 60b4dc2201ec01c0d7c0b1f0dd68eed0",
+    ]
+  `);
+});
+test('empreintes de génération : seed grand', () => {
+  expect(levelsPrints(SEEDS[3])).toMatchInlineSnapshot(`
+    [
+      "12/edge-s/corridor 45cfda91a5a5863774a4ba957c085c7b",
+      "12/edge-s/direct a95c46efd1e936c1f4d47f77b954e18e",
+      "12/center/corridor 1127a46979a5235d1d87483934d30a7b",
+      "12/center/direct 2e682f0a45887887cac1937bbb775878",
+      "40/edge-s/corridor f75e91d95d21a2fe214cbc94382e6e65",
+      "40/edge-s/direct d8c0d43932c7999e0aa0be31c7fe1157",
+      "40/center/corridor 96f2e17a35f46c35f0c67362dcea5785",
+      "40/center/direct 63a87cf6736775e7c7fa6760c07fc5f8",
+    ]
+  `);
+});
+test('empreintes de génération : seed centre', () => {
+  expect(levelsPrints(SEEDS[4])).toMatchInlineSnapshot(`
+    [
+      "12/edge-s/corridor 32bc8966bc2aa8284f4e7798cdc7edb1",
+      "12/edge-s/direct 96f047159e28892cf54bfabd514ba281",
+      "12/center/corridor cb757052b3c9d0aa7bf555087723b94a",
+      "12/center/direct 4d2c39d404b2da94f2b0ca4f1034ff39",
+      "40/edge-s/corridor f1a14310e5db7bee253929ab2d7c4cc5",
+      "40/edge-s/direct 6da0cc6d6dc330b6cb85b9544803d80e",
+      "40/center/corridor c81abba04beb4fc4c337fd5b27623870",
+      "40/center/direct 101e79d268a36b0d5c0206ccb9ba5b69",
+    ]
+  `);
+});
+
+test('empreintes de rendu : les 4 styles', () => {
+  const level = generate(normalizeParams({ seed: 'rendu', roomCount: 20 })).levels[0]!;
+  const prints = STYLE_IDS.flatMap((style) =>
+    [false, true].map((rockTone) => `${style}${rockTone ? '+roche' : ''} ${fp(renderLevel(level, 'rendu', normalizeRender({ style, rockTone })))}`),
+  );
+  expect(prints).toMatchInlineSnapshot(`
+    [
+      "ink-woven efffd9523528835ab29641c55e4ae356",
+      "ink-woven+roche ec587ef80f28029b4a14deca4c8f918f",
+      "ink-chaotic 84ddd1763e8a68460cc8ec46b9d49640",
+      "ink-chaotic+roche e096fb44146e505f32d420122e91d8ff",
+      "plain 4207569de76af3f7f806d72eb19f8fb7",
+      "plain+roche 7ebb95876adc12c5558832c3c3edded4",
+      "blueprint 011c4b66b173a60266bf4613783ed1b1",
+      "blueprint+roche 011c4b66b173a60266bf4613783ed1b1",
+    ]
+  `);
+});
+
+test('empreintes des pages de salle (masquées ou non) et du rendu masqué', () => {
+  const level = generate(normalizeParams({ seed: 'rendu', roomCount: 20 })).levels[0]!;
+  const pages = (mask: boolean) =>
+    roomPages(level, 'a4', 10, mask).map((p) => ({ ...p, floorFilter: p.floorFilter ? [...p.floorFilter].sort() : null }));
+  const masked = roomPages(level, 'a4', 10, true)[3]!;
+  const svg = renderLevel(level, 'rendu', normalizeRender({ style: 'plain' }), {
+    view: masked.view,
+    floorFilter: masked.floorFilter!,
+  });
+  expect([fp(JSON.stringify(pages(false))), fp(JSON.stringify(pages(true))), fp(svg)]).toMatchInlineSnapshot(`
+    [
+      "51f4041be80872d4c765289da12cbea9",
+      "5d3bf4a0fb5d123152c885e4740e76d2",
+      "fb98f80a56b64b202babc0f63c418267",
+    ]
+  `);
+});
