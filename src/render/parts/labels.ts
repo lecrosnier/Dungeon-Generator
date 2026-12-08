@@ -1,19 +1,25 @@
-import { pointKey, rectCells } from '../../core/geometry';
-import type { Level } from '../../core/model';
+import { pointKey, rectCells, type Rect } from '../../core/geometry';
+import type { Level, Room } from '../../core/model';
 import type { StylePalette } from '../styles';
 import { LABEL_FONT_FAMILY } from '../fontData';
 import { f } from '../fmt';
+
+/** Rectangle du cartouche d'une salle : centré dans la salle, largeur selon le nombre de chiffres. */
+export function labelRect(room: Room): Rect {
+  const { x, y, w, h } = room.shape.rect;
+  const bw = 0.6 + 0.35 * String(room.id).length;
+  return { x: x + w / 2 - bw / 2, y: y + h / 2 - 0.45, w: bw, h: 0.9 };
+}
 
 /** Cartouches de numéros, centrés dans le rectangle de chaque salle. */
 export function labelsSvg(level: Level, palette: StylePalette, filter?: ReadonlySet<string>): string {
   let out = '';
   for (const r of level.rooms) {
     if (filter && !rectCells(r.shape.rect).some((p) => filter.has(pointKey(p)))) continue;
-    const { x, y, w, h } = r.shape.rect;
-    const cx = x + w / 2, cy = y + h / 2;
+    const lr = labelRect(r);
+    const cx = lr.x + lr.w / 2, cy = lr.y + lr.h / 2;
     const text = String(r.id);
-    const bw = 0.6 + 0.35 * text.length;
-    out += `<g class="label"><rect x="${f(cx - bw / 2)}" y="${f(cy - 0.45)}" width="${f(bw)}" height="0.9" fill="${palette.paper}" stroke="${palette.ink}" stroke-width="0.08"/>`
+    out += `<g class="label"><rect x="${f(lr.x)}" y="${f(lr.y)}" width="${f(lr.w)}" height="0.9" fill="${palette.paper}" stroke="${palette.ink}" stroke-width="0.08"/>`
       + `<text x="${f(cx)}" y="${f(cy + 0.03)}">${text}</text></g>`;
   }
   if (!out) return '';

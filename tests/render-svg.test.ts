@@ -82,11 +82,6 @@ test('Plan bleu : fond bleu, murs plus soutenus que le fond', () => {
   expect(renderLevel(level, 'r', normalizeRender({ style: 'blueprint' }))).toContain(b.rock);
 });
 
-test('styles encrés : repli sur Sobre jusqu’à la tâche 4', () => {
-  expect(getStyle('ink-woven').id).toBe('plain');
-  expect(getStyle('ink-chaotic').id).toBe('plain');
-});
-
 test('floorFilter : portes et cartouches limités au filtre', () => {
   const room = level.rooms[0]!;
   const filter = new Set<string>();

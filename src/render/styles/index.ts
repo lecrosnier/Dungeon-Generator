@@ -3,6 +3,8 @@ import type { Rng } from '../../core/rng';
 import type { RenderGeometry } from '../geometry';
 import type { RenderOptions, StyleId } from '../options';
 import { blueprintStyle } from './blueprint';
+import { inkChaotic } from './inkChaotic';
+import { inkWoven } from './inkWoven';
 import { plainStyle } from './plain';
 
 export interface StyleContext {
@@ -39,7 +41,13 @@ export function rockCellsAt(geom: RenderGeometry, d: number): { x: number; y: nu
   return out;
 }
 
-// Les styles encrés arrivent à la tâche 4 : en attendant, repli sur Sobre.
+const STYLES: Record<StyleId, RenderStyle> = {
+  'ink-woven': inkWoven,
+  'ink-chaotic': inkChaotic,
+  plain: plainStyle,
+  blueprint: blueprintStyle,
+};
+
 export function getStyle(id: StyleId): RenderStyle {
-  return id === 'blueprint' ? blueprintStyle : plainStyle;
+  return STYLES[id];
 }
