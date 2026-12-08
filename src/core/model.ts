@@ -1,7 +1,7 @@
 import type { Point, Rect } from './geometry';
 
 export type RoomRole = 'entrance' | 'normal';
-/** Forme d'une salle, dans son rectangle englobant `rect` (en cases). Seul `rect` est produit pour l'instant. */
+/** Forme d'une salle, dans son rectangle englobant `rect` (en cases). */
 export type RoomShape =
   | { kind: 'rect'; rect: Rect }
   | { kind: 'round'; rect: Rect } // carré d×d, d ∈ {5,7,9}
@@ -19,11 +19,16 @@ export interface GenerationParams {
   corridorCount: 'auto' | number;
   entrance: EntrancePosition;
   loopRate: number;
+  /** Formes des salles : rectangles seuls, ou formes variées (§5.1). */
+  roomShapes: 'rect' | 'varied';
+  /** Salles rondes : auto (0 en rect, tirage en varied) ou nombre imposé (§5.4). */
+  roundRooms: 'auto' | number;
 }
 
 export type GenerationWarning =
   | { code: 'rooms-short'; placed: number; requested: number }
-  | { code: 'corridors-off'; actual: number; target: number };
+  | { code: 'corridors-off'; actual: number; target: number }
+  | { code: 'round-short'; placed: number; requested: number };
 
 export interface Dungeon {
   generatorVersion: number;

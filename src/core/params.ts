@@ -7,6 +7,8 @@ export const DEFAULT_PARAMS: Omit<GenerationParams, 'seed'> = {
   corridorCount: 'auto',
   entrance: 'edge-s',
   loopRate: 0.15,
+  roomShapes: 'rect',
+  roundRooms: 'auto',
 };
 
 const ENTRANCES: readonly EntrancePosition[] = ['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'];
@@ -28,6 +30,10 @@ export function normalizeParams(p: Partial<GenerationParams>): GenerationParams 
     typeof p.corridorCount === 'number' && Number.isInteger(p.corridorCount) && p.corridorCount >= 0
       ? p.corridorCount
       : 'auto';
+  // Comme le nombre de couloirs : entier ≥ 0, non borné par le nombre de salles (le maximum de 0 à
+  // nombre de salles est celui du contrôle d'interface) ; au-delà, la génération avertit (round-short).
+  const roundRooms =
+    typeof p.roundRooms === 'number' && Number.isInteger(p.roundRooms) && p.roundRooms >= 0 ? p.roundRooms : 'auto';
   return {
     seed: typeof p.seed === 'string' ? p.seed : '',
     roomCount,
@@ -35,6 +41,8 @@ export function normalizeParams(p: Partial<GenerationParams>): GenerationParams 
     corridorCount,
     entrance: ENTRANCES.find((e) => e === p.entrance) ?? DEFAULT_PARAMS.entrance,
     loopRate,
+    roomShapes: p.roomShapes === 'varied' ? 'varied' : 'rect',
+    roundRooms,
   };
 }
 
@@ -51,6 +59,8 @@ export function paramsToQuery(p: GenerationParams): string {
   q.set('corr', String(p.corridorCount));
   q.set('entry', p.entrance);
   q.set('loops', String(p.loopRate));
+  q.set('shapes', p.roomShapes);
+  q.set('round', String(p.roundRooms));
   q.set('v', String(GENERATOR_VERSION));
   return q.toString();
 }
@@ -65,6 +75,7 @@ function parseNumber(s: string | null): number | undefined {
 export function paramsFromQuery(q: string): { params: GenerationParams; version: number | null } {
   const sp = new URLSearchParams(q);
   const corr = sp.get('corr');
+  const round = sp.get('round');
   const v = parseNumber(sp.get('v'));
   const partial: Partial<GenerationParams> = {
     seed: sp.get('seed') ?? '',
@@ -73,6 +84,8 @@ export function paramsFromQuery(q: string): { params: GenerationParams; version:
     corridorCount: corr === 'auto' || corr === null ? 'auto' : parseNumber(corr),
     entrance: sp.get('entry') as EntrancePosition,
     loopRate: parseNumber(sp.get('loops')),
+    roomShapes: sp.get('shapes') === 'varied' ? 'varied' : 'rect',
+    roundRooms: round === 'auto' || round === null ? 'auto' : parseNumber(round),
   };
   return { params: normalizeParams(partial), version: v !== undefined && Number.isInteger(v) ? v : null };
 }

@@ -143,3 +143,14 @@ test('KindChooser : le type de repli est l\'autre type', () => {
     expect(fallback).not.toBe(want);
   }
 });
+
+test.each(['edge-n', 'edge-s', 'edge-e', 'edge-w', 'center'] as const)('varied : l\'entrée %s prend aussi des formes non rectangulaires', (entrance) => {
+  const kinds = new Set<string>();
+  for (let i = 0; i < 60; i++) {
+    const d = draftFor('ve' + i, { entrance, roomShapes: 'varied' });
+    const e = d.rooms[0]!;
+    kinds.add(e.shape.kind);
+    expect(d.map.isDoor(d.entranceDoor.at)).toBe(true);
+  }
+  expect(kinds.size).toBeGreaterThan(1);
+});

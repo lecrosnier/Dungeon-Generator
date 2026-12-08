@@ -52,6 +52,7 @@ export const fr = {
   'error.export': 'L\'export a échoué : {message}',
   'warning.roomsShort': '{placed} salles placées sur {requested} demandées',
   'warning.corridorsOff': '{actual} couloirs au lieu des {target} visés',
+  'warning.roundShort': '{requested} salles rondes demandées, {placed} posées',
   'format.percent': '{value} %',
   'error.generation': 'La génération a échoué : {message}',
   'warning.version':

@@ -40,6 +40,10 @@ export function generate(input: GenerationParams): Dungeon {
   if (target !== null && Math.abs(corridors - target) > 1) {
     warnings.push({ code: 'corridors-off', actual: corridors, target });
   }
+  if (params.roundRooms !== 'auto') {
+    const rounds = draft.rooms.filter((r) => r.shape.kind === 'round').length;
+    if (rounds < params.roundRooms) warnings.push({ code: 'round-short', placed: rounds, requested: params.roundRooms });
+  }
   return finalize(draft, params, warnings);
 }
 

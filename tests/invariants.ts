@@ -1,6 +1,6 @@
 import { pointKey, type Point, type Rect } from '../src/core/geometry';
 import type { Dungeon, GenerationParams, Level } from '../src/core/model';
-import { shapeBounds, shapeCells } from '../src/core/shapes';
+import { shapeBounds, shapeCells, shapeDoorSlots } from '../src/core/shapes';
 
 const N4: readonly Point[] = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }];
 const N8: readonly Point[] = [...N4, { x: -1, y: -1 }, { x: 1, y: -1 }, { x: -1, y: 1 }, { x: 1, y: 1 }];
@@ -92,6 +92,8 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
   }
   const corridorById = new Map(level.corridors.map((c) => [c.id, c]));
   const roomById = new Map(level.rooms.map((r) => [r.id, r]));
+  // Emplacements de porte de chaque salle (§5.3) : une porte de salle n'est posée que sur un mur droit.
+  const slotsOf = new Map(level.rooms.map((r) => [r.id, new Set(shapeDoorSlots(r.shape).map((s) => pointKey(s.at)))]));
   const usedDoors = new Set<number>();
   const usedCorridors = new Set<number>();
 
@@ -107,6 +109,9 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
       const hit = neighbours.find((x) => x.o!.kind === want.kind && x.o!.id === want.id);
       if (!hit) errors.push(`${label} : porte ${doorId} non voisine de ${ownerName(want)}`);
       else if (!across.includes(hit.n)) errors.push(`${label} : porte ${doorId} d'orientation incohérente`);
+      if (want.kind === 'room' && !slotsOf.get(want.id)?.has(pointKey(dr.at))) {
+        errors.push(`${label} : porte ${doorId} hors des emplacements de porte de la salle ${want.id}`);
+      }
     }
     for (const x of neighbours) {
       if (!sides.some((s) => s.kind === x.o!.kind && s.id === x.o!.id)) {

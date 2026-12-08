@@ -28,13 +28,19 @@ interface RoomGeom {
   bounds: Rect;
   /** Emplacements de porte par côté, par position croissante. */
   slots: Record<DoorSlot['side'], Point[]>;
+  /** Emplacements de porte, tous côtés confondus. */
+  slotKeys: ReadonlySet<string>;
   cells: ReadonlySet<string>;
 }
 
 function roomGeom(shape: RoomShape): RoomGeom {
   const slots: RoomGeom['slots'] = { n: [], s: [], e: [], w: [] };
-  for (const d of shapeDoorSlots(shape)) slots[d.side].push(d.at);
-  return { bounds: shapeBounds(shape), slots, cells: new Set(shapeCells(shape).map(pointKey)) };
+  const slotKeys = new Set<string>();
+  for (const d of shapeDoorSlots(shape)) {
+    slots[d.side].push(d.at);
+    slotKeys.add(pointKey(d.at));
+  }
+  return { bounds: shapeBounds(shape), slots, slotKeys, cells: new Set(shapeCells(shape).map(pointKey)) };
 }
 
 function firstDirect(map: FloorMap, a: RoomGeom, b: RoomGeom): LoopPlacement | null {
@@ -42,7 +48,8 @@ function firstDirect(map: FloorMap, a: RoomGeom, b: RoomGeom): LoopPlacement | n
     const dir = DIRS[side];
     for (const at of a.slots[side]) {
       const beyond = step(at, dir);
-      if (!b.cells.has(pointKey(beyond))) continue;
+      // La porte doit aussi être un emplacement de `b` (mur droit) : toujours vrai pour un rectangle.
+      if (!b.cells.has(pointKey(beyond)) || !b.slotKeys.has(pointKey(at))) continue;
       if (map.canPlaceDoor(at, [step(at, neg(dir)), beyond])) {
         return { kind: 'direct', doors: [{ at, orientation: orientationOf(dir) }] };
       }

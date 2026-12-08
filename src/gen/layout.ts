@@ -1,6 +1,6 @@
 import type { Point, Rect, Side } from '../core/geometry';
 import type { EntrancePosition, GenerationParams, RoomShape } from '../core/model';
-import { shapeCells, shapeDoorSlots } from '../core/shapes';
+import { makeShape, shapeCells, shapeDoorSlots, translateShape } from '../core/shapes';
 import type { Rng } from '../core/rng';
 import type { ConnectionKind, KindChooser } from './connectionKind';
 import { FloorMap } from './floormap';
@@ -46,6 +46,64 @@ const CENTER_JITTER = 2;
 const TRIES_PER_ROOM = 60;
 const TRIES_PER_PARENT = 20;
 
+type ShapeKind = RoomShape['kind'];
+/** Proportions du mode Variées (§5.1) : rectangle 50 %, ronde 15 %, octogonale 15 %, L 10 %, croix 10 %. */
+const VARIED_KINDS: readonly ShapeKind[] = ['rect', 'round', 'octagon', 'ell', 'cross'];
+const VARIED_WEIGHTS: readonly number[] = [50, 15, 15, 10, 10];
+/** Sans la ronde : quand le nombre de salles rondes est imposé, seules les salles « dues » sont rondes. */
+const VARIED_NO_ROUND = {
+  kinds: VARIED_KINDS.filter((k) => k !== 'round'),
+  weights: VARIED_WEIGHTS.filter((_, i) => VARIED_KINDS[i] !== 'round'),
+};
+/** Part de la croissance sur laquelle les salles rondes imposées sont réparties (le reste sert au rattrapage). */
+const ROUND_SPAN = 2 / 3;
+const OPPOSITE: Record<Side, Side> = { n: 's', s: 'n', e: 'w', w: 'e' };
+
+/**
+ * Choix de la forme de chaque essai (§5.2, §5.4). Tous les tirages de forme se font sur le sous-flux
+ * `shapes` (créé une fois par tentative de croissance) : le flux `layout` garde, en mode Rectangulaires
+ * sans salles rondes imposées, exactement sa suite de tirages.
+ */
+export class ShapePicker {
+  readonly rng: Rng;
+  private readonly varied: boolean;
+  private readonly requested: number | null;
+  private readonly roomCount: number;
+  /** Salles rondes posées dans cette tentative. */
+  rounds = 0;
+
+  constructor(rng: Rng, params: GenerationParams) {
+    this.rng = rng;
+    this.varied = params.roomShapes === 'varied';
+    this.requested = params.roundRooms === 'auto' ? null : params.roundRooms;
+    this.roomCount = params.roomCount;
+  }
+
+  /**
+   * Une salle ronde est « due » pour la salle d'indice `index` (ordre de croissance, entrée = 0) si le
+   * compte posé est en retard sur une répartition régulière sur les deux premiers tiers de la croissance,
+   * round(N × (index + 1) / ⌈2/3 × nombre de salles⌉) : les rondes sont étalées, et une ronde ratée reste
+   * due pour les salles suivantes, avec le dernier tiers comme marge de rattrapage.
+   */
+  private due(index: number): boolean {
+    if (this.requested === null || this.rounds >= this.requested) return false;
+    const span = Math.max(1, Math.ceil(this.roomCount * ROUND_SPAN));
+    return this.rounds < Math.round((this.requested * (index + 1)) / span);
+  }
+
+  /**
+   * Genre de forme de l'essai `tryIndex` pour la salle d'indice `index` : ronde sur la première moitié
+   * des essais d'un parent si elle est due (sur des essais alternés, un rectangle passe presque toujours
+   * à l'essai suivant et la ronde n'a qu'une chance), puis forme du mode.
+   */
+  kindFor(index: number, tryIndex: number): ShapeKind {
+    if (tryIndex < TRIES_PER_PARENT / 2 && this.due(index)) return 'round';
+    if (!this.varied) return 'rect';
+    const { kinds, weights } = this.requested === null ? { kinds: VARIED_KINDS, weights: VARIED_WEIGHTS } : VARIED_NO_ROUND;
+    return this.rng.weighted(kinds, weights);
+  }
+}
+
 export const SIDES: readonly Side[] = ['n', 's', 'e', 'w'];
 const EDGE_SIDES: Record<'edge-n' | 'edge-s' | 'edge-e' | 'edge-w', Side> = {
   'edge-n': 'n',
@@ -67,15 +125,25 @@ export function workAreaSide(roomCount: number): number {
 
 export const step = (p: Point, d: Point): Point => ({ x: p.x + d.x, y: p.y + d.y });
 export const orientationOf = (d: Point): 'h' | 'v' => (d.y !== 0 ? 'h' : 'v');
+const sideOf = (d: Point): Side => (d.y < 0 ? 'n' : d.y > 0 ? 's' : d.x > 0 ? 'e' : 'w');
+
+/** Emplacements de porte du côté `side` situés sur la ligne extérieure du rectangle englobant. */
+function outerSlots(shape: RoomShape, side: Side): Point[] {
+  const r = shape.rect;
+  const line = { n: (p: Point) => p.y === r.y - 1, s: (p: Point) => p.y === r.y + r.h, e: (p: Point) => p.x === r.x + r.w, w: (p: Point) => p.x === r.x - 1 }[side];
+  return shapeDoorSlots(shape).filter((d) => d.side === side && line(d.at)).map((d) => d.at);
+}
 
 /**
  * Case de mur tirée parmi les emplacements de porte du côté `side` de la forme (un seul tirage ;
  * pour un rectangle : position uniforme le long du côté, hors coins). Null si le côté n'en a aucun.
+ * `outer` : seulement ceux de la ligne extérieure du rectangle englobant (porte sur le bord de la zone),
+ * ce qui ne retire rien pour un rectangle.
  */
-function wallCell(rng: Rng, shape: RoomShape, side: Side): Point | null {
-  const slots = shapeDoorSlots(shape).filter((d) => d.side === side);
+function wallCell(rng: Rng, shape: RoomShape, side: Side, outer = false): Point | null {
+  const slots = outer ? outerSlots(shape, side) : shapeDoorSlots(shape).filter((d) => d.side === side).map((d) => d.at);
   if (slots.length === 0) return null;
-  return (slots[rng.int(0, slots.length - 1)] as (typeof slots)[number]).at;
+  return slots[rng.int(0, slots.length - 1)] as Point;
 }
 
 /** Salle rectangulaire w×h commençant juste après `door` dans la direction `dir` et couvrant sa ligne/colonne. */
@@ -87,14 +155,36 @@ function rectBeyond(rng: Rng, door: Point, dir: Point, w: number, h: number): Ro
   return { kind: 'rect', rect: { x: dir.x < 0 ? first.x - w + 1 : first.x, y: door.y - rng.int(0, h - 1), w, h } };
 }
 
+/**
+ * Forme non rectangulaire placée au-delà de `door`, vers `side` : un de ses emplacements de porte du
+ * côté qui fait face à la porte (tiré sur le flux des formes) coïncide avec `door`. Seuls les emplacements
+ * de la ligne extérieure du rectangle englobant sont retenus (pas le fond d'une encoche de L ou de croix) :
+ * toute la salle est alors au-delà de la porte, comme un rectangle, et ne peut toucher son propre couloir.
+ */
+function shapeBeyond(srng: Rng, shape: RoomShape, door: Point, side: Side): RoomShape | null {
+  const slots = outerSlots(shape, OPPOSITE[side]);
+  if (slots.length === 0) return null;
+  const at = slots[srng.int(0, slots.length - 1)] as Point;
+  return translateShape(shape, door.x - at.x, door.y - at.y);
+}
+
+/**
+ * Salle d'entrée et sa porte extérieure. Rectangle : tailles et position sur le flux `layout` (inchangé).
+ * Autre genre (mode Variées, ou ronde due) : forme tirée sur le flux des formes, position et porte sur
+ * `layout` ; au bord, la porte est sur la ligne extérieure du rectangle englobant, face au bord.
+ */
 export function placeEntrance(
   rng: Rng,
   map: FloorMap,
   entrance: EntrancePosition,
+  shapes: ShapePicker,
 ): { room: RoomShape; door: DraftDoor } {
   const b = map.bounds;
-  const w = rng.int(ENTRANCE_SIZE[0], ENTRANCE_SIZE[1]);
-  const h = rng.int(ENTRANCE_SIZE[0], ENTRANCE_SIZE[1]);
+  const kind = shapes.kindFor(0, 0);
+  // Formes autres que rectangle : tailles habituelles du genre (§5.2), pas celles de l'entrée rectangulaire.
+  const model = kind === 'rect' ? null : makeShape(kind, shapes.rng, 9);
+  const w = model ? model.rect.w : rng.int(ENTRANCE_SIZE[0], ENTRANCE_SIZE[1]);
+  const h = model ? model.rect.h : rng.int(ENTRANCE_SIZE[0], ENTRANCE_SIZE[1]);
   let room: Rect;
   let side: Side;
   if (entrance === 'center') {
@@ -116,9 +206,9 @@ export function placeEntrance(
       room = { x: side === 'w' ? b.x + 1 : b.x + b.w - 1 - w, y, w, h };
     }
   }
-  const shape: RoomShape = { kind: 'rect', rect: room };
+  const shape: RoomShape = model ? translateShape(model, room.x, room.y) : { kind: 'rect', rect: room };
   // Bord : la case de mur du côté du bord est la case de marge, face à la salle.
-  const at = wallCell(rng, shape, side);
+  const at = wallCell(rng, shape, side, entrance !== 'center');
   if (!at) throw new Error('placeEntrance: aucun emplacement de porte');
   const door: DraftDoor = { at, orientation: orientationOf(DIRS[side]), outside: true };
   map.place(shapeCells(shape), [door.at]);
@@ -133,11 +223,26 @@ interface Placement {
   corridor?: Point[];
 }
 
-/** Un essai de salle fille accrochée à `parent` ; null si la règle d'écart ou la zone est violée. */
-function tryPlace(rng: Rng, map: FloorMap, parent: RoomShape, kind: ConnectionKind, maxSize: number): Placement | null {
+/**
+ * Un essai de salle fille accrochée à `parent` ; null si la règle d'écart ou la zone est violée.
+ * Rectangle : suite de tirages historique sur `rng`. Autre genre : la forme et l'emplacement de porte
+ * qui reçoit la porte sont tirés sur `srng`, côté, porte du parent et couloir restant sur `rng`.
+ */
+function tryPlace(
+  rng: Rng,
+  srng: Rng,
+  map: FloorMap,
+  parent: RoomShape,
+  kind: ConnectionKind,
+  maxSize: number,
+  shapeKind: ShapeKind,
+): Placement | null {
   const side = rng.pick(SIDES);
-  const w = rng.int(ROOM_SIZE[0], maxSize);
-  const h = rng.int(ROOM_SIZE[0], maxSize);
+  const isRect = shapeKind === 'rect';
+  const w = isRect ? rng.int(ROOM_SIZE[0], maxSize) : 0;
+  const h = isRect ? rng.int(ROOM_SIZE[0], maxSize) : 0;
+  // Les autres formes vont de 5 à 9 : leur borne suit celle des rectangles, décalée d'une case (9 → 5).
+  const model = isRect ? null : makeShape(shapeKind, srng, maxSize + 1);
   let dir = DIRS[side];
   const start = wallCell(rng, parent, side);
   if (!start) return null;
@@ -157,7 +262,8 @@ function tryPlace(rng: Rng, map: FloorMap, parent: RoomShape, kind: ConnectionKi
     last = step(last, dir);
     doors.push({ at: last, orientation: orientationOf(dir) });
   }
-  const room = rectBeyond(rng, last, dir, w, h);
+  const room = model ? shapeBeyond(srng, model, last, sideOf(dir)) : rectBeyond(rng, last, dir, w, h);
+  if (!room) return null;
   const floor = corridor ? [...shapeCells(room), ...corridor] : shapeCells(room);
   // Règle unique de porte : ni réutilisée, ni collée à une autre porte ou à du sol étranger.
   for (const d of doors) {
@@ -171,7 +277,10 @@ function tryPlace(rng: Rng, map: FloorMap, parent: RoomShape, kind: ConnectionKi
 export function growLayout(rng: Rng, params: GenerationParams, side: number, kinds: KindChooser): Draft {
   const bounds: Rect = { x: 0, y: 0, w: side, h: side };
   const map = new FloorMap(bounds);
-  const entrance = placeEntrance(rng, map, params.entrance);
+  // Sous-flux des formes : créé une fois par tentative ; `fork` ne consomme rien sur `rng`.
+  const shapes = new ShapePicker(rng.fork('shapes'), params);
+  const entrance = placeEntrance(rng, map, params.entrance, shapes);
+  if (entrance.room.kind === 'round') shapes.rounds++;
   const rooms: DraftRoom[] = [{ key: 0, shape: entrance.room, isEntrance: true }];
   const connections: DraftConnection[] = [];
   const degree: number[] = [0];
@@ -190,7 +299,8 @@ export function growLayout(rng: Rng, params: GenerationParams, side: number, kin
         budget--;
         // Taille maximale réduite au fil des essais : les petites salles se glissent là où les grandes échouent.
         const maxSize = ROOM_SIZE[1] - Math.floor((i * (ROOM_SIZE[1] - ROOM_SIZE[0])) / TRIES_PER_PARENT);
-        const placement = tryPlace(rng, map, parent.shape, kind, maxSize);
+        const shapeKind = shapes.kindFor(rooms.length, i);
+        const placement = tryPlace(rng, shapes.rng, map, parent.shape, kind, maxSize, shapeKind);
         if (placement) placed = { kind, placement };
       }
       if (placed) break;
@@ -203,6 +313,7 @@ export function growLayout(rng: Rng, params: GenerationParams, side: number, kin
     const { kind, placement } = placed;
     map.place(placement.floor, placement.doors.map((d) => d.at));
     kinds.record(kind);
+    if (placement.room.kind === 'round') shapes.rounds++;
     const key = rooms.length;
     rooms.push({ key, shape: placement.room, isEntrance: false });
     degree[parent.key] = (degree[parent.key] ?? 0) + 1;

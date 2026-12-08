@@ -58,6 +58,9 @@ export function mountPanel(
     gridLine.disabled = r.grid === 'none';
   };
 
+  // Formes et salles rondes : pas encore de contrôle (tâche d'interface) ; on conserve les valeurs reçues.
+  let roomShapes = initial.params.roomShapes;
+  let roundRooms = initial.params.roundRooms;
   const read = (): GenerationParams => ({
     seed: seed.value,
     roomCount: Number(rooms.value),
@@ -65,9 +68,13 @@ export function mountPanel(
     corridorCount: auto.checked ? 'auto' : Math.max(0, Math.floor(Number(corr.value)) || 0),
     entrance: entrance.value as EntrancePosition,
     loopRate: Number(loops.value),
+    roomShapes,
+    roundRooms,
   });
 
   const sync = (p: GenerationParams): void => {
+    roomShapes = p.roomShapes;
+    roundRooms = p.roundRooms;
     seed.value = p.seed;
     rooms.value = roomsRange.value = String(p.roomCount);
     pref.value = p.connectionPreference;
