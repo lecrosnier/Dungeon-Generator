@@ -1,0 +1,77 @@
+import type { Point, Rect } from '../core/geometry';
+
+const EMPTY = 0;
+const FLOOR = 1;
+const DOOR = 2;
+
+const N4: readonly Point[] = [
+  { x: 0, y: -1 },
+  { x: 1, y: 0 },
+  { x: 0, y: 1 },
+  { x: -1, y: 0 },
+];
+
+/** Carte d'occupation d'un niveau ; encode la règle d'une case de mur entre deux espaces. */
+export class FloorMap {
+  readonly bounds: Rect;
+  private cells: Uint8Array;
+
+  constructor(bounds: Rect, cells?: Uint8Array) {
+    this.bounds = bounds;
+    this.cells = cells ?? new Uint8Array(bounds.w * bounds.h);
+  }
+
+  private get(x: number, y: number): number {
+    const b = this.bounds;
+    if (x < b.x || y < b.y || x >= b.x + b.w || y >= b.y + b.h) return EMPTY;
+    return this.cells[(y - b.y) * b.w + (x - b.x)] ?? EMPTY;
+  }
+
+  private set(p: Point, v: number): void {
+    const b = this.bounds;
+    if (p.x < b.x || p.y < b.y || p.x >= b.x + b.w || p.y >= b.y + b.h) {
+      throw new RangeError(`Point hors limites : ${p.x},${p.y}`);
+    }
+    this.cells[(p.y - b.y) * b.w + (p.x - b.x)] = v;
+  }
+
+  isFloor(p: Point): boolean {
+    return this.get(p.x, p.y) === FLOOR;
+  }
+
+  isDoor(p: Point): boolean {
+    return this.get(p.x, p.y) === DOOR;
+  }
+
+  canPlace(floor: readonly Point[], ownDoors: readonly Point[]): boolean {
+    const b = this.bounds;
+    for (const d of ownDoors) {
+      if (this.get(d.x, d.y) === FLOOR) return false;
+    }
+    for (const p of floor) {
+      if (p.x < b.x + 1 || p.y < b.y + 1 || p.x > b.x + b.w - 2 || p.y > b.y + b.h - 2) return false;
+      if (this.get(p.x, p.y) !== EMPTY) return false;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if ((dx !== 0 || dy !== 0) && this.get(p.x + dx, p.y + dy) === FLOOR) return false;
+        }
+      }
+      for (const n of N4) {
+        const q = { x: p.x + n.x, y: p.y + n.y };
+        if (this.get(q.x, q.y) === DOOR && !ownDoors.some((d) => d.x === q.x && d.y === q.y)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  place(floor: readonly Point[], doors: readonly Point[]): void {
+    for (const p of floor) this.set(p, FLOOR);
+    for (const d of doors) this.set(d, DOOR);
+  }
+
+  clone(): FloorMap {
+    return new FloorMap(this.bounds, this.cells.slice());
+  }
+}
