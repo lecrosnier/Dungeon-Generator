@@ -165,6 +165,11 @@ describe('pied de page et noms de fichiers', () => {
     expect(s).not.toMatch(/[^\u0000-ÿ]/);
     expect(s).toContain('Salle 4 - 1/2');
   });
+  test('footerText : caractères de contrôle remplacés par ?', () => {
+    const s = footerText(normalizeParams({ seed: 'a\tb\u007fc\u0085d\u009fé' }), 'A1', 1, 1);
+    expect(s).toContain('seed a?b?c?d?é ·');
+    expect(s).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
+  });
   test.each([
     ['a/b\\c:d', 'donjon-a-b-c-d-plan-mj.pdf'],
     ['🐉', 'donjon-sans-seed-plan-mj.pdf'],

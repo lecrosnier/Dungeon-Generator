@@ -91,7 +91,7 @@ interface Grid {
   rows: number;
 }
 
-function gridFor(frame: Rect, sheet: Sheet, cellMm: number): Grid {
+function gridFor(sheet: Sheet, cellMm: number): Grid {
   return {
     sheet,
     cols: Math.max(1, Math.floor(sheet.areaW / cellMm)),
@@ -106,7 +106,7 @@ function pageCount(frame: Rect, g: Grid): number {
 function bestGrid(frame: Rect, paper: PaperId, cellMm: number): Grid {
   let best: { g: Grid; n: number } | undefined;
   for (const sheet of sheets(paper)) {
-    const g = gridFor(frame, sheet, cellMm);
+    const g = gridFor(sheet, cellMm);
     const n = pageCount(frame, g);
     if (!best || n < best.n) best = { g, n };
   }
@@ -239,7 +239,7 @@ export function roomPages(level: Level, paper: PaperId, cellMm: number, mask: bo
     const floorFilter = mask ? roomFloorFilter(level, room.id) : undefined;
     const withFilter = (p: PageSpec): PageSpec => (floorFilter ? { ...p, floorFilter } : p);
     const fit = sheets(paper)
-      .map((s) => gridFor(frame, s, cellMm))
+      .map((s) => gridFor(s, cellMm))
       .find((g) => frame.w <= g.cols && frame.h <= g.rows);
     if (fit) {
       pages.push(withFilter(tileSpec({ view: frame, row: 0, col: 0 }, fit, cellMm, t('page.room', { n: room.id }))));
@@ -280,7 +280,9 @@ export function assemblyOverlay(tiles: { view: Rect; label: string }[], omitted:
 function toLatin1(s: string): string {
   let out = '';
   for (const ch of s.replace(/[–—]/g, '-')) {
-    out += ch.codePointAt(0)! <= 0xff ? ch : '?';
+    const c = ch.codePointAt(0)!;
+    // Hors Latin-1 imprimable (contrôles C0, DEL, contrôles C1) : '?'.
+    out += c < 0x20 || (c >= 0x7f && c <= 0x9f) || c > 0xff ? '?' : ch;
   }
   return out;
 }

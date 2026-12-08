@@ -16,6 +16,15 @@ PYFT="$(command -v pyftsubset || echo "$HOME/.local/bin/pyftsubset")"
 python3 -m fontTools varLib.instancer "$SRC" wght=800 -o "$WORK/inst.ttf" >/dev/null
 "$PYFT" "$WORK/inst.ttf" --text=0123456789 --layout-features= --no-hinting --name-IDs= \
   --output-file="$WORK/digits.ttf"
+# Table name minimale (famille, style, nom complet, nom PostScript) : exigée par le lecteur TTF de jsPDF.
+python3 - "$WORK/digits.ttf" <<'PY'
+import sys
+from fontTools.ttLib import TTFont
+font = TTFont(sys.argv[1])
+for name_id, value in ((1, 'Montserrat Digits'), (2, 'Regular'), (4, 'Montserrat Digits'), (6, 'MontserratDigits-ExtraBold')):
+    font['name'].setName(value, name_id, 3, 1, 0x409)
+font.save(sys.argv[1])
+PY
 B64="$(base64 -w0 "$WORK/digits.ttf")"
 cat > src/render/fontData.ts <<TS
 // Généré par scripts/subset-font.sh — ne pas modifier à la main.
