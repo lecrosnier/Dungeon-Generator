@@ -61,3 +61,7 @@ test.each([2, 6, 12])('cible de couloirs N = %i : |couloirs − N| ≤ 1 sur au 
   }
   expect(hits / 50).toBeGreaterThanOrEqual(0.9);
 });
+test('garde : generate normalise les paramètres (roomCount démesuré)', () => {
+  const d = generate({ ...normalizeParams({ seed: 'g' }), roomCount: 500 });
+  expect(d.levels[0]!.rooms.length).toBeLessThanOrEqual(60);
+});

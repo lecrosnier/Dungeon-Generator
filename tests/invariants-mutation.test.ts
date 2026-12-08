@@ -1,0 +1,189 @@
+import { describe, expect, test } from 'vitest';
+import type { Dungeon, Level } from '../src/core/model';
+import { normalizeParams } from '../src/core/params';
+import { generate } from '../src/gen/generate';
+import { checkInvariants } from './invariants';
+
+const params = normalizeParams({ seed: 'mut', roomCount: 12, loopRate: 0.3 });
+const valid = generate(params);
+
+/** Clone le donjon valide, applique l'altération sur son niveau 0 et renvoie les erreurs des invariants. */
+function mutate(alter: (l: Level) => void, p = params): string[] {
+  const d: Dungeon = structuredClone(valid);
+  alter(d.levels[0]!);
+  return checkInvariants(d, p);
+}
+const rectOf = (l: Level, i: number) => {
+  const s = l.rooms[i]!.shape;
+  if (s.kind !== 'rect') throw new Error('salle rectangulaire attendue');
+  return s.rect;
+};
+const corridorConn = (l: Level) => l.connections.find((c) => c.via.kind === 'corridor')!;
+const directConn = (l: Level) => l.connections.find((c) => c.via.kind === 'direct')!;
+const corridorOf = (l: Level) => {
+  const via = corridorConn(l).via;
+  if (via.kind !== 'corridor') throw new Error('couloir attendu');
+  return l.corridors.find((c) => c.id === via.corridor)!;
+};
+
+test('le donjon de référence est valide et contient couloirs, portes directes et boucles', () => {
+  expect(checkInvariants(valid, params)).toEqual([]);
+  const l = valid.levels[0]!;
+  expect(l.corridors.length).toBeGreaterThan(0);
+  expect(l.connections.some((c) => c.via.kind === 'direct')).toBe(true);
+  expect(l.rooms.length).toBeGreaterThanOrEqual(3);
+});
+
+describe('chaque invariant détecte sa mutation', () => {
+  test('case partagée entre deux éléments', () => {
+    expect(mutate((l) => { l.corridors[0]!.cells[0] = { x: rectOf(l, 0).x, y: rectOf(l, 0).y }; }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/partagée par/)]));
+  });
+  test('salle hors de la zone moins la marge', () => {
+    expect(mutate((l) => { rectOf(l, 1).x = l.bounds.x; })).toEqual(expect.arrayContaining([expect.stringMatching(/hors de la zone moins la marge/)]));
+  });
+  test('numérotation décalée', () => {
+    expect(mutate((l) => { l.rooms[2]!.id = 99; })).toEqual(expect.arrayContaining([expect.stringMatching(/numérotée 99/)]));
+  });
+  test('rôle incorrect', () => {
+    expect(mutate((l) => { l.rooms[1]!.role = 'entrance'; })).toEqual(expect.arrayContaining([expect.stringMatching(/de rôle/)]));
+  });
+  test('profondeur décroissante', () => {
+    expect(mutate((l) => { l.rooms[l.rooms.length - 1]!.depth = -1; })).toEqual(expect.arrayContaining([expect.stringMatching(/profondeur décroissante/)]));
+  });
+  test('deux éléments 8-voisins', () => {
+    expect(mutate((l) => {
+      const a = rectOf(l, 0), b = rectOf(l, 1);
+      b.x = a.x + a.w; b.y = a.y; // collés : 8-voisins
+    })).toEqual(expect.arrayContaining([expect.stringMatching(/8-voisins/)]));
+  });
+  test('couloir trop long', () => {
+    expect(mutate((l) => {
+      const co = corridorOf(l);
+      const last = co.cells[co.cells.length - 1]!;
+      while (co.cells.length < 9) co.cells.push({ x: last.x + co.cells.length, y: last.y + 50 });
+    })).toEqual(expect.arrayContaining([expect.stringMatching(/de longueur 9/)]));
+  });
+  test('couloir discontinu', () => {
+    expect(mutate((l) => { const c = corridorOf(l).cells; c[c.length - 1] = { x: c[c.length - 1]!.x + 20, y: c[c.length - 1]!.y + 20 }; }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/discontinu/)]));
+  });
+  test('couloir de largeur 2', () => {
+    expect(mutate((l) => {
+      const co = corridorOf(l);
+      const c0 = co.cells[0]!, c1 = co.cells[1]!;
+      // case parallèle à la première, voisine de la seconde sans être sa suivante
+      const dx = c1.x - c0.x, dy = c1.y - c0.y;
+      const side = dx !== 0 ? { x: 0, y: 1 } : { x: 1, y: 0 };
+      co.cells.push({ x: c0.x + side.x, y: c0.y + side.y });
+    })).toEqual(expect.arrayContaining([expect.stringMatching(/plus large qu'une case/)]));
+  });
+  test('deux portes sur la même case', () => {
+    expect(mutate((l) => { l.doors[1]!.at = { ...l.doors[0]!.at }; })).toEqual(expect.arrayContaining([expect.stringMatching(/deux portes en/)]));
+  });
+  test('porte sur une case de sol', () => {
+    expect(mutate((l) => { l.doors[0]!.at = { ...l.corridors[0]!.cells[0]! }; })).toEqual(expect.arrayContaining([expect.stringMatching(/sur une case de sol/)]));
+  });
+  test('porte inconnue', () => {
+    expect(mutate((l) => { const v = directConn(l).via; if (v.kind === 'direct') v.door = 9999; })).toEqual(expect.arrayContaining([expect.stringMatching(/porte 9999 inconnue/)]));
+  });
+  test('porte utilisée deux fois', () => {
+    expect(mutate((l) => {
+      const [c1, c2] = l.connections.filter((c) => c.via.kind === 'direct');
+      if (c1!.via.kind === 'direct' && c2!.via.kind === 'direct') c2!.via.door = c1!.via.door;
+    })).toEqual(expect.arrayContaining([expect.stringMatching(/utilisée deux fois/)]));
+  });
+  test('porte non adjacente', () => {
+    expect(mutate((l) => {
+      const v = directConn(l).via;
+      if (v.kind === 'direct') l.doors.find((d) => d.id === v.door)!.at = { x: l.bounds.x + 1, y: l.bounds.y };
+    })).toEqual(expect.arrayContaining([expect.stringMatching(/non voisine de/)]));
+  });
+  test('orientation de porte incohérente', () => {
+    expect(mutate((l) => {
+      const v = directConn(l).via;
+      if (v.kind === 'direct') { const d = l.doors.find((x) => x.id === v.door)!; d.orientation = d.orientation === 'h' ? 'v' : 'h'; }
+    })).toEqual(expect.arrayContaining([expect.stringMatching(/d'orientation incohérente/)]));
+  });
+  test('porte voisine d\'un élément inattendu', () => {
+    expect(mutate((l) => {
+      const v = directConn(l).via;
+      const c = directConn(l);
+      if (v.kind === 'direct') c.b = l.rooms.find((r) => r.id !== c.a && r.id !== c.b)!.id;
+    })).toEqual(expect.arrayContaining([expect.stringMatching(/voisine de/)]));
+  });
+  test('connexion vers une salle inexistante', () => {
+    expect(mutate((l) => { l.connections[0]!.b = 9999; })).toEqual(expect.arrayContaining([expect.stringMatching(/salles \d+-9999 invalides/)]));
+  });
+  test('connexion d\'une salle avec elle-même', () => {
+    expect(mutate((l) => { l.connections[0]!.b = l.connections[0]!.a; })).toEqual(expect.arrayContaining([expect.stringMatching(/invalides/)]));
+  });
+  test('couloir inconnu', () => {
+    expect(mutate((l) => { const v = corridorConn(l).via; if (v.kind === 'corridor') v.corridor = 9999; })).toEqual(expect.arrayContaining([expect.stringMatching(/couloir 9999 inconnu/)]));
+  });
+  test('couloir utilisé deux fois', () => {
+    expect(mutate((l) => {
+      const [c1, c2] = l.connections.filter((c) => c.via.kind === 'corridor');
+      if (c1!.via.kind === 'corridor' && c2!.via.kind === 'corridor') c2!.via.corridor = c1!.via.corridor;
+    })).toEqual(expect.arrayContaining([expect.stringMatching(/couloir \d+ utilisé deux fois/)]));
+  });
+  test('porte a hors du début du couloir', () => {
+    expect(mutate((l) => { const co = corridorOf(l); co.cells.reverse(); })).toEqual(expect.arrayContaining([expect.stringMatching(/hors du début du couloir/)]));
+  });
+  test('porte b hors de la fin du couloir', () => {
+    expect(mutate((l) => { const co = corridorOf(l); co.cells.reverse(); })).toEqual(expect.arrayContaining([expect.stringMatching(/hors de la fin du couloir/)]));
+  });
+  test('couloir à deux coudes', () => {
+    const l0 = valid.levels[0]!;
+    const withBend = l0.connections.find((c) => {
+      if (c.via.kind !== 'corridor') return false;
+      const via = c.via;
+      const co = l0.corridors.find((x) => x.id === via.corridor)!;
+      return co.cells.length >= 4;
+    });
+    expect(withBend).toBeDefined();
+    expect(mutate((l) => {
+      const via = l.connections.find((c) => c.id === withBend!.id)!.via;
+      if (via.kind !== 'corridor') return;
+      const co = l.corridors.find((x) => x.id === via.corridor)!;
+      const [da, db] = via.doors.map((id) => l.doors.find((d) => d.id === id)!);
+      // chemin en zigzag : porte a, cases, porte b déplacées pour créer deux coudes
+      const o = da!.at;
+      co.cells = [{ x: o.x + 1, y: o.y }, { x: o.x + 1, y: o.y + 1 }, { x: o.x + 2, y: o.y + 1 }, { x: o.x + 2, y: o.y + 2 }];
+      db!.at = { x: o.x + 3, y: o.y + 2 };
+    })).toEqual(expect.arrayContaining([expect.stringMatching(/coudes/)]));
+  });
+  test('couloir sans connexion', () => {
+    expect(mutate((l) => { l.corridors.push({ id: 9999, cells: [{ x: l.bounds.x + 1, y: l.bounds.y + 1 }, { x: l.bounds.x + 2, y: l.bounds.y + 1 }] }); }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/couloir 9999 sans connexion/)]));
+  });
+  test('aucune porte extérieure', () => {
+    expect(mutate((l) => { for (const d of l.doors) delete d.outside; })).toEqual(expect.arrayContaining([expect.stringMatching(/0 portes extérieures/)]));
+  });
+  test('deux portes extérieures', () => {
+    expect(mutate((l) => { l.doors.find((d) => !d.outside)!.outside = true; })).toEqual(expect.arrayContaining([expect.stringMatching(/2 portes extérieures/)]));
+  });
+  test('porte sans connexion', () => {
+    expect(mutate((l) => { l.doors.push({ id: 9999, at: { x: l.bounds.x, y: l.bounds.y }, orientation: 'h', kind: 'normal' }); }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/porte 9999 sans connexion/)]));
+  });
+  test('entrée hors du bord demandé', () => {
+    const edge = normalizeParams({ seed: 'mut', roomCount: 12, loopRate: 0.3, entrance: 'edge-n' });
+    const d = generate(edge);
+    expect(checkInvariants(d, edge)).toEqual([]);
+    const other = { ...edge, entrance: 'edge-s' as const };
+    expect(checkInvariants(d, other)).toEqual(expect.arrayContaining([expect.stringMatching(/hors du bord edge-s/)]));
+  });
+  test('entrée centrale loin du centre', () => {
+    const edge = normalizeParams({ seed: 'mut', roomCount: 12, loopRate: 0.3, entrance: 'edge-n' });
+    const d = generate(edge);
+    expect(checkInvariants(d, { ...edge, entrance: 'center' })).toEqual(expect.arrayContaining([expect.stringMatching(/entrée centrale loin du centre/)]));
+  });
+  test('salle inaccessible', () => {
+    expect(mutate((l) => { l.connections = l.connections.filter((c) => c.a !== l.rooms.length && c.b !== l.rooms.length); }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/inaccessible/)]));
+  });
+  test('profondeur incohérente avec le graphe', () => {
+    expect(mutate((l) => { l.rooms[l.rooms.length - 1]!.depth += 5; })).toEqual(expect.arrayContaining([expect.stringMatching(/au lieu de/)]));
+  });
+});

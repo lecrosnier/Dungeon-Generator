@@ -1,4 +1,5 @@
 import type { Dungeon, GenerationParams, GenerationWarning } from '../core/model';
+import { normalizeParams } from '../core/params';
 import { hashString, Rng } from '../core/rng';
 import { KindChooser } from './connectionKind';
 import { finalize } from './finalize';
@@ -9,9 +10,10 @@ import { addLoops } from './loops';
 const ATTEMPTS = 4;
 const GROWTH_FACTOR = 1.25;
 
-/** Génère un donjon ; fonction pure de `params` (supposés normalisés). */
-export function generate(params: GenerationParams): Dungeon {
-  if (params.seed === '') throw new Error('generate: seed vide');
+/** Génère un donjon ; fonction pure de `params` (normalisés ici : sans effet s'ils le sont déjà). */
+export function generate(input: GenerationParams): Dungeon {
+  if (input.seed === '') throw new Error('generate: seed vide');
+  const params = normalizeParams(input);
   const root = new Rng(params.seed);
   const base = workAreaSide(params.roomCount);
   const planned = Math.round(params.loopRate * params.roomCount);
