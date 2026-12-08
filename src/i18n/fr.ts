@@ -1,0 +1,23 @@
+export const fr = {
+  'app.title': 'Générateur de donjons',
+  'label.seed': 'Seed',
+  'button.randomSeed': 'Seed aléatoire',
+  'label.roomCount': 'Nombre de salles',
+  'label.connectionPreference': 'Connexion préférée',
+  'option.corridor': 'Couloir',
+  'option.direct': 'Connexion directe',
+  'label.corridorCount': 'Nombre de couloirs',
+  'label.corridorAuto': 'Auto',
+  'label.entrance': 'Entrée',
+  'option.edge-n': 'Bord nord',
+  'option.edge-s': 'Bord sud',
+  'option.edge-e': 'Bord est',
+  'option.edge-w': 'Bord ouest',
+  'option.edge-any': "N'importe quel bord",
+  'option.center': 'Centre',
+  'label.loopRate': 'Taux de boucles',
+  'warning.roomsShort': '{placed} salles placées sur {requested} demandées',
+  'warning.corridorsOff': '{actual} couloirs au lieu des {target} visés',
+  'warning.version':
+    'Ce lien a été créé avec la version {old} du générateur : le plan peut différer de l\'original.',
+} as const;
