@@ -18,6 +18,8 @@ export const fr = {
   'label.loopRate': 'Taux de boucles',
   'warning.roomsShort': '{placed} salles placées sur {requested} demandées',
   'warning.corridorsOff': '{actual} couloirs au lieu des {target} visés',
+  'format.percent': '{value} %',
+  'error.generation': 'La génération a échoué : {message}',
   'warning.version':
     'Ce lien a été créé avec la version {old} du générateur : le plan peut différer de l\'original.',
 } as const;

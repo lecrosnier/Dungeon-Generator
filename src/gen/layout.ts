@@ -3,6 +3,7 @@ import type { EntrancePosition, GenerationParams } from '../core/model';
 import type { Rng } from '../core/rng';
 import type { ConnectionKind, KindChooser } from './connectionKind';
 import { FloorMap } from './floormap';
+import { CORRIDOR_LENGTH } from './constants';
 
 export interface DraftRoom {
   /** Ordre de création (entrée = 0). */
@@ -39,7 +40,6 @@ export interface Draft {
 
 const ROOM_SIZE = [3, 8] as const;
 const ENTRANCE_SIZE = [3, 6] as const;
-const CORRIDOR_LENGTH = [2, 8] as const;
 const BEND_PROBABILITY = 0.5;
 const CENTER_JITTER = 2;
 const TRIES_PER_ROOM = 60;

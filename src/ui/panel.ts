@@ -1,6 +1,7 @@
 import type { EntrancePosition, GenerationParams } from '../core/model';
 import { maxCorridors, normalizeParams } from '../core/params';
 import { t, type MessageKey } from '../i18n';
+import { resolveSeed } from './app';
 import { randomSeed } from './seed';
 
 const ENTRANCES: readonly EntrancePosition[] = ['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'];
@@ -39,7 +40,6 @@ export function mountPanel(
   const loops = el('input', { type: 'range', min: '0', max: '0.5', step: '0.05' });
   const loopsValue = el('output');
 
-
   const read = (): GenerationParams => ({
     seed: seed.value,
     roomCount: Number(rooms.value),
@@ -61,7 +61,7 @@ export function mountPanel(
     corr.value = String(p.corridorCount === 'auto' ? max : p.corridorCount);
     entrance.value = p.entrance;
     loops.value = String(p.loopRate);
-    loopsValue.textContent = `${Math.round(p.loopRate * 100)} %`;
+    loopsValue.textContent = t('format.percent', { value: Math.round(p.loopRate * 100) });
   };
 
   // Pendant la saisie (`input`), on régénère sans réécrire les champs texte/nombre ;
@@ -71,13 +71,18 @@ export function mountPanel(
     if (clampCorridors && p.corridorCount !== 'auto') p.corridorCount = Math.min(p.corridorCount, maxCorridors(p));
     if (resync) sync(p);
     else {
-      loopsValue.textContent = `${Math.round(p.loopRate * 100)} %`;
+      loopsValue.textContent = t('format.percent', { value: Math.round(p.loopRate * 100) });
       corr.max = String(p.corridorCount === 'auto' ? maxCorridors(p) : Math.max(maxCorridors(p), p.corridorCount));
     }
     onChange(p);
   };
 
   seed.addEventListener('input', () => emit(false));
+  // Seed vide : on n'intervient pas pendant la saisie, mais à la validation on en tire une au hasard (§5.3).
+  seed.addEventListener('change', () => {
+    seed.value = resolveSeed(seed.value, randomSeed);
+    emit(true);
+  });
   for (const c of [rooms, corr]) {
     c.addEventListener('input', () => emit(false, c === corr));
     c.addEventListener('change', () => emit(true, c === corr));

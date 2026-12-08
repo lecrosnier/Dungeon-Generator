@@ -1,6 +1,6 @@
 import { paramsToQuery } from './core/params';
 import { t } from './i18n';
-import { computeView, type View } from './ui/app';
+import { tryComputeView, type View } from './ui/app';
 import { mountPanel } from './ui/panel';
 import { randomSeed } from './ui/seed';
 import './style.css';
@@ -12,11 +12,9 @@ const panelRoot = document.getElementById('panel');
 const messages = document.getElementById('messages');
 if (!preview || !panelRoot || !messages) throw new Error('Conteneurs manquants dans index.html');
 
-function show(view: View): void {
-  history.replaceState(null, '', `?${view.query}`);
-  preview!.innerHTML = view.svg;
+function showMessages(list: string[]): void {
   messages!.replaceChildren(
-    ...view.messages.map((m) => {
+    ...list.map((m) => {
       const li = document.createElement('li');
       li.textContent = m;
       return li;
@@ -24,10 +22,22 @@ function show(view: View): void {
   );
 }
 
-const initial = computeView(location.search, randomSeed);
+function show(result: View | { error: string }): void {
+  if ('error' in result) {
+    // On garde l'aperçu précédent et on signale l'erreur.
+    showMessages([result.error]);
+    return;
+  }
+  history.replaceState(null, '', `?${result.query}`);
+  preview!.innerHTML = result.svg;
+  showMessages(result.messages);
+}
+
+const initial = tryComputeView(location.search, randomSeed);
 show(initial);
+if ('error' in initial) throw new Error(initial.error);
 mountPanel(panelRoot, initial.params, (p) => {
-  // Une seed vide ne peut pas être générée : on garde le plan précédent.
+  // Une seed vide ne peut pas être générée (le champ en tire une au `change`) : on garde le plan précédent.
   if (p.seed === '') return;
-  show(computeView(paramsToQuery(p), randomSeed));
+  show(tryComputeView(paramsToQuery(p), randomSeed));
 });

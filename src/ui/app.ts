@@ -22,3 +22,17 @@ export function computeView(query: string, fallbackSeed: () => string): View {
   const level = dungeon.levels[0];
   return { params, svg: level ? renderPreview(level) : '', messages, query: paramsToQuery(params) };
 }
+
+/** Seed vide (après trim) ⇒ une seed aléatoire ; sinon la valeur saisie telle quelle. */
+export function resolveSeed(value: string, random: () => string): string {
+  return value.trim() === '' ? random() : value;
+}
+
+/** Comme `computeView`, mais une erreur de génération devient un message français. */
+export function tryComputeView(query: string, fallbackSeed: () => string): View | { error: string } {
+  try {
+    return computeView(query, fallbackSeed);
+  } catch (e) {
+    return { error: t('error.generation', { message: e instanceof Error ? e.message : String(e) }) };
+  }
+}

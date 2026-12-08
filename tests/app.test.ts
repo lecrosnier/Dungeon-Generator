@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { GENERATOR_VERSION } from '../src/core/version';
-import { computeView } from '../src/ui/app';
+import { computeView, resolveSeed, tryComputeView } from '../src/ui/app';
 
 test('seed absente ⇒ seed de secours écrite dans la query', () => {
   const v = computeView('rooms=5', () => 'tiree');
@@ -22,4 +22,17 @@ test('couloirs explicites hors max conservés dans la query', () => {
   const v = computeView('seed=abc&corr=500', () => 'x');
   expect(v.params.corridorCount).toBe(500);
   expect(v.query).toContain('corr=500');
+});
+test('resolveSeed : vide ou blanc ⇒ seed aléatoire, sinon inchangée', () => {
+  expect(resolveSeed('', () => 'rnd')).toBe('rnd');
+  expect(resolveSeed('  ', () => 'rnd')).toBe('rnd');
+  expect(resolveSeed('abc', () => 'rnd')).toBe('abc');
+});
+test('tryComputeView : succès ⇒ vue ; échec ⇒ message d’erreur français', () => {
+  expect('svg' in tryComputeView('seed=a', () => 'x')).toBe(true);
+  // seed absente : le repli est appelé et lève, ce qui simule un échec de génération
+  const e = tryComputeView('rooms=5', () => {
+    throw new Error('boom');
+  });
+  expect(e).toEqual({ error: 'La génération a échoué : boom' });
 });

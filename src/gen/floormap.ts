@@ -1,15 +1,9 @@
 import type { Point, Rect } from '../core/geometry';
+import { N4 } from './constants';
 
 const EMPTY = 0;
 const FLOOR = 1;
 const DOOR = 2;
-
-const N4: readonly Point[] = [
-  { x: 0, y: -1 },
-  { x: 1, y: 0 },
-  { x: 0, y: 1 },
-  { x: -1, y: 0 },
-];
 
 /** Carte d'occupation d'un niveau ; encode la règle d'une case de mur entre deux espaces. */
 export class FloorMap {

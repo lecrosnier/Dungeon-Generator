@@ -1,11 +1,11 @@
 import type { Point, Rect, Side } from '../core/geometry';
 import type { Rng } from '../core/rng';
+import { CORRIDOR_LENGTH, N4 } from './constants';
 import type { ConnectionKind, KindChooser } from './connectionKind';
 import type { FloorMap } from './floormap';
 import { adjacency, bfsDistances } from './graph';
 import { DIRS, SIDES, orientationOf, step, type Draft, type DraftConnection, type DraftDoor, type DraftRoom } from './layout';
 
-const CORRIDOR_LENGTH = [2, 8] as const;
 /** Distance de graphe minimale pour qu'une boucle soit utile. */
 const MIN_DISTANCE = 3;
 /** Écart (en cases) au-delà duquel aucun couloir de boucle ne peut relier deux salles. */
@@ -17,7 +17,6 @@ interface LoopPlacement {
   corridor?: Point[];
 }
 
-const N4: readonly Point[] = [DIRS.n, DIRS.e, DIRS.s, DIRS.w];
 const same = (p: Point, q: Point) => p.x === q.x && p.y === q.y;
 const inRect = (p: Point, r: Rect) => p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h;
 const neg = (d: Point): Point => ({ x: -d.x, y: -d.y });
