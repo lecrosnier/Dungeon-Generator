@@ -64,4 +64,5 @@ test.each([2, 6, 12])('cible de couloirs N = %i : |couloirs − N| ≤ 1 sur au 
 test('garde : generate normalise les paramètres (roomCount démesuré)', () => {
   const d = generate({ ...normalizeParams({ seed: 'g' }), roomCount: 500 });
   expect(d.levels[0]!.rooms.length).toBeLessThanOrEqual(60);
+  expect(d.params.roomCount).toBe(60);
 });

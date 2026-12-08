@@ -110,7 +110,7 @@ describe('chaque invariant détecte sa mutation', () => {
       const v = directConn(l).via;
       const c = directConn(l);
       if (v.kind === 'direct') c.b = l.rooms.find((r) => r.id !== c.a && r.id !== c.b)!.id;
-    })).toEqual(expect.arrayContaining([expect.stringMatching(/voisine de/)]));
+    })).toEqual(expect.arrayContaining([expect.stringMatching(/porte \d+ voisine de/)]));
   });
   test('connexion vers une salle inexistante', () => {
     expect(mutate((l) => { l.connections[0]!.b = 9999; })).toEqual(expect.arrayContaining([expect.stringMatching(/salles \d+-9999 invalides/)]));
@@ -152,6 +152,13 @@ describe('chaque invariant détecte sa mutation', () => {
       co.cells = [{ x: o.x + 1, y: o.y }, { x: o.x + 1, y: o.y + 1 }, { x: o.x + 2, y: o.y + 1 }, { x: o.x + 2, y: o.y + 2 }];
       db!.at = { x: o.x + 3, y: o.y + 2 };
     })).toEqual(expect.arrayContaining([expect.stringMatching(/coudes/)]));
+  });
+  test('couloir trop court', () => {
+    expect(mutate((l) => { corridorOf(l).cells.length = 1; })).toEqual(expect.arrayContaining([expect.stringMatching(/de longueur 1/)]));
+  });
+  test('porte extérieure éloignée de l\'entrée', () => {
+    expect(mutate((l) => { l.doors.find((d) => d.outside)!.at = { x: l.bounds.x, y: l.bounds.y }; }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/porte extérieure : porte \d+ non voisine de salle 1/)]));
   });
   test('couloir sans connexion', () => {
     expect(mutate((l) => { l.corridors.push({ id: 9999, cells: [{ x: l.bounds.x + 1, y: l.bounds.y + 1 }, { x: l.bounds.x + 2, y: l.bounds.y + 1 }] }); }))
