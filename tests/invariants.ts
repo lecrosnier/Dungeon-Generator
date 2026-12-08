@@ -1,0 +1,207 @@
+import { pointKey, rectCells, type Point, type Rect } from '../src/core/geometry';
+import type { Dungeon, GenerationParams, Level } from '../src/core/model';
+
+const N4: readonly Point[] = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }];
+const N8: readonly Point[] = [...N4, { x: -1, y: -1 }, { x: 1, y: -1 }, { x: -1, y: 1 }, { x: 1, y: 1 }];
+const add = (p: Point, d: Point): Point => ({ x: p.x + d.x, y: p.y + d.y });
+const fmt = (p: Point) => `(${p.x},${p.y})`;
+
+/** Propriétaire d'une case de sol : salle (id) ou couloir (id), et rang de la case dans le couloir. */
+interface Owner { kind: 'room' | 'corridor'; id: number; index: number }
+const ownerName = (o: Owner) => `${o.kind === 'room' ? 'salle' : 'couloir'} ${o.id}`;
+
+/** Liste des violations des invariants du §5.9 (vide si le donjon est valide). */
+export function checkInvariants(d: Dungeon, p: GenerationParams): string[] {
+  const errors: string[] = [];
+  d.levels.forEach((level) => checkLevel(level, p, errors));
+  return errors;
+}
+
+function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
+  const b = level.bounds;
+  const floor = new Map<string, Owner>();
+  const claim = (c: Point, o: Owner) => {
+    const k = pointKey(c);
+    const prev = floor.get(k);
+    if (prev) errors.push(`case ${fmt(c)} partagée par ${ownerName(prev)} et ${ownerName(o)}`);
+    else floor.set(k, o);
+    if (c.x < b.x + 1 || c.y < b.y + 1 || c.x > b.x + b.w - 2 || c.y > b.y + b.h - 2) {
+      errors.push(`case ${fmt(c)} de ${ownerName(o)} hors de la zone moins la marge`);
+    }
+  };
+  for (const r of level.rooms) for (const c of rectCells(r.shape.rect)) claim(c, { kind: 'room', id: r.id, index: 0 });
+  for (const co of level.corridors) co.cells.forEach((c, index) => claim(c, { kind: 'corridor', id: co.id, index }));
+  const at = (c: Point) => floor.get(pointKey(c));
+
+  // Numérotation : 1..n dans l'ordre, l'entrée est la salle 1, profondeur croissante.
+  level.rooms.forEach((r, i) => {
+    if (r.id !== i + 1) errors.push(`salle d'indice ${i} numérotée ${r.id}`);
+    if (r.role !== (i === 0 ? 'entrance' : 'normal')) errors.push(`salle ${r.id} de rôle ${r.role}`);
+    const prev = level.rooms[i - 1];
+    if (prev && r.depth < prev.depth) errors.push(`profondeur décroissante à la salle ${r.id}`);
+  });
+
+  // Règle d'écart : deux éléments distincts (même reliés, la porte les sépare) ne sont jamais 8-voisins.
+  for (const [k, o] of floor) {
+    const [x, y] = k.split(',').map(Number) as [number, number];
+    for (const n of N8) {
+      const q = at(add({ x, y }, n));
+      if (q && (q.kind !== o.kind || q.id !== o.id)) {
+        if (q.kind < o.kind || (q.kind === o.kind && q.id < o.id)) {
+          errors.push(`${ownerName(o)} et ${ownerName(q)} 8-voisins en ${x},${y}`);
+        }
+      }
+    }
+  }
+
+  // Couloirs : 2 à 8 cases contiguës, largeur 1 (seuls voisins : cases précédente/suivante, coude excepté).
+  for (const co of level.corridors) {
+    if (co.cells.length < 2 || co.cells.length > 8) errors.push(`couloir ${co.id} de longueur ${co.cells.length}`);
+    co.cells.forEach((c, i) => {
+      const prev = co.cells[i - 1];
+      if (prev && Math.abs(prev.x - c.x) + Math.abs(prev.y - c.y) !== 1) errors.push(`couloir ${co.id} discontinu en ${fmt(c)}`);
+      for (const n of N8) {
+        const q = at(add(c, n));
+        if (!q || q.kind !== 'corridor' || q.id !== co.id) continue;
+        const gap = Math.abs(q.index - i);
+        const diagonal = n.x !== 0 && n.y !== 0;
+        if (gap > 2 || (gap === 2 && !diagonal) || (gap === 1 && diagonal) || gap === 0) {
+          errors.push(`couloir ${co.id} plus large qu'une case en ${fmt(c)}`);
+        }
+      }
+    });
+  }
+
+  // Portes : cases uniques, hors sol.
+  const doorById = new Map(level.doors.map((dr) => [dr.id, dr]));
+  const doorCells = new Set<string>();
+  for (const dr of level.doors) {
+    const k = pointKey(dr.at);
+    if (doorCells.has(k)) errors.push(`deux portes en ${fmt(dr.at)}`);
+    doorCells.add(k);
+    if (at(dr.at)) errors.push(`porte ${dr.id} sur une case de sol`);
+  }
+  const corridorById = new Map(level.corridors.map((c) => [c.id, c]));
+  const roomById = new Map(level.rooms.map((r) => [r.id, r]));
+  const usedDoors = new Set<number>();
+  const usedCorridors = new Set<number>();
+
+  /** La porte est 4-voisine d'exactement les deux éléments attendus, alignés selon son orientation. */
+  const checkDoor = (doorId: number, sides: Owner[], label: string) => {
+    const dr = doorById.get(doorId);
+    if (!dr) return void errors.push(`${label} : porte ${doorId} inconnue`);
+    if (usedDoors.has(doorId)) errors.push(`porte ${doorId} utilisée deux fois`);
+    usedDoors.add(doorId);
+    const across = dr.orientation === 'h' ? [N4[0], N4[2]] : [N4[1], N4[3]];
+    const neighbours = N4.map((n) => ({ n, o: at(add(dr.at, n)) })).filter((x) => x.o);
+    for (const want of sides) {
+      const hit = neighbours.find((x) => x.o!.kind === want.kind && x.o!.id === want.id);
+      if (!hit) errors.push(`${label} : porte ${doorId} non voisine de ${ownerName(want)}`);
+      else if (!across.includes(hit.n)) errors.push(`${label} : porte ${doorId} d'orientation incohérente`);
+    }
+    for (const x of neighbours) {
+      if (!sides.some((s) => s.kind === x.o!.kind && s.id === x.o!.id)) {
+        errors.push(`${label} : porte ${doorId} voisine de ${ownerName(x.o!)}`);
+      }
+    }
+    return dr;
+  };
+
+  const room = (id: number): Owner => ({ kind: 'room', id, index: 0 });
+  for (const c of level.connections) {
+    const label = `connexion ${c.id}`;
+    if (!roomById.has(c.a) || !roomById.has(c.b) || c.a === c.b) errors.push(`${label} : salles ${c.a}-${c.b} invalides`);
+    if (c.via.kind === 'direct') {
+      checkDoor(c.via.door, [room(c.a), room(c.b)], label);
+      continue;
+    }
+    const co = corridorById.get(c.via.corridor);
+    if (!co) {
+      errors.push(`${label} : couloir ${c.via.corridor} inconnu`);
+      continue;
+    }
+    if (usedCorridors.has(co.id)) errors.push(`couloir ${co.id} utilisé deux fois`);
+    usedCorridors.add(co.id);
+    const corr: Owner = { kind: 'corridor', id: co.id, index: 0 };
+    const da = checkDoor(c.via.doors[0], [room(c.a), corr], label);
+    const db = checkDoor(c.via.doors[1], [room(c.b), corr], label);
+    const first = co.cells[0];
+    const last = co.cells[co.cells.length - 1];
+    if (da && first && Math.abs(da.at.x - first.x) + Math.abs(da.at.y - first.y) !== 1) errors.push(`${label} : porte a hors du début du couloir`);
+    if (db && last && Math.abs(db.at.x - last.x) + Math.abs(db.at.y - last.y) !== 1) errors.push(`${label} : porte b hors de la fin du couloir`);
+    // Au plus un coude, portes comprises.
+    if (da && db) {
+      const path = [da.at, ...co.cells, db.at];
+      let bends = 0;
+      for (let i = 2; i < path.length; i++) {
+        const [u, v, w] = [path[i - 2]!, path[i - 1]!, path[i]!];
+        if (v.x - u.x !== w.x - v.x || v.y - u.y !== w.y - v.y) bends++;
+      }
+      if (bends > 1) errors.push(`${label} : couloir ${co.id} à ${bends} coudes`);
+    }
+  }
+  for (const co of level.corridors) if (!usedCorridors.has(co.id)) errors.push(`couloir ${co.id} sans connexion`);
+
+  // Entrée : porte extérieure et bord demandé.
+  const entrance = level.rooms[0];
+  const outside = level.doors.filter((dr) => dr.outside);
+  if (outside.length !== 1) errors.push(`${outside.length} portes extérieures`);
+  for (const dr of level.doors) if (!dr.outside && !usedDoors.has(dr.id)) errors.push(`porte ${dr.id} sans connexion`);
+  const out = outside[0];
+  if (entrance && out) {
+    const r = entrance.shape.rect;
+    checkDoor(out.id, [room(entrance.id)], 'porte extérieure');
+    const touches = {
+      n: r.y === b.y + 1,
+      s: r.y + r.h === b.y + b.h - 1,
+      w: r.x === b.x + 1,
+      e: r.x + r.w === b.x + b.w - 1,
+    };
+    const onEdge = {
+      n: out.at.y === b.y,
+      s: out.at.y === b.y + b.h - 1,
+      w: out.at.x === b.x,
+      e: out.at.x === b.x + b.w - 1,
+    };
+    const edges = p.entrance === 'edge-any' ? (['n', 's', 'e', 'w'] as const)
+      : p.entrance === 'center' ? []
+      : [({ 'edge-n': 'n', 'edge-s': 's', 'edge-e': 'e', 'edge-w': 'w' } as const)[p.entrance]];
+    if (p.entrance === 'center') {
+      const cx = b.x + Math.floor(b.w / 2);
+      const cy = b.y + Math.floor(b.h / 2);
+      if (!containsWithin(r, { x: cx, y: cy }, 3)) errors.push(`entrée centrale loin du centre`);
+    } else if (!edges.some((e) => touches[e] && onEdge[e])) {
+      errors.push(`entrée ou porte extérieure hors du bord ${p.entrance}`);
+    }
+  }
+
+  // Accessibilité et profondeur : BFS depuis l'entrée sur les connexions.
+  const adj = new Map<number, number[]>(level.rooms.map((r) => [r.id, []]));
+  for (const c of level.connections) {
+    adj.get(c.a)?.push(c.b);
+    adj.get(c.b)?.push(c.a);
+  }
+  const dist = new Map<number, number>();
+  if (entrance) {
+    dist.set(entrance.id, 0);
+    const queue = [entrance.id];
+    for (let h = 0; h < queue.length; h++) {
+      const u = queue[h]!;
+      for (const v of adj.get(u) ?? []) {
+        if (!dist.has(v)) {
+          dist.set(v, dist.get(u)! + 1);
+          queue.push(v);
+        }
+      }
+    }
+  }
+  for (const r of level.rooms) {
+    const dd = dist.get(r.id);
+    if (dd === undefined) errors.push(`salle ${r.id} inaccessible`);
+    else if (dd !== r.depth) errors.push(`salle ${r.id} : profondeur ${r.depth} au lieu de ${dd}`);
+  }
+}
+
+function containsWithin(r: Rect, c: Point, margin: number): boolean {
+  return c.x >= r.x - margin && c.x < r.x + r.w + margin && c.y >= r.y - margin && c.y < r.y + r.h + margin;
+}

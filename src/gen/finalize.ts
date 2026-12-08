@@ -1,0 +1,67 @@
+import type { Connection, Corridor, Door, Dungeon, GenerationParams, GenerationWarning, Room } from '../core/model';
+import { GENERATOR_VERSION } from '../core/version';
+import { adjacency } from './graph';
+import type { Draft, DraftDoor } from './layout';
+
+/** Transforme un plan intermédiaire en modèle final : profondeur, numérotation et identifiants (§5.5, étape 5). */
+export function finalize(draft: Draft, params: GenerationParams, warnings: GenerationWarning[]): Dungeon {
+  const n = draft.rooms.length;
+  // Parcours en largeur depuis l'entrée (clé 0), voisins par clé croissante.
+  const adj = adjacency(n, draft.connections);
+  const depthByKey: number[] = new Array<number>(n).fill(-1);
+  const order: number[] = [0];
+  depthByKey[0] = 0;
+  for (let head = 0; head < order.length; head++) {
+    const u = order[head] as number;
+    for (const v of adj[u] ?? []) {
+      if (depthByKey[v] === -1) {
+        depthByKey[v] = (depthByKey[u] as number) + 1;
+        order.push(v);
+      }
+    }
+  }
+  if (order.length !== n) throw new Error('finalize: salle inaccessible depuis l\'entrée');
+
+  const idByKey: number[] = new Array<number>(n).fill(0);
+  order.forEach((key, i) => (idByKey[key] = i + 1));
+  const rooms: Room[] = order.map((key, i) => {
+    const r = draft.rooms[key];
+    if (!r) throw new Error(`finalize: salle ${key} absente`);
+    return { id: i + 1, shape: { kind: 'rect', rect: r.rect }, role: r.isEntrance ? 'entrance' : 'normal', depth: depthByKey[key] as number };
+  });
+
+  const doors: Door[] = [];
+  const corridors: Corridor[] = [];
+  const connections: Connection[] = [];
+  const addDoor = (d: DraftDoor | undefined): number => {
+    if (!d) throw new Error('finalize: porte manquante');
+    const door: Door = { id: doors.length + 1, at: d.at, orientation: d.orientation, kind: 'normal' };
+    if (d.outside) door.outside = true;
+    doors.push(door);
+    return door.id;
+  };
+  for (const c of draft.connections) {
+    const a = idByKey[c.a] as number;
+    const b = idByKey[c.b] as number;
+    const id = connections.length + 1;
+    if (c.kind === 'direct') {
+      connections.push({ id, a, b, via: { kind: 'direct', door: addDoor(c.doors[0]) }, isLoop: c.isLoop });
+    } else {
+      if (!c.corridor) throw new Error('finalize: couloir manquant');
+      const corridor: Corridor = { id: corridors.length + 1, cells: c.corridor };
+      corridors.push(corridor);
+      const doorA = addDoor(c.doors[0]);
+      const doorB = addDoor(c.doors[1]);
+      connections.push({ id, a, b, via: { kind: 'corridor', corridor: corridor.id, doors: [doorA, doorB] }, isLoop: c.isLoop });
+    }
+  }
+  // La porte extérieure prend l'identifiant qui suit les portes des connexions.
+  addDoor(draft.entranceDoor);
+
+  return {
+    generatorVersion: GENERATOR_VERSION,
+    params,
+    levels: [{ index: 0, bounds: draft.bounds, rooms, corridors, doors, connections }],
+    warnings,
+  };
+}
