@@ -23,6 +23,8 @@ function blockedCells(level: Level): Set<string> {
 /** Petits débris au sol des salles (styles encrés) : cercles (p = 0,07, r 0,06–0,14) et points (p = 0,05). */
 export function debrisSvg(level: Level, geom: RenderGeometry, rng: Rng, ink: string): string {
   const blocked = blockedCells(level);
+  // cases partielles (rondes, octogones) : un débris pourrait tomber dans la roche
+  for (const p of geom.partialCells) blocked.add(pointKey(p));
   const parts: string[] = [];
   for (const { x, y } of geom.floorCells) {
     if (!geom.isRoomCell(x, y) || blocked.has(`${x},${y}`)) continue;
