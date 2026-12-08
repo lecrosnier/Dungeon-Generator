@@ -1,0 +1,78 @@
+import type { EntrancePosition, GenerationParams } from './model';
+import { GENERATOR_VERSION } from './version';
+
+export const DEFAULT_PARAMS: Omit<GenerationParams, 'seed'> = {
+  roomCount: 12,
+  connectionPreference: 'corridor',
+  corridorCount: 'auto',
+  entrance: 'edge-s',
+  loopRate: 0.15,
+};
+
+const ENTRANCES: readonly EntrancePosition[] = ['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'];
+const ROOM_COUNT_RANGE = [2, 60] as const;
+const LOOP_RATE_RANGE = [0, 0.5] as const;
+
+const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
+
+export function normalizeParams(p: Partial<GenerationParams>): GenerationParams {
+  const roomCount =
+    typeof p.roomCount === 'number' && Number.isFinite(p.roomCount)
+      ? clamp(Math.round(p.roomCount), ROOM_COUNT_RANGE[0], ROOM_COUNT_RANGE[1])
+      : DEFAULT_PARAMS.roomCount;
+  const loopRate =
+    typeof p.loopRate === 'number' && Number.isFinite(p.loopRate)
+      ? Math.round(clamp(p.loopRate, LOOP_RATE_RANGE[0], LOOP_RATE_RANGE[1]) * 100) / 100
+      : DEFAULT_PARAMS.loopRate;
+  const corridorCount =
+    typeof p.corridorCount === 'number' && Number.isInteger(p.corridorCount) && p.corridorCount >= 0
+      ? p.corridorCount
+      : 'auto';
+  return {
+    seed: typeof p.seed === 'string' ? p.seed : '',
+    roomCount,
+    connectionPreference: p.connectionPreference === 'direct' ? 'direct' : 'corridor',
+    corridorCount,
+    entrance: ENTRANCES.find((e) => e === p.entrance) ?? DEFAULT_PARAMS.entrance,
+    loopRate,
+  };
+}
+
+/** Maximum du contrôle d'interface uniquement ; la génération n'est pas bornée par cette valeur. */
+export function maxCorridors(p: GenerationParams): number {
+  return p.roomCount - 1 + Math.round(p.loopRate * p.roomCount);
+}
+
+export function paramsToQuery(p: GenerationParams): string {
+  const q = new URLSearchParams();
+  q.set('seed', p.seed);
+  q.set('rooms', String(p.roomCount));
+  q.set('pref', p.connectionPreference);
+  q.set('corr', String(p.corridorCount));
+  q.set('entry', p.entrance);
+  q.set('loops', String(p.loopRate));
+  q.set('v', String(GENERATOR_VERSION));
+  return q.toString();
+}
+
+/** Nombre décimal strict (chaîne vide ou non numérique ⇒ undefined). */
+function parseNumber(s: string | null): number | undefined {
+  if (s === null || s.trim() === '') return undefined;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+export function paramsFromQuery(q: string): { params: GenerationParams; version: number | null } {
+  const sp = new URLSearchParams(q);
+  const corr = sp.get('corr');
+  const v = parseNumber(sp.get('v'));
+  const partial: Partial<GenerationParams> = {
+    seed: sp.get('seed') ?? '',
+    roomCount: parseNumber(sp.get('rooms')),
+    connectionPreference: sp.get('pref') === 'direct' ? 'direct' : 'corridor',
+    corridorCount: corr === 'auto' || corr === null ? 'auto' : parseNumber(corr),
+    entrance: sp.get('entry') as EntrancePosition,
+    loopRate: parseNumber(sp.get('loops')),
+  };
+  return { params: normalizeParams(partial), version: v !== undefined && Number.isInteger(v) ? v : null };
+}
