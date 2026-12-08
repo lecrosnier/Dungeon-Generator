@@ -1,11 +1,14 @@
 import type { EntrancePosition, GenerationParams } from '../core/model';
 import { maxCorridors, normalizeParams } from '../core/params';
 import { t, type MessageKey } from '../i18n';
+import { STYLE_IDS, normalizeRender, type GridKind, type GridLine, type RenderOptions, type StyleId } from '../render/options';
 import { resolveSeed } from './app';
 import { randomSeed } from './seed';
 
 const ENTRANCES: readonly EntrancePosition[] = ['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'];
 type ConnectionPreference = GenerationParams['connectionPreference'];
+const GRIDS: readonly GridKind[] = ['none', 'square', 'hex'];
+const GRID_LINES: readonly GridLine[] = ['dots', 'dashes'];
 const PREFERENCES: readonly ConnectionPreference[] = ['corridor', 'direct'];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}): HTMLElementTagNameMap[K] {
@@ -18,17 +21,17 @@ function field(label: string, ...controls: HTMLElement[]): HTMLElement {
   return wrap;
 }
 
-function select(keys: readonly string[]): HTMLSelectElement {
+function select(keys: readonly string[], prefix = ''): HTMLSelectElement {
   const s = el('select');
-  for (const k of keys) s.append(el('option', { value: k, textContent: t(`option.${k}` as MessageKey) }));
+  for (const k of keys) s.append(el('option', { value: k, textContent: t(`option.${prefix}${k}` as MessageKey) }));
   return s;
 }
 
 export function mountPanel(
   root: HTMLElement,
-  initial: GenerationParams,
-  onChange: (p: GenerationParams) => void,
-): { set(p: GenerationParams): void } {
+  initial: { params: GenerationParams; render: RenderOptions },
+  onChange: (p: GenerationParams, r: RenderOptions) => void,
+): { set(p: GenerationParams, r: RenderOptions): void } {
   const seed = el('input', { type: 'text', autocomplete: 'off', spellcheck: false });
   const randomBtn = el('button', { type: 'button', textContent: t('button.randomSeed') });
   const rooms = el('input', { type: 'number', min: '2', max: '60', step: '1' });
@@ -39,6 +42,21 @@ export function mountPanel(
   const entrance = select(ENTRANCES);
   const loops = el('input', { type: 'range', min: '0', max: '0.5', step: '0.05' });
   const loopsValue = el('output');
+
+  const style = select(STYLE_IDS, 'style.');
+  const rock = el('input', { type: 'checkbox' });
+  const grid = select(GRIDS, 'grid.');
+  const gridLine = select(GRID_LINES, 'gridLine.');
+
+  const readRender = (): RenderOptions =>
+    normalizeRender({ style: style.value as StyleId, rockTone: rock.checked, grid: grid.value as GridKind, gridLine: gridLine.value as GridLine });
+  const syncRender = (r: RenderOptions): void => {
+    style.value = r.style;
+    rock.checked = r.rockTone;
+    grid.value = r.grid;
+    gridLine.value = r.gridLine;
+    gridLine.disabled = r.grid === 'none';
+  };
 
   const read = (): GenerationParams => ({
     seed: seed.value,
@@ -74,7 +92,7 @@ export function mountPanel(
       loopsValue.textContent = t('format.percent', { value: Math.round(p.loopRate * 100) });
       corr.max = String(p.corridorCount === 'auto' ? maxCorridors(p) : Math.max(maxCorridors(p), p.corridorCount));
     }
-    onChange(p);
+    onChange(p, readRender());
   };
 
   seed.addEventListener('input', () => emit(false));
@@ -97,6 +115,14 @@ export function mountPanel(
     emit(true);
   });
 
+  for (const c of [style, rock, grid, gridLine]) {
+    c.addEventListener('change', () => {
+      const r = readRender();
+      syncRender(r);
+      onChange(normalizeParams(read()), r);
+    });
+  }
+
   const seedRow = el('div', { className: 'row' });
   seedRow.append(seed, randomBtn);
   const roomsRow = el('div', { className: 'row' });
@@ -105,6 +131,8 @@ export function mountPanel(
   const autoLabel = el('label', { className: 'inline' });
   autoLabel.append(auto, el('span', { textContent: t('label.corridorAuto') }));
   corrRow.append(autoLabel, corr);
+  const rockLabel = el('label', { className: 'inline field' });
+  rockLabel.append(rock, el('span', { textContent: t('label.rockTone') }));
   const loopsRow = el('div', { className: 'row' });
   loopsRow.append(loops, loopsValue);
 
@@ -116,12 +144,19 @@ export function mountPanel(
     field(t('label.corridorCount'), corrRow),
     field(t('label.entrance'), entrance),
     field(t('label.loopRate'), loopsRow),
+    el('h2', { textContent: t('section.render') }),
+    field(t('label.style'), style),
+    rockLabel,
+    field(t('label.grid'), grid),
+    field(t('label.gridLine'), gridLine),
   );
-  sync(initial);
+  sync(initial.params);
+  syncRender(initial.render);
 
   return {
-    set(p) {
+    set(p, r) {
       sync(p);
+      syncRender(r);
     },
   };
 }

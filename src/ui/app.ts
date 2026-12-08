@@ -1,24 +1,34 @@
-import type { GenerationParams } from '../core/model';
+import type { Dungeon, GenerationParams } from '../core/model';
 import { paramsFromQuery, paramsToQuery } from '../core/params';
 import { GENERATOR_VERSION } from '../core/version';
 import { generate } from '../gen/generate';
 import { t, warningMessage } from '../i18n';
 import { renderFromQuery, renderToQuery, type RenderOptions } from '../render/options';
-import { renderPreview } from '../render/svg/preview';
+import { renderLevel } from '../render/svg';
 
 export interface View {
   params: GenerationParams;
   render: RenderOptions;
+  dungeon: Dungeon;
   svg: string;
   messages: string[];
   query: string;
+}
+
+// Dernier plan généré : changer seulement les options de rendu ne relance pas `generate`.
+let last: { key: string; dungeon: Dungeon } | null = null;
+
+function generateCached(params: GenerationParams): Dungeon {
+  const key = paramsToQuery(params);
+  if (last?.key !== key) last = { key, dungeon: generate(params) };
+  return last.dungeon;
 }
 
 export function computeView(query: string, fallbackSeed: () => string): View {
   const { params: read, version } = paramsFromQuery(query);
   const render = renderFromQuery(query);
   const params = read.seed === '' ? { ...read, seed: fallbackSeed() } : read;
-  const dungeon = generate(params);
+  const dungeon = generateCached(params);
   const messages: string[] = [];
   if (version !== null && version !== GENERATOR_VERSION) messages.push(t('warning.version', { old: version }));
   for (const w of dungeon.warnings) messages.push(warningMessage(w));
@@ -26,7 +36,8 @@ export function computeView(query: string, fallbackSeed: () => string): View {
   return {
     params,
     render,
-    svg: level ? renderPreview(level) : '',
+    dungeon,
+    svg: level ? renderLevel(level, params.seed, render) : '',
     messages,
     query: `${paramsToQuery(params)}&${renderToQuery(render)}`,
   };

@@ -22,3 +22,4 @@ select { width: 100%; }
   #preview { flex: 1; min-height: 0; position: relative; }
   #preview svg { position: absolute; inset: 0; height: 100%; }
 }
+#panel h2 { font-size: 1rem; margin: 16px 0 8px; padding-top: 12px; border-top: 1px solid #ddd; }

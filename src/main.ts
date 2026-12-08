@@ -1,4 +1,5 @@
 import { paramsToQuery } from './core/params';
+import { renderToQuery } from './render/options';
 import { t } from './i18n';
 import { tryComputeView, type View } from './ui/app';
 import { mountPanel } from './ui/panel';
@@ -36,8 +37,8 @@ function show(result: View | { error: string }): void {
 const initial = tryComputeView(location.search, randomSeed);
 show(initial);
 if ('error' in initial) throw new Error(initial.error);
-mountPanel(panelRoot, initial.params, (p) => {
+mountPanel(panelRoot, { params: initial.params, render: initial.render }, (p, r) => {
   // Une seed vide ne peut pas être générée (le champ en tire une au `change`) : on garde le plan précédent.
   if (p.seed === '') return;
-  show(tryComputeView(paramsToQuery(p), randomSeed));
+  show(tryComputeView(`${paramsToQuery(p)}&${renderToQuery(r)}`, randomSeed));
 });

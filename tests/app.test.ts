@@ -41,3 +41,15 @@ test('les options de rendu ne changent pas le plan et restent dans la query', ()
   const a = computeView('seed=z&rooms=9', () => 'x'), b = computeView('seed=z&rooms=9&style=plain&grid=hex', () => 'x');
   expect(b.params).toEqual(a.params); expect(b.render.style).toBe('plain'); expect(b.query).toContain('grid=hex');
 });
+
+test('style=blueprint ⇒ SVG avec la couleur du Plan bleu', () => {
+  const v = computeView('seed=a&style=blueprint', () => 'x');
+  expect(v.svg).toContain('#3d6fb6');
+  expect(computeView('seed=a&style=plain', () => 'x').svg).not.toContain('#3d6fb6');
+});
+test('changer seulement le style garde params et ne régénère pas (même Dungeon)', () => {
+  const a = computeView('seed=cache&rooms=9', () => 'x'), b = computeView('seed=cache&rooms=9&style=plain', () => 'x');
+  expect(b.params).toEqual(a.params);
+  expect(b.dungeon).toBe(a.dungeon);
+  expect(computeView('seed=cache&rooms=10', () => 'x').dungeon).not.toBe(a.dungeon);
+});
