@@ -1,3 +1,5 @@
+import type { Level } from '../src/core/model';
+import type { Point, Rect } from '../src/core/geometry';
 import { Rng } from '../src/core/rng';
 import { normalizeParams } from '../src/core/params';
 import type { GenerationParams } from '../src/core/model';
@@ -17,4 +19,16 @@ export function draftFor(seed: string, overrides: Partial<GenerationParams>): Dr
 /** Choix des types en mode auto, indépendant de la croissance du plan `d`. */
 export function kindsFor(d: Draft): KindChooser {
   return new KindChooser(new Rng('kinds'), normalizeParams({ seed: 'kinds' }), d.connections.length, null);
+}
+
+/** Niveau minimal construit à la main (salles rectangulaires, couloirs, portes). */
+export function levelOf(rooms: Rect[], corridors: Point[][], doors: Point[]): Level {
+  return {
+    index: 0,
+    bounds: { x: 0, y: 0, w: 100, h: 100 },
+    rooms: rooms.map((rect, id) => ({ id, shape: { kind: 'rect' as const, rect }, role: 'normal' as const, depth: 0 })),
+    corridors: corridors.map((cells, id) => ({ id, cells })),
+    doors: doors.map((at, id) => ({ id, at, orientation: 'h' as const, kind: 'normal' as const })),
+    connections: [],
+  };
 }
