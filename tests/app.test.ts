@@ -36,3 +36,8 @@ test('tryComputeView : succès ⇒ vue ; échec ⇒ message d’erreur français
   });
   expect(e).toEqual({ error: 'La génération a échoué : boom' });
 });
+
+test('les options de rendu ne changent pas le plan et restent dans la query', () => {
+  const a = computeView('seed=z&rooms=9', () => 'x'), b = computeView('seed=z&rooms=9&style=plain&grid=hex', () => 'x');
+  expect(b.params).toEqual(a.params); expect(b.render.style).toBe('plain'); expect(b.query).toContain('grid=hex');
+});
