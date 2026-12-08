@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { pointKey } from '../src/core/geometry';
 import type { RoomShape } from '../src/core/model';
 import { Rng } from '../src/core/rng';
-import { makeShape, shapeBounds, shapeCells, shapeDoorSlots, shapeLabelCell, shapeOutline, translateShape } from '../src/core/shapes';
+import { makeShape, octagonCut, shapeBounds, shapeCells, shapeDoorSlots, shapeLabelCell, shapeOutline, translateShape } from '../src/core/shapes';
 
 test('rect : cases, emplacements hors coins, cartouche au centre', () => {
   const s = { kind: 'rect', rect: { x: 2, y: 3, w: 4, h: 3 } } as const;
@@ -73,14 +73,30 @@ test.each([5, 7, 9])('ronde %i : symétrique, 4 emplacements au milieu des côt�
   expect(seen.size).toBe(cells.length);
 });
 
-test('octogone 7 : coupe 2, pas d\'emplacement contre un pan', () => {
-  const s = { kind: 'octagon', rect: { x: 0, y: 0, w: 7, h: 7 }, cut: 2 } as const;
-  expect(shapeCells(s)).toHaveLength(49 - 4 * 3);
-  expect(keys(s).has('1,0')).toBe(false);
-  expect(keys(s).has('1,1')).toBe(true);
-  const north = shapeDoorSlots(s).filter((d) => d.side === 'n').map((d) => d.at.x);
-  expect(north).toEqual([2, 3, 4]);
-  expect(shapeOutline(s)).toEqual({ kind: 'poly', points: [[3, 0], [4, 0], [7, 3], [7, 4], [4, 7], [3, 7], [0, 4], [0, 3]] });
+test('octogone : coupe exacte par taille (5→1, 6→1, 7→1, 8→1, 9→2)', () => {
+  expect([5, 6, 7, 8, 9].map(octagonCut)).toEqual([1, 1, 1, 1, 2]);
+  for (const n of [5, 6, 7, 8, 9]) {
+    const o = makeShape('octagon', new Rng(`o${n}`), n);
+    expect(o.kind === 'octagon' && o.cut).toBe(octagonCut(o.rect.w));
+  }
+});
+
+test('octogone 7 : coupe 1, pas d\'emplacement contre une case à demi coupée', () => {
+  const s = { kind: 'octagon', rect: { x: 0, y: 0, w: 7, h: 7 }, cut: 1 } as const;
+  expect(shapeCells(s)).toHaveLength(49 - 4);
+  expect(keys(s).has('0,0')).toBe(false);
+  expect(keys(s).has('1,0')).toBe(true);
+  expect(shapeDoorSlots(s).filter((d) => d.side === 'n').map((d) => d.at.x)).toEqual([2, 3, 4]);
+  expect(shapeOutline(s)).toEqual({ kind: 'poly', points: [[2, 0], [5, 0], [7, 2], [7, 5], [5, 7], [2, 7], [0, 5], [0, 2]] });
+});
+
+test('octogone 5 et 9 : emplacements exacts, au moins un par côté', () => {
+  const o5 = { kind: 'octagon', rect: { x: 0, y: 0, w: 5, h: 5 }, cut: 1 } as const;
+  expect(shapeDoorSlots(o5).map((d) => `${d.side}${d.at.x},${d.at.y}`)).toEqual(['n2,-1', 'e5,2', 's2,5', 'w-1,2']);
+  const o9 = { kind: 'octagon', rect: { x: 0, y: 0, w: 9, h: 9 }, cut: 2 } as const;
+  expect(shapeDoorSlots(o9).map((d) => `${d.side}${d.at.x},${d.at.y}`)).toEqual([
+    'n3,-1', 'n4,-1', 'n5,-1', 'e9,3', 'e9,4', 'e9,5', 's3,9', 's4,9', 's5,9', 'w-1,3', 'w-1,4', 'w-1,5',
+  ]);
 });
 
 test('L et croix : bras ≥ 2 / ≥ 3, cases connexes, cartouche dans la forme', () => {
@@ -130,8 +146,9 @@ test('contours polygonaux : aire égale au nombre de cases (angles droits) ou ca
       o.points.forEach((p, i) => { const q = o.points[(i + 1) % o.points.length]!; a += p[0] * q[1] - q[0] * p[1]; });
       if (s.kind === 'octagon') {
         const n = s.rect.w;
-        // quatre triangles de (cut+1)²/2 retirés du carré ; carré de 5 : les pans se croisent (losange de demi-diagonale 2)
-        expect(a / 2).toBe(n === 5 ? 8 : n * n - 2 * (s.cut + 1) ** 2);
+        // quatre triangles de (cut+1)²/2 retirés du carré ; arête droite d'au moins une case
+        expect(a / 2).toBe(n * n - 2 * (s.cut + 1) ** 2);
+        expect(n - 2 * (s.cut + 1)).toBeGreaterThanOrEqual(1);
         // aucune case retirée n'a son centre dans le contour
         const inside = (px: number, py: number): boolean => {
           let c = false;
@@ -190,7 +207,7 @@ test('makeShape : déterministe, tailles respectées, maxSize petit = repli', ()
     expect([5, 7]).toContain(r.rect.w);
     expect(r.rect.h).toBe(r.rect.w);
     const o = makeShape('octagon', rng, 9);
-    expect(o.kind === 'octagon' && o.cut).toBe(Math.round(o.rect.w / 3));
+    expect(o.kind === 'octagon' && o.cut).toBe(octagonCut(o.rect.w));
     expect(makeShape('round', rng, 3).rect.w).toBe(5);
     expect(makeShape('ell', rng, 6).rect.w).toBeLessThanOrEqual(6);
   }

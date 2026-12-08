@@ -95,9 +95,9 @@ export function shapeDoorSlots(s: RoomShape): DoorSlot[] {
       ];
     }
     case 'octagon': {
-      // Côtés droits : de `cut` à `côté - cut - 1` ; les cases contre les pans sont exclues.
+      // Partie entièrement droite de chaque côté : positions cut+1 à côté-cut-2 (jamais contre une case à demi coupée).
       const { x, y, w, h } = s.rect;
-      const k = s.cut;
+      const k = s.cut + 1;
       const slots: DoorSlot[] = [];
       for (let i = x + k; i < x + w - k; i++) slots.push({ at: { x: i, y: y - 1 }, side: 'n' });
       for (let j = y + k; j < y + h - k; j++) slots.push({ at: { x: x + w, y: j }, side: 'e' });
@@ -141,15 +141,13 @@ export function shapeOutline(s: RoomShape): ShapeOutline {
     case 'round': return { kind: 'circle', cx: s.rect.x + s.rect.w / 2, cy: s.rect.y + s.rect.h / 2, r: s.rect.w / 2 };
     case 'octagon': {
       // Diagonale x+y = cut+1 : par les coins extérieurs des marches retirées ; la moitié des cases
-      // de la salle en i+j = cut est dessinée comme de la roche. Si les diagonales se croisent
-      // (carré de 5), le pan se réduit à un sommet.
+      // de la salle en i+j = cut est dessinée comme de la roche.
       const { x, y, w, h } = s.rect;
-      const a = s.cut + 1, b = w - a, t = a - w / 2;
-      const top: [number, number][] = a < b ? [[x + a, y], [x + b, y]] : [[x + w / 2, y + t]];
-      const right: [number, number][] = a < b ? [[x + w, y + a], [x + w, y + b]] : [[x + w - t, y + h / 2]];
-      const bottom: [number, number][] = a < b ? [[x + b, y + h], [x + a, y + h]] : [[x + w / 2, y + h - t]];
-      const left: [number, number][] = a < b ? [[x, y + b], [x, y + a]] : [[x + t, y + h / 2]];
-      return { kind: 'poly', points: [...top, ...right, ...bottom, ...left] };
+      const a = s.cut + 1, b = w - a;
+      return { kind: 'poly', points: [
+        [x + a, y], [x + b, y], [x + w, y + a], [x + w, y + b],
+        [x + b, y + h], [x + a, y + h], [x, y + b], [x, y + a],
+      ] };
     }
     case 'ell': {
       const { x, y, w, h } = s.rect;
@@ -187,6 +185,11 @@ export function translateShape(s: RoomShape, dx: number, dy: number): RoomShape 
   }
 }
 
+/** Coupe d'un octogone de côté n : approche un octogone régulier (5→1, 6→1, 7→1, 8→1, 9→2). */
+export function octagonCut(n: number): number {
+  return Math.max(1, Math.round(n * 0.29) - 1);
+}
+
 /**
  * Forme tirée au hasard, positionnée en (0,0), côtés bornés par `maxSize` quand c'est possible
  * (sinon la plus petite taille valide du genre : ronde 5, octogone 5, L 5, croix 5, rectangle 3).
@@ -205,7 +208,7 @@ export function makeShape(kind: RoomShape['kind'], rng: Rng, maxSize: number): R
     }
     case 'octagon': {
       const n = side(5, 9);
-      return { kind, rect: { x: 0, y: 0, w: n, h: n }, cut: Math.round(n / 3) };
+      return { kind, rect: { x: 0, y: 0, w: n, h: n }, cut: octagonCut(n) };
     }
     case 'ell': {
       const w = side(5, 8), h = side(5, 8);
