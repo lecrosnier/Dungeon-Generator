@@ -54,6 +54,23 @@ test.each([5, 7, 9])('ronde %i : symétrique, 4 emplacements au milieu des côt�
   }
   expect(k.has(pointKey({ x: m, y: 0 }))).toBe(true);
   expect(k.has('0,0')).toBe(false);
+  // réciproque : toute case dont le centre est dans le cercle est de la salle
+  for (let j = 0; j < d; j++) for (let i = 0; i < d; i++) {
+    const inside = (i + 0.5 - d / 2) ** 2 + (j + 0.5 - d / 2) ** 2 <= (d / 2) ** 2;
+    expect(k.has(pointKey({ x: i, y: j }))).toBe(inside);
+  }
+  // 4-connexe
+  const cells = shapeCells(s);
+  const seen = new Set([pointKey(cells[0]!)]);
+  const stack = [cells[0]!];
+  while (stack.length) {
+    const c = stack.pop()!;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const q = { x: c.x + dx, y: c.y + dy };
+      if (k.has(pointKey(q)) && !seen.has(pointKey(q))) { seen.add(pointKey(q)); stack.push(q); }
+    }
+  }
+  expect(seen.size).toBe(cells.length);
 });
 
 test('octogone 7 : coupe 2, pas d\'emplacement contre un pan', () => {
@@ -63,7 +80,7 @@ test('octogone 7 : coupe 2, pas d\'emplacement contre un pan', () => {
   expect(keys(s).has('1,1')).toBe(true);
   const north = shapeDoorSlots(s).filter((d) => d.side === 'n').map((d) => d.at.x);
   expect(north).toEqual([2, 3, 4]);
-  expect(shapeOutline(s)).toEqual({ kind: 'poly', points: [[2, 0], [5, 0], [7, 2], [7, 5], [5, 7], [2, 7], [0, 5], [0, 2]] });
+  expect(shapeOutline(s)).toEqual({ kind: 'poly', points: [[3, 0], [4, 0], [7, 3], [7, 4], [4, 7], [3, 7], [0, 4], [0, 3]] });
 });
 
 test('L et croix : bras ≥ 2 / ≥ 3, cases connexes, cartouche dans la forme', () => {
@@ -102,7 +119,7 @@ test('L : cartouche = case la plus proche du centre quand le centre est dans l\'
   expect(shapeLabelCell(s)).toEqual({ x: 2, y: 1 });
 });
 
-test('L : contour = polygone cohérent avec les cases (aire)', () => {
+test('contours polygonaux : aire égale au nombre de cases (angles droits) ou cases moins demi-cases coupées (octogone)', () => {
   const rng = new Rng('area');
   for (let n = 0; n < 100; n++) {
     for (const kind of KINDS.filter((k) => k !== 'round')) {
@@ -111,8 +128,24 @@ test('L : contour = polygone cohérent avec les cases (aire)', () => {
       if (o.kind !== 'poly') throw new Error('poly attendu');
       let a = 0;
       o.points.forEach((p, i) => { const q = o.points[(i + 1) % o.points.length]!; a += p[0] * q[1] - q[0] * p[1]; });
-      if (kind !== 'octagon') expect(a / 2).toBe(shapeCells(s).length);
-      else expect(a / 2).toBeGreaterThan(shapeCells(s).length);
+      if (s.kind === 'octagon') {
+        const n = s.rect.w;
+        // quatre triangles de (cut+1)²/2 retirés du carré ; carré de 5 : les pans se croisent (losange de demi-diagonale 2)
+        expect(a / 2).toBe(n === 5 ? 8 : n * n - 2 * (s.cut + 1) ** 2);
+        // aucune case retirée n'a son centre dans le contour
+        const inside = (px: number, py: number): boolean => {
+          let c = false;
+          o.points.forEach((p, i) => {
+            const q = o.points[(i + 1) % o.points.length]!;
+            if ((p[1] > py) !== (q[1] > py) && px < ((q[0] - p[0]) * (py - p[1])) / (q[1] - p[1]) + p[0]) c = !c;
+          });
+          return c;
+        };
+        const room = keys(s);
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+          if (!room.has(pointKey({ x: i, y: j }))) expect(inside(i + 0.5, j + 0.5)).toBe(false);
+        }
+      } else expect(a / 2).toBe(shapeCells(s).length);
     }
   }
 });
@@ -126,7 +159,7 @@ test('toutes formes : emplacements hors forme, adjacents du côté indiqué, san
       const s = makeShape(kind, rng, 9);
       const k = keys(s);
       const slots = shapeDoorSlots(s);
-      expect(slots.length).toBeGreaterThanOrEqual(kind === 'rect' ? 4 : 4);
+      expect(slots.length).toBeGreaterThanOrEqual(4);
       let last = -1, lastPos = -Infinity;
       for (const d of slots) {
         expect(k.has(pointKey(d.at))).toBe(false);
@@ -173,6 +206,29 @@ test('translateShape décale cases, emplacements et contour', () => {
     expect(shapeLabelCell(t)).toEqual({ x: shapeLabelCell(s).x + 4, y: shapeLabelCell(s).y - 3 });
     const a = shapeOutline(s), b = shapeOutline(t);
     if (a.kind === 'poly' && b.kind === 'poly') expect(b.points).toEqual(a.points.map(([x, y]) => [x + 4, y - 3]));
-    else expect(b).toEqual({ ...a, cx: (a as { cx: number }).cx + 4, cy: (a as { cy: number }).cy - 3 });
+    else if (a.kind === 'circle' && b.kind === 'circle') expect(b).toEqual({ ...a, cx: a.cx + 4, cy: a.cy - 3 });
+    else throw new Error('contour de nature différente');
   }
+});
+
+const fmt = (s: RoomShape) => shapeDoorSlots(s).map((d) => `${d.side}${d.at.x},${d.at.y}`);
+
+test('L 5x5 (encoche 2,2,3,3) : emplacements exacts, face aux encoches inclus, coin rentrant exclu', () => {
+  const s = { kind: 'ell', rect: { x: 0, y: 0, w: 5, h: 5 }, notch: { x: 2, y: 2, w: 3, h: 3 } } as const;
+  expect(fmt(s)).toEqual([
+    'n0,-1', 'n1,-1', 'n2,-1', 'n3,-1', 'n4,-1',
+    'e5,0', 'e5,1', 'e2,3', 'e2,4',
+    's0,5', 's1,5', 's3,2', 's4,2',
+    'w-1,0', 'w-1,1', 'w-1,2', 'w-1,3', 'w-1,4',
+  ]);
+});
+
+test('croix 7x7 (encoches 2x2) : emplacements exacts, bouts de bras inclus, coins rentrants exclus', () => {
+  const s = { kind: 'cross', rect: { x: 0, y: 0, w: 7, h: 7 }, notch: { w: 2, h: 2 } } as const;
+  expect(fmt(s)).toEqual([
+    'n0,1', 'n2,-1', 'n3,-1', 'n4,-1', 'n6,1',
+    'e5,0', 'e7,2', 'e7,3', 'e7,4', 'e5,6',
+    's0,5', 's2,7', 's3,7', 's4,7', 's6,5',
+    'w1,0', 'w-1,2', 'w-1,3', 'w-1,4', 'w1,6',
+  ]);
 });

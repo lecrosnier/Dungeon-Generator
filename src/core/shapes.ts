@@ -48,24 +48,28 @@ function inShape(s: RoomShape, cx: number, cy: number): boolean {
   }
 }
 
-/** Côtés droits extérieurs d'une forme à angles droits : exclut les cases voisines (dans l'englobant) d'une encoche. */
+/** Côtés droits des bras d'une forme à angles droits : toute case de mur voisine de la salle dont les voisines le long du mur sont vides. */
 function orthogonalSlots(s: RoomShape): DoorSlot[] {
-  const { x, y, w, h } = s.rect;
+  const vec = { n: [0, -1], e: [1, 0], s: [0, 1], w: [-1, 0] } as const;
+  const seen = new Set<string>();
   const slots: DoorSlot[] = [];
-  const ok = (cx: number, cy: number, lx: number, ly: number): boolean => {
-    if (!inShape(s, cx, cy)) return false;
-    for (const sign of [-1, 1]) {
-      const nx = cx + sign * lx, ny = cy + sign * ly;
-      const inBox = nx >= x && ny >= y && nx < x + w && ny < y + h;
-      if (inBox && !inShape(s, nx, ny)) return false;
+  for (const c of shapeCells(s)) {
+    for (const side of ['n', 'e', 's', 'w'] as const) {
+      const [dx, dy] = vec[side];
+      const ax = c.x + dx, ay = c.y + dy;
+      if (inShape(s, ax, ay)) continue;
+      // voisins le long du mur (perpendiculaires à la sortie) : jamais dans la salle
+      const [lx, ly] = dx === 0 ? [1, 0] : [0, 1];
+      if (inShape(s, ax + lx, ay + ly) || inShape(s, ax - lx, ay - ly)) continue;
+      const key = `${side}:${ax},${ay}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      slots.push({ at: { x: ax, y: ay }, side });
     }
-    return true;
-  };
-  for (let i = x; i < x + w; i++) if (ok(i, y, 1, 0)) slots.push({ at: { x: i, y: y - 1 }, side: 'n' });
-  for (let j = y; j < y + h; j++) if (ok(x + w - 1, j, 0, 1)) slots.push({ at: { x: x + w, y: j }, side: 'e' });
-  for (let i = x; i < x + w; i++) if (ok(i, y + h - 1, 1, 0)) slots.push({ at: { x: i, y: y + h }, side: 's' });
-  for (let j = y; j < y + h; j++) if (ok(x, j, 0, 1)) slots.push({ at: { x: x - 1, y: j }, side: 'w' });
-  return slots;
+  }
+  const order = { n: 0, e: 1, s: 2, w: 3 } as const;
+  const pos = (d: DoorSlot): number => (d.side === 'n' || d.side === 's' ? d.at.x : d.at.y);
+  return slots.sort((p, q) => order[p.side] - order[q.side] || pos(p) - pos(q));
 }
 
 /** Emplacements de porte, côtés dans l'ordre n, e, s, w, puis position croissante le long du côté. */
@@ -136,12 +140,16 @@ export function shapeOutline(s: RoomShape): ShapeOutline {
     }
     case 'round': return { kind: 'circle', cx: s.rect.x + s.rect.w / 2, cy: s.rect.y + s.rect.h / 2, r: s.rect.w / 2 };
     case 'octagon': {
+      // Diagonale x+y = cut+1 : par les coins extérieurs des marches retirées ; la moitié des cases
+      // de la salle en i+j = cut est dessinée comme de la roche. Si les diagonales se croisent
+      // (carré de 5), le pan se réduit à un sommet.
       const { x, y, w, h } = s.rect;
-      const k = s.cut;
-      return { kind: 'poly', points: [
-        [x + k, y], [x + w - k, y], [x + w, y + k], [x + w, y + h - k],
-        [x + w - k, y + h], [x + k, y + h], [x, y + h - k], [x, y + k],
-      ] };
+      const a = s.cut + 1, b = w - a, t = a - w / 2;
+      const top: [number, number][] = a < b ? [[x + a, y], [x + b, y]] : [[x + w / 2, y + t]];
+      const right: [number, number][] = a < b ? [[x + w, y + a], [x + w, y + b]] : [[x + w - t, y + h / 2]];
+      const bottom: [number, number][] = a < b ? [[x + b, y + h], [x + a, y + h]] : [[x + w / 2, y + h - t]];
+      const left: [number, number][] = a < b ? [[x, y + b], [x, y + a]] : [[x + t, y + h / 2]];
+      return { kind: 'poly', points: [...top, ...right, ...bottom, ...left] };
     }
     case 'ell': {
       const { x, y, w, h } = s.rect;
