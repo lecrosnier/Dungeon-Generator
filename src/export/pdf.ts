@@ -138,6 +138,7 @@ export async function exportPdf(
   // Rendu complet une seule fois ; les pages sans filtre n'en changent que le cadrage.
   let full: string | undefined;
   const parser = new DOMParser();
+  onProgress?.(0, pages.length);
   for (const [i, { spec, overlay }] of pages.entries()) {
     if (i > 0) doc.addPage([spec.widthMm, spec.heightMm], orientation(spec));
     let svg = spec.floorFilter

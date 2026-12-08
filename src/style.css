@@ -23,3 +23,5 @@ select { width: 100%; }
   #preview svg { position: absolute; inset: 0; height: 100%; }
 }
 #panel h2 { font-size: 1rem; margin: 16px 0 8px; padding-top: 12px; border-top: 1px solid #ddd; }
+.export-status { min-height: 1.2em; margin: 8px 0 0; font-size: 0.85rem; color: #555; }
+[hidden] { display: none !important; }

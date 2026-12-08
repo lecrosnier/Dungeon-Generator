@@ -2,6 +2,7 @@ import { paramsToQuery } from './core/params';
 import { renderToQuery } from './render/options';
 import { t } from './i18n';
 import { tryComputeView, type View } from './ui/app';
+import { mountExportPanel } from './ui/exportPanel';
 import { mountPanel } from './ui/panel';
 import { randomSeed } from './ui/seed';
 import './style.css';
@@ -23,12 +24,15 @@ function showMessages(list: string[]): void {
   );
 }
 
+let current: View | null = null;
+
 function show(result: View | { error: string }): void {
   if ('error' in result) {
     // On garde l'aperçu précédent et on signale l'erreur.
     showMessages([result.error]);
     return;
   }
+  current = result;
   history.replaceState(null, '', `?${result.query}`);
   preview!.innerHTML = result.svg;
   showMessages(result.messages);
@@ -41,4 +45,8 @@ mountPanel(panelRoot, { params: initial.params, render: initial.render }, (p, r)
   // Une seed vide ne peut pas être générée (le champ en tire une au `change`) : on garde le plan précédent.
   if (p.seed === '') return;
   show(tryComputeView(`${paramsToQuery(p)}&${renderToQuery(r)}`, randomSeed));
+});
+mountExportPanel(panelRoot, () => {
+  const level = current?.dungeon.levels[0];
+  return current && level ? { level, params: current.params, render: current.render } : null;
 });
