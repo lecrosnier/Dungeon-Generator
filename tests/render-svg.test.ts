@@ -1,0 +1,111 @@
+import { expect, test } from 'vitest';
+import { generate } from '../src/gen/generate';
+import { normalizeParams } from '../src/core/params';
+import { buildGeometry } from '../src/render/geometry';
+import { DEFAULT_RENDER, normalizeRender } from '../src/render/options';
+import { renderLevel } from '../src/render/svg';
+import { getStyle } from '../src/render/styles';
+import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from '../src/render/fontData';
+import { pointKey } from '../src/core/geometry';
+
+const level = generate(normalizeParams({ seed: 'r', roomCount: 10 })).levels[0]!;
+
+test.each(['plain', 'blueprint'] as const)('%s : SVG bien formé, viewBox = frame, un cartouche par salle', (style) => {
+  const svg = renderLevel(level, 'r', normalizeRender({ style }));
+  const f = buildGeometry(level).frame;
+  expect(svg).toContain(`viewBox="${f.x} ${f.y} ${f.w} ${f.h}"`);
+  expect(svg.startsWith('<svg')).toBe(true);
+  expect(svg.trimEnd().endsWith('</svg>')).toBe(true);
+  expect(svg.match(/class="label"/g)).toHaveLength(10);
+  expect(svg.match(/class="door( door-outside)?"/g)).toHaveLength(level.doors.length);
+  expect(svg.match(/class="door door-outside"/g)).toHaveLength(level.doors.filter((d) => d.outside).length);
+});
+
+test('width/height = viewBox × pxPerCell (26 par défaut)', () => {
+  const f = buildGeometry(level).frame;
+  expect(renderLevel(level, 'r', DEFAULT_RENDER)).toContain(`width="${f.w * 26}" height="${f.h * 26}"`);
+  expect(renderLevel(level, 'r', DEFAULT_RENDER, { pxPerCell: 10 })).toContain(`width="${f.w * 10}" height="${f.h * 10}"`);
+});
+
+test('déterminisme', () => {
+  const o = normalizeRender({ style: 'plain' });
+  expect(renderLevel(level, 'r', o)).toBe(renderLevel(level, 'r', o));
+  expect(renderLevel(level, 'r', DEFAULT_RENDER)).toBe(renderLevel(level, 'r', DEFAULT_RENDER));
+});
+
+test('view : même dessin, seul le viewBox change', () => {
+  const full = renderLevel(level, 'r', normalizeRender({ style: 'plain' }));
+  const part = renderLevel(level, 'r', normalizeRender({ style: 'plain' }), { view: { x: 3, y: 3, w: 7, h: 11 } });
+  expect(part).toContain('viewBox="3 3 7 11"');
+  expect(part.replace(/<svg[^>]*>/, '')).toBe(full.replace(/<svg[^>]*>/, ''));
+});
+
+test('embedFont : @font-face présent seulement si demandé', () => {
+  const o = normalizeRender({ style: 'plain' });
+  expect(renderLevel(level, 'r', o)).not.toContain('@font-face');
+  const svg = renderLevel(level, 'r', o, { embedFont: true });
+  expect(svg).toContain('@font-face');
+  expect(svg).toContain(LABEL_FONT_FAMILY);
+  expect(svg).toContain(LABEL_FONT_TTF_BASE64);
+  expect(svg).toContain("format('truetype')");
+});
+
+test('grille none : aucun élément class="grid"', () => {
+  expect(renderLevel(level, 'r', normalizeRender({ style: 'plain', grid: 'none' }))).not.toContain('class="grid"');
+  expect(renderLevel(level, 'r', normalizeRender({ style: 'plain', grid: 'square' }))).toContain('class="grid"');
+  expect(renderLevel(level, 'r', normalizeRender({ style: 'plain', grid: 'hex' }))).toContain('class="grid"');
+});
+
+test('tracé de grille : pointillés ou tirets', () => {
+  const dots = renderLevel(level, 'r', normalizeRender({ style: 'plain', gridLine: 'dots' }));
+  const dashes = renderLevel(level, 'r', normalizeRender({ style: 'plain', gridLine: 'dashes' }));
+  expect(dots).toContain('stroke-dasharray="0.01 0.2"');
+  expect(dashes).toContain('stroke-dasharray="0.35 0.15"');
+});
+
+test('nombres à 2 décimales au plus', () => {
+  for (const style of ['plain', 'blueprint'] as const)
+    for (const grid of ['square', 'hex'] as const)
+      expect(renderLevel(level, 'r', normalizeRender({ style, grid }))).not.toMatch(/\d\.\d{3,}/);
+});
+
+test('roche grisée : #c9c9c9 sur Sobre seulement si l’option est active, jamais sur Plan bleu', () => {
+  expect(renderLevel(level, 'r', normalizeRender({ style: 'plain', rockTone: false }))).not.toContain('#c9c9c9');
+  expect(renderLevel(level, 'r', normalizeRender({ style: 'plain', rockTone: true }))).toContain('#c9c9c9');
+  expect(renderLevel(level, 'r', normalizeRender({ style: 'blueprint', rockTone: true }))).not.toContain('#c9c9c9');
+});
+
+test('Plan bleu : fond bleu, murs plus soutenus que le fond', () => {
+  const b = getStyle('blueprint').palette;
+  expect(b.rock).toBe('#3d6fb6');
+  expect(b.ink).not.toBe(b.rock);
+  expect(renderLevel(level, 'r', normalizeRender({ style: 'blueprint' }))).toContain(b.rock);
+});
+
+test('styles encrés : repli sur Sobre jusqu’à la tâche 4', () => {
+  expect(getStyle('ink-woven').id).toBe('plain');
+  expect(getStyle('ink-chaotic').id).toBe('plain');
+});
+
+test('floorFilter : portes et cartouches limités au filtre', () => {
+  const room = level.rooms[0]!;
+  const filter = new Set<string>();
+  const { x, y, w, h } = room.shape.rect;
+  for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) filter.add(pointKey({ x: i, y: j }));
+  const svg = renderLevel(level, 'r', normalizeRender({ style: 'plain' }), { floorFilter: filter });
+  expect(svg.match(/class="label"/g)).toHaveLength(1);
+  expect(svg.match(/class="door/g) ?? []).toHaveLength(0);
+});
+
+test('porte extérieure : flèche présente', () => {
+  const svg = renderLevel(level, 'r', normalizeRender({ style: 'plain' }));
+  const m = svg.match(/<g class="door door-outside"[\s\S]*?<\/g><\/g>/);
+  expect(m?.[0]).toContain('class="entry-arrow"');
+});
+
+test('60 salles, Sobre : rendu rapide', () => {
+  const big = generate(normalizeParams({ seed: 'perf', roomCount: 60 })).levels[0]!;
+  const t = performance.now();
+  renderLevel(big, 'perf', normalizeRender({ style: 'plain' }));
+  expect(performance.now() - t).toBeLessThan(1000);
+});

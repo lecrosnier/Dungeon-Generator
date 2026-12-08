@@ -89,7 +89,6 @@ test('60 salles : construction rapide', () => {
   for (let y = g.frame.y; y < g.frame.y + g.frame.h; y++)
     for (let x = g.frame.x; x < g.frame.x + g.frame.w; x++) { g.dist(x, y); g.closedPocketSize(x, y); }
   const ms = performance.now() - t;
-  console.log(`buildGeometry 60 salles : ${ms.toFixed(1)} ms`);
   expect(ms).toBeLessThan(500);
 });
 

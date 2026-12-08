@@ -1,0 +1,45 @@
+import type { Level } from '../../core/model';
+import type { Rng } from '../../core/rng';
+import type { RenderGeometry } from '../geometry';
+import type { RenderOptions, StyleId } from '../options';
+import { blueprintStyle } from './blueprint';
+import { plainStyle } from './plain';
+
+export interface StyleContext {
+  level: Level;
+  geom: RenderGeometry;
+  options: RenderOptions;
+  seed: string;
+  rng: Rng;
+}
+
+export interface StylePalette {
+  ink: string;
+  paper: string;
+  rock: string;
+  grid: string;
+}
+
+export interface RenderStyle {
+  id: StyleId;
+  palette: StylePalette;
+  /** Murs : épaisseur et amplitude du décalage des sommets (en cases). */
+  wall: { width: number; jitter: number };
+  /** Calques sous le sol (roche grisée, hachures, aplats…). */
+  layers(ctx: StyleContext): string;
+  /** Dessiné après la grille, avant les murs (débris). */
+  overlay?(ctx: StyleContext): string;
+}
+
+/** Cases de roche à la distance donnée du sol, dans le cadre. */
+export function rockCellsAt(geom: RenderGeometry, d: number): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  const { x, y, w, h } = geom.frame;
+  for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (geom.dist(i, j) === d) out.push({ x: i, y: j });
+  return out;
+}
+
+// Les styles encrés arrivent à la tâche 4 : en attendant, repli sur Sobre.
+export function getStyle(id: StyleId): RenderStyle {
+  return id === 'blueprint' ? blueprintStyle : plainStyle;
+}

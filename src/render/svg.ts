@@ -1,0 +1,54 @@
+import type { Rect } from '../core/geometry';
+import type { Level } from '../core/model';
+import { Rng } from '../core/rng';
+import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from './fontData';
+import { f } from './fmt';
+import { buildGeometry } from './geometry';
+import type { RenderOptions } from './options';
+import { doorsSvg } from './parts/doors';
+import { floorPathD } from './parts/floor';
+import { gridSvg } from './parts/grid';
+import { labelsSvg } from './parts/labels';
+import { wallsPath } from './parts/walls';
+import { getStyle, type StyleContext } from './styles';
+
+export interface RenderRequest {
+  view?: Rect;
+  floorFilter?: ReadonlySet<string>;
+  pxPerCell?: number;
+  embedFont?: boolean;
+}
+
+const DEFAULT_PX_PER_CELL = 26;
+
+/**
+ * Rendu SVG d'un niveau. Tout le cadre est dessiné ; `view` ne change que le viewBox,
+ * de sorte qu'une page recadrée montre exactement les mêmes traits que le plan entier.
+ */
+export function renderLevel(level: Level, seed: string, options: RenderOptions, req: RenderRequest = {}): string {
+  const geom = buildGeometry(level, req.floorFilter);
+  const style = getStyle(options.style);
+  const base = new Rng(seed).fork('render');
+  const ctx: StyleContext = { level, geom, options, seed, rng: base.fork('layers') };
+  const { palette } = style;
+  const fr = geom.frame;
+  const view = req.view ?? fr;
+  const px = req.pxPerCell ?? DEFAULT_PX_PER_CELL;
+
+  const font = req.embedFont
+    ? `<style>@font-face{font-family:'${LABEL_FONT_FAMILY}';font-weight:800;src:url(data:font/ttf;base64,${LABEL_FONT_TTF_BASE64}) format('truetype');}</style>`
+    : '';
+  const parts = [
+    font,
+    `<rect class="paper" x="${fr.x}" y="${fr.y}" width="${fr.w}" height="${fr.h}" fill="${palette.paper}"/>`,
+    style.layers(ctx),
+    `<path class="floor" d="${floorPathD(geom)}" fill="${palette.paper}"/>`,
+    gridSvg(geom, options, palette.grid),
+    style.overlay?.(ctx) ?? '',
+    wallsPath(geom, base.fork('walls'), { ...style.wall, color: palette.ink }),
+    doorsSvg(level, palette, req.floorFilter),
+    labelsSvg(level, palette, req.floorFilter),
+  ];
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(view.x)} ${f(view.y)} ${f(view.w)} ${f(view.h)}" width="${f(view.w * px)}" height="${f(view.h * px)}">`
+    + parts.filter(Boolean).join('\n') + '</svg>';
+}
