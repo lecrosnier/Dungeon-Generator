@@ -1,1 +1,1 @@
-export const GENERATOR_VERSION = 1;
+export const GENERATOR_VERSION = 2;

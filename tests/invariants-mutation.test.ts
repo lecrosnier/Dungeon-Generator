@@ -81,6 +81,10 @@ describe('chaque invariant détecte sa mutation', () => {
   test('deux portes sur la même case', () => {
     expect(mutate((l) => { l.doors[1]!.at = { ...l.doors[0]!.at }; })).toEqual(expect.arrayContaining([expect.stringMatching(/deux portes en/)]));
   });
+  test('portes collées', () => {
+    expect(mutate((l) => { l.doors[1]!.at = { x: l.doors[0]!.at.x + 1, y: l.doors[0]!.at.y }; }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/portes \d+ et \d+ collées en/)]));
+  });
   test('porte sur une case de sol', () => {
     expect(mutate((l) => { l.doors[0]!.at = { ...l.corridors[0]!.cells[0]! }; })).toEqual(expect.arrayContaining([expect.stringMatching(/sur une case de sol/)]));
   });

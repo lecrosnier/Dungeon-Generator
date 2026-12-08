@@ -31,7 +31,7 @@ test('empreintes de génération : seed a', () => {
     [
       "12/edge-s/corridor e1eca73ff85294d6a9029df04547d85e",
       "12/edge-s/direct c0224fe71c1caaaaa4b177322748d746",
-      "12/center/corridor 26ef9c4a7d4e7e6f8536ee64b3ec9a58",
+      "12/center/corridor 09d5dad11b00ad50a2ae948dd9e8a7af",
       "12/center/direct 92c68f52efdc9636dd24d994cc6a7291",
       "40/edge-s/corridor 9c0c4191b1dcc50d4a2e7db52265e935",
       "40/edge-s/direct 4e2b60f10272e0a4d238827274cc819e",
@@ -50,7 +50,7 @@ test('empreintes de génération : seed b', () => {
       "40/edge-s/corridor f7db9ab7ba7786efba916f74cf04b4f5",
       "40/edge-s/direct c378a4d800f939747c3cecb96ba1aaef",
       "40/center/corridor 6c389eb3ce10d3294fea87f7bef751ea",
-      "40/center/direct e62bf5fb290ee1563072483f96e55694",
+      "40/center/direct 4ce08d650acb6a86faa4548e4b3e9c34",
     ]
   `);
 });

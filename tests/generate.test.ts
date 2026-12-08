@@ -17,9 +17,9 @@ test('changer un paramètre de boucles ne change pas la croissance (sous-flux)',
 test('empreintes de référence (à mettre à jour avec GENERATOR_VERSION)', () => {
   expect(['alpha', 'beta', 'gamma'].map(seed => hashDungeon(generate(normalizeParams({ seed }))))).toMatchInlineSnapshot(`
     [
-      "b8dfbafb3d244be2e325fbacde786cd5",
-      "b2a7a0c6cdbdca9ff7a285438267f8cd",
-      "fb4af98d742b642dd1ba5b345c586ede",
+      "aa9dca24c349e630f52aae582d3c2c0d",
+      "5a2c1d13d03462b8dcb27161cf182c96",
+      "548bd8f8727ee1a4c9160d62847b1723",
     ]
   `);
 });
@@ -65,4 +65,11 @@ test('garde : generate normalise les paramètres (roomCount démesuré)', () => 
   const d = generate({ ...normalizeParams({ seed: 'g' }), roomCount: 500 });
   expect(d.levels[0]!.rooms.length).toBeLessThanOrEqual(60);
   expect(d.params.roomCount).toBe(60);
+});
+
+test('200 seeds : aucune porte 4-voisine d\'une autre', () => {
+  for (let i = 0; i < 200; i++) {
+    const p = normalizeParams({ seed: `portes-${i}`, roomCount: 20, loopRate: 0.5 });
+    expect(checkInvariants(generate(p), p), `seed portes-${i}`).toEqual([]);
+  }
 });

@@ -191,7 +191,7 @@ describe('roomFloorFilter', () => {
 describe('pied de page et noms de fichiers', () => {
   test('footerText : format nominal', () => {
     const s = footerText(normalizeParams({ seed: 'abc', roomCount: 12 }), 'A2', 2, 5);
-    expect(s).toBe('seed abc · 12 salles · v1 · A2 · 2/5');
+    expect(s).toBe('seed abc · 12 salles · v2 · A2 · 2/5');
   });
   test('footerText : Latin-1 seulement, seed tronquée', () => {
     const s = footerText(normalizeParams({ seed: 'Crypte 🐉 ' + 'x'.repeat(80) }), 'A1', 1, 3);

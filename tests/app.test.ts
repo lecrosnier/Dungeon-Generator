@@ -8,8 +8,8 @@ test('seed absente ⇒ seed de secours écrite dans la query', () => {
   expect(v.query).toContain('seed=tiree');
 });
 test('version différente ⇒ avertissement en premier ; query remise à la version courante', () => {
-  const v = computeView('seed=a&v=0', () => 'x');
-  expect(v.messages[0]).toContain('version 0');
+  const v = computeView('seed=a&v=1', () => 'x');
+  expect(v.messages[0]).toContain('version 1');
   expect(v.query).toContain(`v=${GENERATOR_VERSION}`);
 });
 test('sans v ⇒ aucun avertissement de version', () => {

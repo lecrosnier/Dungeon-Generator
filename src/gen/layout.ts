@@ -159,8 +159,11 @@ function tryPlace(rng: Rng, map: FloorMap, parent: RoomShape, kind: ConnectionKi
   }
   const room = rectBeyond(rng, last, dir, w, h);
   const floor = corridor ? [...shapeCells(room), ...corridor] : shapeCells(room);
-  // Une case déjà porte (ex. la porte extérieure d'une entrée centrale) n'est jamais réutilisée.
-  if (doors.some((d) => map.isDoor(d.at))) return null;
+  // Règle unique de porte : ni réutilisée, ni collée à une autre porte ou à du sol étranger.
+  for (const d of doors) {
+    const o = d.orientation === 'h' ? { x: 0, y: 1 } : { x: 1, y: 0 };
+    if (!map.canPlaceDoor(d.at, [step(d.at, o), step(d.at, { x: -o.x, y: -o.y })])) return null;
+  }
   if (!map.canPlace(floor, doors.map((d) => d.at))) return null;
   return corridor ? { room, floor, doors, corridor } : { room, floor, doors };
 }

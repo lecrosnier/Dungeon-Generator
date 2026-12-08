@@ -37,24 +37,13 @@ function roomGeom(shape: RoomShape): RoomGeom {
   return { bounds: shapeBounds(shape), slots, cells: new Set(shapeCells(shape).map(pointKey)) };
 }
 
-/** Une porte libre : case vide (jamais une porte existante) dont seuls les voisins `linked` sont praticables. */
-function doorIsFree(map: FloorMap, at: Point, linked: readonly Point[]): boolean {
-  if (map.isDoor(at) || map.isFloor(at)) return false;
-  for (const n of N4) {
-    const q = step(at, n);
-    if (linked.some((l) => same(l, q))) continue;
-    if (map.isFloor(q) || map.isDoor(q)) return false;
-  }
-  return true;
-}
-
 function firstDirect(map: FloorMap, a: RoomGeom, b: RoomGeom): LoopPlacement | null {
   for (const side of SIDES) {
     const dir = DIRS[side];
     for (const at of a.slots[side]) {
       const beyond = step(at, dir);
       if (!b.cells.has(pointKey(beyond))) continue;
-      if (doorIsFree(map, at, [step(at, neg(dir)), beyond])) {
+      if (map.canPlaceDoor(at, [step(at, neg(dir)), beyond])) {
         return { kind: 'direct', doors: [{ at, orientation: orientationOf(dir) }] };
       }
     }
@@ -111,8 +100,8 @@ function firstCorridor(map: FloorMap, a: RoomGeom, b: RoomGeom): LoopPlacement |
   // Positions de porte croissantes (côté a puis côté b), ordre total.
   geometries.sort((g, h) => g.da.y - h.da.y || g.da.x - h.da.x || g.db.y - h.db.y || g.db.x - h.db.x);
   for (const g of geometries) {
-    if (!doorIsFree(map, g.da, [step(g.da, neg(g.va)), step(g.da, g.va)])) continue;
-    if (!doorIsFree(map, g.db, [step(g.db, neg(g.vb)), step(g.db, g.vb)])) continue;
+    if (!map.canPlaceDoor(g.da, [step(g.da, neg(g.va)), step(g.da, g.va)])) continue;
+    if (!map.canPlaceDoor(g.db, [step(g.db, neg(g.vb)), step(g.db, g.vb)])) continue;
     if (!map.canPlace(g.cells, [g.da, g.db])) continue;
     return {
       kind: 'corridor',

@@ -82,6 +82,14 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
     doorCells.add(k);
     if (at(dr.at)) errors.push(`porte ${dr.id} sur une case de sol`);
   }
+  // Portes collées : jamais deux portes 4-voisines.
+  const doorAt = new Map(level.doors.map((dr) => [pointKey(dr.at), dr]));
+  for (const dr of level.doors) {
+    for (const n of [N4[1]!, N4[2]!]) {
+      const o = doorAt.get(pointKey(add(dr.at, n)));
+      if (o && o.id !== dr.id) errors.push(`portes ${dr.id} et ${o.id} collées en ${fmt(dr.at)}`);
+    }
+  }
   const corridorById = new Map(level.corridors.map((c) => [c.id, c]));
   const roomById = new Map(level.rooms.map((r) => [r.id, r]));
   const usedDoors = new Set<number>();

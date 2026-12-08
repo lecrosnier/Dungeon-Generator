@@ -24,3 +24,13 @@ test('clone est indépendant', () => {
   const m = new FloorMap(B); const c = m.clone(); c.place([{ x: 3, y: 3 }], []);
   expect(m.isFloor({ x: 3, y: 3 })).toBe(false);
 });
+test('canPlaceDoor : refuse une porte, du sol ou une case voisine d\'une porte, hors cases reliées', () => {
+  const m = new FloorMap(B); m.place(rectCells({ x: 5, y: 5, w: 4, h: 4 }), [{ x: 9, y: 6 }]);
+  const linked = (at: { x: number; y: number }) => [{ x: at.x - 1, y: at.y }, { x: at.x + 1, y: at.y }];
+  expect(m.canPlaceDoor({ x: 9, y: 6 }, [])).toBe(false);                  // déjà une porte
+  expect(m.canPlaceDoor({ x: 8, y: 6 }, [])).toBe(false);                  // du sol
+  expect(m.canPlaceDoor({ x: 9, y: 7 }, linked({ x: 9, y: 7 }))).toBe(false); // collée à une porte
+  expect(m.canPlaceDoor({ x: 9, y: 5 }, linked({ x: 9, y: 5 }))).toBe(false);
+  expect(m.canPlaceDoor({ x: 9, y: 8 }, linked({ x: 9, y: 8 }))).toBe(true);  // une case d'écart
+  expect(m.canPlaceDoor({ x: 9, y: 8 }, [])).toBe(false);                  // voisine de sol non reliée
+});

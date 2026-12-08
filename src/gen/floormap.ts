@@ -37,6 +37,20 @@ export class FloorMap {
     return this.get(p.x, p.y) === DOOR;
   }
 
+  /**
+   * Règle unique de pose d'une porte : case vide, jamais une porte, et aucune case 4-voisine
+   * qui soit une porte ou du sol, hors les cases `linked` (les deux espaces que la porte relie).
+   */
+  canPlaceDoor(at: Point, linked: readonly Point[]): boolean {
+    if (this.get(at.x, at.y) !== EMPTY) return false;
+    for (const n of N4) {
+      const q = { x: at.x + n.x, y: at.y + n.y };
+      if (linked.some((l) => l.x === q.x && l.y === q.y)) continue;
+      if (this.get(q.x, q.y) !== EMPTY) return false;
+    }
+    return true;
+  }
+
   canPlace(floor: readonly Point[], ownDoors: readonly Point[]): boolean {
     const b = this.bounds;
     for (const d of ownDoors) {
