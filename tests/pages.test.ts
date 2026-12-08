@@ -5,6 +5,8 @@ import { pointKey } from '../src/core/geometry';
 import {
   PAPERS, assemblyOverlay, exportFileName, footerText, gmPage, roomFloorFilter, roomPages, tilePages,
 } from '../src/export/pages';
+import { generate } from '../src/gen/generate';
+import type { Level } from '../src/core/model';
 import { levelOf } from './helpers';
 
 const all = () => true;
@@ -117,6 +119,43 @@ describe('pages de salle', () => {
     expect(roomPages(lvl, 'a4', 25.4, true)[0]!.floorFilter).toBeInstanceOf(Set);
     expect(roomPages(lvl, 'a4', 25.4, false)[0]!.floorFilter).toBeUndefined();
     expect('floorFilter' in roomPages(lvl, 'a4', 25.4, false)[0]!).toBe(false);
+  });
+});
+
+/** Vérifie que chaque case filtrée de chaque salle est sur ses pages, à ≥ 1 case du bord du cadre. */
+function expectFilteredCellsInside(lvl: Level): void {
+  const pages = roomPages(lvl, 'a4', 25.4, true);
+  for (const room of lvl.rooms) {
+    const own = pages.filter((p) => p.label === `Salle ${room.id}` || p.label.startsWith(`Salle ${room.id} — `));
+    expect(own.length).toBeGreaterThan(0);
+    const x0 = Math.min(...own.map((p) => p.view.x)), y0 = Math.min(...own.map((p) => p.view.y));
+    const x1 = Math.max(...own.map((p) => p.view.x + p.view.w)), y1 = Math.max(...own.map((p) => p.view.y + p.view.h));
+    for (const k of roomFloorFilter(lvl, room.id)) {
+      const [x, y] = k.split(',').map(Number) as [number, number];
+      expect(x - 1 >= x0 && y - 1 >= y0 && x + 2 <= x1 && y + 2 <= y1, `salle ${room.id}, case ${k}`).toBe(true);
+    }
+    // jamais plus petit que salle + 2
+    const r = room.shape.rect;
+    expect(x0 <= r.x - 2 && y0 <= r.y - 2 && x1 >= r.x + r.w + 2 && y1 >= r.y + r.h + 2).toBe(true);
+  }
+}
+
+describe('pages de salle masquées : bouts de couloir entiers', () => {
+  test('niveau fait main : cadre élargi jusqu\'au couloir + 1', () => {
+    // salle 0 : (0..2, 0..2) ; porte (3,1) ; couloir (4,1)…(9,1) ⇒ cases filtrées jusqu'à x = 5
+    const corridor = [4, 5, 6, 7, 8, 9].map((x) => ({ x, y: 1 }));
+    const lvl = levelOf([{ x: 0, y: 0, w: 3, h: 3 }, { x: 11, y: 0, w: 3, h: 3 }], [corridor], [{ x: 3, y: 1 }, { x: 10, y: 1 }]);
+    const masked = roomPages(lvl, 'a4', 25.4, true);
+    expect(masked[0]!.view).toEqual({ x: -2, y: -2, w: 9, h: 7 }); // jusqu'à x = 5 + 1 (exclu : 7)
+    expect(masked[0]!.label).toBe('Salle 0');
+    // sans masque : salle + 2 inchangé
+    expect(roomPages(lvl, 'a4', 25.4, false)[0]!.view).toEqual({ x: -2, y: -2, w: 7, h: 7 });
+    expectFilteredCellsInside(lvl);
+  });
+  test('niveau généré : toutes les cases filtrées dans le cadre avec 1 case de marge', () => {
+    for (const seed of ['demo', 'big']) {
+      expectFilteredCellsInside(generate(normalizeParams({ seed, roomCount: 30 })).levels[0]!);
+    }
   });
 });
 

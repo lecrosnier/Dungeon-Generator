@@ -48,6 +48,7 @@ export const fr = {
   'button.download': 'Télécharger',
   'status.pdf': 'Génération du PDF… ({done}/{total})',
   'error.canvasTooLarge': 'Image trop grande pour le navigateur : réduisez les pixels par case.',
+  'error.imageLoad': 'Le navigateur n\'a pas pu convertir le plan en image.',
   'error.export': 'L\'export a échoué : {message}',
   'warning.roomsShort': '{placed} salles placées sur {requested} demandées',
   'warning.corridorsOff': '{actual} couloirs au lieu des {target} visés',

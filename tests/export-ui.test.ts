@@ -1,7 +1,10 @@
 import { expect, test } from 'vitest';
 import { t } from '../src/i18n';
 import { fr } from '../src/i18n/fr';
-import { DEFAULT_EXPORT, normalizeExport, visibleExportFields } from '../src/ui/exportSettings';
+import { CanvasTooLargeError, ImageLoadError } from '../src/export/png';
+import {
+  DEFAULT_EXPORT, exportErrorMessage, normalizeExport, numberField, visibleExportFields,
+} from '../src/ui/exportSettings';
 
 test('options visibles selon le type d\'export', () => {
   expect(visibleExportFields('plan-mj')).toEqual(['paper']);
@@ -28,12 +31,27 @@ test('normalizeExport applique défauts et bornes', () => {
   expect(normalizeExport({ kind: 'vtt', paper: 'letter', pngGrid: true })).toMatchObject({ kind: 'vtt', paper: 'letter', pngGrid: true });
 });
 
+test('champ numérique vidé : valeur par défaut, pas le minimum', () => {
+  expect(numberField('')).toBeUndefined();
+  expect(numberField('  ')).toBeUndefined();
+  expect(numberField('12.5')).toBe(12.5);
+  expect(normalizeExport({ cellMm: numberField(''), pxPerCell: numberField('') })).toMatchObject({ cellMm: 25.4, pxPerCell: 100 });
+  expect(normalizeExport({ cellMm: numberField('0'), pxPerCell: numberField('0') })).toMatchObject({ cellMm: 10, pxPerCell: 20 });
+});
+
+test('messages d\'erreur d\'export en français', () => {
+  expect(exportErrorMessage(new CanvasTooLargeError(1, 1))).toBe(t('error.canvasTooLarge'));
+  expect(exportErrorMessage(new ImageLoadError())).toBe('Le navigateur n\'a pas pu convertir le plan en image.');
+  expect(exportErrorMessage(new Error('boom'))).toBe('L\'export a échoué : boom');
+  expect(exportErrorMessage('x')).toBe('L\'export a échoué : x');
+});
+
 test('clés de la section Export', () => {
   const keys = [
     'section.export', 'label.exportKind', 'option.export.plan-mj', 'option.export.grand-format', 'option.export.salles',
     'option.export.vtt', 'option.export.plan', 'label.paper', 'option.paper.a4', 'option.paper.a3', 'option.paper.letter',
     'label.cellMm', 'label.maskRooms', 'label.pxPerCell', 'label.pngGrid', 'button.download', 'status.pdf',
-    'error.canvasTooLarge', 'error.export',
+    'error.canvasTooLarge', 'error.imageLoad', 'error.export',
   ] as const;
   for (const k of keys) expect(fr[k]).toBeTruthy();
   expect(t('option.export.vtt')).toBe('Image pour VTT (PNG)');

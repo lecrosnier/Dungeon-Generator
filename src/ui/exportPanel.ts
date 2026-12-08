@@ -1,7 +1,9 @@
 import type { ExportContext } from '../export/pdf';
 import { PAPERS, exportFileName, type PaperId } from '../export/pages';
 import { t, type MessageKey } from '../i18n';
-import { EXPORT_KINDS, normalizeExport, visibleExportFields, type ExportSettings } from './exportSettings';
+import {
+  EXPORT_KINDS, exportErrorMessage, normalizeExport, numberField, visibleExportFields, type ExportSettings,
+} from './exportSettings';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}): HTMLElementTagNameMap[K] {
   return Object.assign(document.createElement(tag), props);
@@ -19,7 +21,6 @@ function select(keys: readonly string[], prefix: string): HTMLSelectElement {
   return s;
 }
 
-// png.ts est chargé à la demande : on reconnaît son erreur par son nom plutôt que par `instanceof`.
 /** Monte la section « Export » ; `getContext` donne le niveau courant (le plan déjà généré, jamais régénéré ici). */
 export function mountExportPanel(root: HTMLElement, getContext: () => ExportContext | null): void {
   const kind = select(EXPORT_KINDS, 'option.export.');
@@ -48,9 +49,9 @@ export function mountExportPanel(root: HTMLElement, getContext: () => ExportCont
     normalizeExport({
       kind: kind.value as ExportSettings['kind'],
       paper: paper.value as PaperId,
-      cellMm: Number(cellMm.value),
+      cellMm: numberField(cellMm.value),
       maskRooms: maskRooms.checked,
-      pxPerCell: Number(pxPerCell.value),
+      pxPerCell: numberField(pxPerCell.value),
       pngGrid: pngGrid.checked,
     });
   const sync = (s: ExportSettings): void => {
@@ -91,10 +92,7 @@ export function mountExportPanel(root: HTMLElement, getContext: () => ExportCont
         status.textContent = '';
       }
     } catch (e) {
-      status.textContent =
-        e instanceof Error && e.name === 'CanvasTooLargeError'
-          ? t('error.canvasTooLarge')
-          : t('error.export', { message: e instanceof Error ? e.message : String(e) });
+      status.textContent = exportErrorMessage(e);
     } finally {
       button.disabled = false;
     }

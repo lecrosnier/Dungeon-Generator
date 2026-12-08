@@ -230,13 +230,28 @@ function expand(r: Rect, m: number): Rect {
   return { x: r.x - m, y: r.y - m, w: r.w + 2 * m, h: r.h + 2 * m };
 }
 
+/**
+ * Cadre d'une page de salle masquée : salle + 2, élargi pour garder chaque case visible (portes hors
+ * de la salle, bouts de couloir) à au moins 1 case du bord, afin que le mur qui la ferme soit sur la page.
+ */
+function maskedFrame(rect: Rect, cells: ReadonlySet<string>): Rect {
+  const r = expand(rect, 2);
+  let x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+  for (const k of cells) {
+    const [x, y] = k.split(',').map(Number) as [number, number];
+    x0 = Math.min(x0, x - 1); y0 = Math.min(y0, y - 1);
+    x1 = Math.max(x1, x + 2); y1 = Math.max(y1, y + 2);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
 /** Une page par salle (ordre des numéros) ; salle trop grande : paysage, puis tuiles. */
 export function roomPages(level: Level, paper: PaperId, cellMm: number, mask: boolean): PageSpec[] {
   const pages: PageSpec[] = [];
   const rooms = [...level.rooms].sort((a, b) => a.id - b.id);
   for (const room of rooms) {
-    const frame = expand(room.shape.rect, 2);
     const floorFilter = mask ? roomFloorFilter(level, room.id) : undefined;
+    const frame = floorFilter ? maskedFrame(room.shape.rect, floorFilter) : expand(room.shape.rect, 2);
     const withFilter = (p: PageSpec): PageSpec => (floorFilter ? { ...p, floorFilter } : p);
     const fit = sheets(paper)
       .map((s) => gridFor(s, cellMm))

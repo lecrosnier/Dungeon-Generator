@@ -1,6 +1,6 @@
 # Générateur de donjons
 
-Générateur de plans de donjon déterministe, piloté par une seed (étape 1 : le socle — génération, aperçu SVG et interface de paramétrage). Une même seed avec les mêmes paramètres donne toujours le même plan.
+Générateur de plans de donjon déterministe, piloté par une seed (étapes 1 et 2 : génération, rendu encré, interface de paramétrage et exports PDF, PNG et SVG). Une même seed avec les mêmes paramètres donne toujours le même plan.
 
 ## Prérequis
 
@@ -32,8 +32,18 @@ L'interface met l'URL à jour à chaque changement ; un lien reproduit donc exac
 | `entry` | `edge-n`, `edge-s`, `edge-e`, `edge-w`, `edge-any`, `center` | `edge-s` |
 | `loops` | réel 0 – 0,5 | 0,15 |
 | `v` | version du générateur (avertissement si elle diffère) | version courante |
+| `style` | `ink-woven` (Encre tissée), `ink-chaotic` (Encre chaotique), `plain` (Sobre), `blueprint` (Plan bleu) | `ink-woven` |
+| `rock` | `1` (roche grisée) ou `0` | `0` |
+| `grid` | `none`, `square` (carrés), `hex` (hexagones) | `square` |
+| `gline` | `dots` (pointillés) ou `dashes` (tirets) | `dots` |
 
-Exemple : `?seed=cave&rooms=20&pref=direct&entry=center&loops=0.3`
+Les paramètres de rendu (`style`, `rock`, `grid`, `gline`) ne changent pas le plan généré, seulement son dessin.
+
+Exemple : `?seed=cave&rooms=20&pref=direct&entry=center&loops=0.3&style=ink-chaotic&rock=1&grid=hex`
+
+## Exports
+
+La section « Export » télécharge le plan affiché (sans le régénérer), avec le style de rendu courant, sous cinq formes : **Plan MJ** (PDF, plan entier sur une page à l'échelle maximale), **Grand format en tuiles** (PDF à l'échelle réelle, 25,4 mm par case par défaut, avec plan d'assemblage, repères de coupe, tuiles vides omises), **Une salle par page** (PDF, alentours masqués au choix), **Image pour VTT** (PNG, 100 pixels par case par défaut, grille en option) et **Plan vectoriel** (SVG). Papiers : A4, A3, Letter ; chaque page PDF porte en pied la seed, le nombre de salles et la version.
 
 ## Documentation
 

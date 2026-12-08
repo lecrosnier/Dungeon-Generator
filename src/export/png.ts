@@ -14,6 +14,14 @@ export class CanvasTooLargeError extends Error {
   }
 }
 
+/** Le navigateur n'a pas pu charger le SVG comme image : message français dédié dans l'interface. */
+export class ImageLoadError extends Error {
+  constructor() {
+    super('SVG image failed to load');
+    this.name = 'ImageLoadError';
+  }
+}
+
 export function pngSize(frame: Rect, pxPerCell: number): { width: number; height: number } {
   return { width: Math.round(frame.w * pxPerCell), height: Math.round(frame.h * pxPerCell) };
 }
@@ -29,7 +37,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('SVG image failed to load'));
+    img.onerror = () => reject(new ImageLoadError());
     img.src = url;
   });
 }
