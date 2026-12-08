@@ -53,3 +53,11 @@ test('performance : 60 salles en moins de 100 ms', () => {
   const p = normalizeParams({ seed: 'perf', roomCount: 60, loopRate: 0.5 }); generate(p);
   const t0 = performance.now(); generate(p); expect(performance.now() - t0).toBeLessThan(100);
 });
+test.each([2, 6, 12])('cible de couloirs N = %i : |couloirs − N| ≤ 1 sur au moins 90 % des seeds', (target) => {
+  let hits = 0;
+  for (let i = 0; i < 50; i++) {
+    const n = generate(normalizeParams({ seed: 'ct' + i, roomCount: 15, corridorCount: target })).levels[0]!.corridors.length;
+    if (Math.abs(n - target) <= 1) hits++;
+  }
+  expect(hits / 50).toBeGreaterThanOrEqual(0.9);
+});

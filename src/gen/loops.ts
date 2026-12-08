@@ -141,44 +141,65 @@ function tooFar(a: Rect, b: Rect): boolean {
 
 /**
  * Ajoute jusqu'à `count` boucles entre salles éloignées dans le graphe (§5.5, étape 4).
- * Les paires reliables sont calculées une fois ; la carte ne faisant que se remplir, une paire
- * tirée est revalidée au moment de la pose et écartée définitivement si elle ne l'est plus.
+ * Les paires reliables (directement et/ou par couloir) sont calculées une fois ; la carte ne faisant que
+ * se remplir, une paire tirée est revalidée au moment de la pose et un type qui échoue est écarté pour elle.
+ * Avec une cible de couloirs : une fois la cible atteinte, seules les paires reliables directement restent
+ * candidates ; s'il ne reste que des couloirs à poser, les paires reliables par couloir sont préférées.
+ * Il peut alors y avoir moins de boucles que prévu.
  */
 export function addLoops(rng: Rng, draft: Draft, count: number, kinds: KindChooser): void {
   if (count <= 0) return;
+  kinds.beginLoops(count);
   const { map, rooms } = draft;
   const n = rooms.length;
   const rectOf = (i: number): Rect => (rooms[i] as DraftRoom).rect;
-  const reachable: boolean[] = new Array<boolean>(n * n).fill(false);
+  const directOk: boolean[] = new Array<boolean>(n * n).fill(false);
+  const corridorOk: boolean[] = new Array<boolean>(n * n).fill(false);
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
       const a = rectOf(i);
       const b = rectOf(j);
-      if (!tooFar(a, b) && firstPlacement(map, a, b, ['direct', 'corridor'])) reachable[i * n + j] = true;
+      if (tooFar(a, b)) continue;
+      directOk[i * n + j] = firstDirect(map, a, b) !== null;
+      corridorOk[i * n + j] = firstCorridor(map, a, b) !== null;
     }
   }
 
   for (let added = 0; added < count; added++) {
     const adj = adjacency(n, draft.connections);
     const dist = rooms.map((_, i) => bfsDistances(adj, i));
-    let placed = false;
-    while (!placed) {
+    const needed = kinds.corridorsNeeded;
+    /** Types admis pour cette boucle (cible atteinte ⇒ direct seulement). */
+    const allowed: readonly ConnectionKind[] = needed !== null && needed <= 0 ? ['direct'] : ['direct', 'corridor'];
+    const onlyCorridors = needed !== null && needed >= count - added;
+    const usable = (k: number) =>
+      (allowed.includes('direct') && directOk[k] === true) || (allowed.includes('corridor') && corridorOk[k] === true);
+    const collect = (filter: (k: number) => boolean) => {
       const pairs: [number, number][] = [];
       const weights: number[] = [];
       for (let i = 0; i < n; i++) {
         for (let j = i + 1; j < n; j++) {
           const d = dist[i]?.[j] ?? -1;
-          if (reachable[i * n + j] && d >= MIN_DISTANCE) {
+          if (filter(i * n + j) && d >= MIN_DISTANCE) {
             pairs.push([i, j]);
             weights.push(d - (MIN_DISTANCE - 1));
           }
         }
       }
+      return { pairs, weights };
+    };
+    let placed = false;
+    while (!placed) {
+      let candidates = onlyCorridors ? collect((k) => corridorOk[k] === true) : collect(usable);
+      if (candidates.pairs.length === 0 && onlyCorridors) candidates = collect(usable);
+      const { pairs, weights } = candidates;
       if (pairs.length === 0) return;
       const [i, j] = rng.weighted(pairs, weights);
-      const placement = firstPlacement(map, rectOf(i), rectOf(j), kinds.next());
+      const k = i * n + j;
+      const order = kinds.next().filter((kind) => allowed.includes(kind));
+      const placement = firstPlacement(map, rectOf(i), rectOf(j), order);
       if (!placement) {
-        reachable[i * n + j] = false;
+        for (const kind of order) (kind === 'direct' ? directOk : corridorOk)[k] = false;
         continue;
       }
       map.place(placement.corridor ?? [], placement.doors.map((d) => d.at));
@@ -186,7 +207,8 @@ export function addLoops(rng: Rng, draft: Draft, count: number, kinds: KindChoos
       const connection: DraftConnection = { a: i, b: j, kind: placement.kind, doors: placement.doors, isLoop: true };
       if (placement.corridor) connection.corridor = placement.corridor;
       draft.connections.push(connection);
-      reachable[i * n + j] = false;
+      directOk[k] = false;
+      corridorOk[k] = false;
       placed = true;
     }
   }

@@ -21,7 +21,7 @@ export function generate(params: GenerationParams): Dungeon {
   for (let k = 0; k < ATTEMPTS; k++) {
     const side = Math.round(base * GROWTH_FACTOR ** k);
     const rng = root.fork(k === 0 ? 'layout' : `layout#${k + 1}`);
-    const kinds = new KindChooser(rng.fork('kinds'), params, params.roomCount - 1 + planned, target);
+    const kinds = new KindChooser(rng.fork('kinds'), params, params.roomCount - 1 + planned, target, planned);
     const draft = growLayout(rng, params, side, kinds);
     if (!best || draft.rooms.length > best.draft.rooms.length) best = { draft, kinds };
     if (draft.rooms.length >= params.roomCount) break;
