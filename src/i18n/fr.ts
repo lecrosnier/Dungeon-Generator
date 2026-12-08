@@ -36,4 +36,9 @@ export const fr = {
   'error.generation': 'La génération a échoué : {message}',
   'warning.version':
     'Ce lien a été créé avec la version {old} du générateur : le plan peut différer de l\'original.',
+  'page.plan': 'Plan',
+  'page.assembly': 'Assemblage',
+  'page.room': 'Salle {n}',
+  'page.roomPart': 'Salle {n} — {i}/{total}',
+  'page.footer': 'seed {seed} · {rooms} salles · v{version} · {label} · {i}/{total}',
 } as const;
