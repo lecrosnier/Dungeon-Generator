@@ -18,3 +18,8 @@ test('sans v ⇒ aucun avertissement de version', () => {
 test('même query ⇒ même SVG', () => {
   expect(computeView('seed=z&rooms=20', () => 'x').svg).toBe(computeView('seed=z&rooms=20', () => 'x').svg);
 });
+test('couloirs explicites hors max conservés dans la query', () => {
+  const v = computeView('seed=abc&corr=500', () => 'x');
+  expect(v.params.corridorCount).toBe(500);
+  expect(v.query).toContain('corr=500');
+});

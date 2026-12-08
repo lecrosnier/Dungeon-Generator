@@ -1,5 +1,5 @@
 import type { EntrancePosition, GenerationParams } from '../core/model';
-import { maxCorridors } from '../core/params';
+import { maxCorridors, normalizeParams } from '../core/params';
 import { t, type MessageKey } from '../i18n';
 import { randomSeed } from './seed';
 
@@ -39,7 +39,6 @@ export function mountPanel(
   const loops = el('input', { type: 'range', min: '0', max: '0.5', step: '0.05' });
   const loopsValue = el('output');
 
-  let current = initial;
 
   const read = (): GenerationParams => ({
     seed: seed.value,
@@ -51,38 +50,46 @@ export function mountPanel(
   });
 
   const sync = (p: GenerationParams): void => {
-    current = p;
     seed.value = p.seed;
     rooms.value = roomsRange.value = String(p.roomCount);
     pref.value = p.connectionPreference;
     const max = maxCorridors(p);
     auto.checked = p.corridorCount === 'auto';
-    corr.max = String(max);
+    // Un nombre explicite au-delà du max (ex. lien partagé) reste affiché tel qu'utilisé.
+    corr.max = String(p.corridorCount === 'auto' ? max : Math.max(max, p.corridorCount));
     corr.disabled = auto.checked;
-    corr.value = String(p.corridorCount === 'auto' ? max : Math.min(p.corridorCount, max));
+    corr.value = String(p.corridorCount === 'auto' ? max : p.corridorCount);
     entrance.value = p.entrance;
     loops.value = String(p.loopRate);
     loopsValue.textContent = `${Math.round(p.loopRate * 100)} %`;
   };
 
-  const emit = (): void => {
-    const p = read();
-    // Le max des couloirs dépend du nombre de salles et des boucles.
-    if (p.corridorCount !== 'auto') p.corridorCount = Math.min(p.corridorCount, maxCorridors(p));
-    sync(p);
+  // Pendant la saisie (`input`), on régénère sans réécrire les champs texte/nombre ;
+  // la resynchronisation sur les valeurs normalisées se fait au `change`.
+  const emit = (resync: boolean, clampCorridors = false): void => {
+    const p = normalizeParams(read());
+    if (clampCorridors && p.corridorCount !== 'auto') p.corridorCount = Math.min(p.corridorCount, maxCorridors(p));
+    if (resync) sync(p);
+    else {
+      loopsValue.textContent = `${Math.round(p.loopRate * 100)} %`;
+      corr.max = String(p.corridorCount === 'auto' ? maxCorridors(p) : Math.max(maxCorridors(p), p.corridorCount));
+    }
     onChange(p);
   };
 
-  for (const c of [seed, rooms, pref, auto, corr, entrance, loops]) {
-    c.addEventListener(c === seed ? 'input' : 'change', emit);
+  seed.addEventListener('input', () => emit(false));
+  for (const c of [rooms, corr]) {
+    c.addEventListener('input', () => emit(false, c === corr));
+    c.addEventListener('change', () => emit(true, c === corr));
   }
+  for (const c of [pref, auto, entrance, loops]) c.addEventListener('change', () => emit(true));
   roomsRange.addEventListener('input', () => {
     rooms.value = roomsRange.value;
-    emit();
+    emit(true);
   });
   randomBtn.addEventListener('click', () => {
     seed.value = randomSeed();
-    emit();
+    emit(true);
   });
 
   const seedRow = el('div', { className: 'row' });
