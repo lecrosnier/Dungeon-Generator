@@ -153,6 +153,8 @@ function tryPlace(rng: Rng, map: FloorMap, parent: Rect, kind: ConnectionKind, m
   }
   const room = rectBeyond(rng, last, dir, w, h);
   const floor = corridor ? [...rectCells(room), ...corridor] : rectCells(room);
+  // Une case déjà porte (ex. la porte extérieure d'une entrée centrale) n'est jamais réutilisée.
+  if (doors.some((d) => map.isDoor(d.at))) return null;
   if (!map.canPlace(floor, doors.map((d) => d.at))) return null;
   return corridor ? { room, floor, doors, corridor } : { room, floor, doors };
 }

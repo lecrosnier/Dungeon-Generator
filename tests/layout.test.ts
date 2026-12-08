@@ -96,6 +96,19 @@ test('connexions : portes et couloirs cohérents avec la carte', () => {
   }
 });
 
+test.each(['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'] as const)(
+  'entrée %s : aucune case de porte partagée entre connexions ou avec la porte extérieure',
+  (entrance) => {
+    for (let i = 0; i < 100; i++) {
+      const d = draftFor('c' + i, { entrance, roomCount: 20 });
+      const keys = [d.entranceDoor.at, ...d.connections.flatMap((c) => c.doors.map((door) => door.at))].map(
+        (p) => `${p.x},${p.y}`,
+      );
+      expect(new Set(keys).size).toBe(keys.length);
+    }
+  },
+);
+
 test('déterministe pour une même seed', () => {
   expect(JSON.stringify(draftFor('det', { roomCount: 25 }).rooms)).toBe(JSON.stringify(draftFor('det', { roomCount: 25 }).rooms));
 });
