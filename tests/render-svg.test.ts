@@ -7,6 +7,7 @@ import { renderLevel } from '../src/render/svg';
 import { getStyle } from '../src/render/styles';
 import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from '../src/render/fontData';
 import { pointKey } from '../src/core/geometry';
+import type { Level } from '../src/core/model';
 
 const level = generate(normalizeParams({ seed: 'r', roomCount: 10 })).levels[0]!;
 
@@ -103,4 +104,40 @@ test('60 salles, Sobre : rendu rapide', () => {
   const t = performance.now();
   renderLevel(big, 'perf', normalizeRender({ style: 'plain' }));
   expect(performance.now() - t).toBeLessThan(1000);
+});
+
+test('types de portes : symboles distincts, horizontaux et verticaux, sans texte', () => {
+  const kinds = ['normal', 'locked', 'secret', 'portcullis', 'arch'] as const;
+  // une salle 12×4, une porte de chaque type au nord (h) et à l'est (v)
+  const lv: Level = {
+    index: 0,
+    bounds: { x: 0, y: 0, w: 30, h: 20 },
+    rooms: [{ id: 1, shape: { kind: 'rect', rect: { x: 2, y: 3, w: 11, h: 11 } }, role: 'entrance', depth: 0 }],
+    corridors: [],
+    doors: kinds.flatMap((kind, i) => [
+      { id: 2 * i + 1, at: { x: 3 + 2 * i, y: 2 }, orientation: 'h' as const, kind },
+      { id: 2 * i + 2, at: { x: 13, y: 4 + 2 * i }, orientation: 'v' as const, kind },
+    ]),
+    connections: [],
+  };
+  for (const style of ['ink-woven', 'ink-chaotic', 'plain', 'blueprint'] as const) {
+    const svg = renderLevel(lv, 'k', normalizeRender({ style }));
+    const { ink, paper } = getStyle(style).palette;
+    const group = (kind: string) => svg.match(new RegExp(`<g class="${kind === 'normal' ? 'door' : `door door-${kind}`}"[^>]*>.*?</g></g>`, 'g')) ?? [];
+    for (const kind of kinds) expect(group(kind)).toHaveLength(2);
+    const leaf = `fill="${paper}" stroke="${ink}"`;
+    expect(group('normal')[0]).toContain(leaf);
+    expect(group('locked')[0]).toContain(leaf);
+    expect(group('locked')[0]).toContain('class="keyhole"');
+    for (const kind of ['portcullis', 'arch', 'secret']) expect(group(kind)[0]).not.toContain(leaf);
+    expect(group('portcullis')[0]).toContain('class="bars"');
+    expect(group('secret')[0]).toContain('class="secret-s"');
+    // le « S » est un tracé : aucun texte ni police requis
+    expect(group('secret').join('')).not.toContain('<text');
+    // les marques (serrure, S) restent droites : hors du groupe tourné des portes verticales
+    for (const kind of ['locked', 'secret']) {
+      expect(group(kind)[1]).toMatch(/<g transform="rotate\(90 0\.5 0\.5\)">.*<\/g><g class="(keyhole|secret-s)"/);
+    }
+    expect(svg.replace(/stroke-width="[^"]*"/g, '').match(/\d\.\d{3,}/g)).toBeNull();
+  }
 });

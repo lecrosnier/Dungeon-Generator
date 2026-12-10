@@ -8,7 +8,9 @@ export type RoomShape =
   | { kind: 'octagon'; rect: Rect; cut: number } // carré, coins retirés en escalier de `cut` cases
   | { kind: 'ell'; rect: Rect; notch: Rect } // encoche retirée dans un coin
   | { kind: 'cross'; rect: Rect; notch: { w: number; h: number } }; // quatre encoches de coin
-export type DoorKind = 'normal';
+export type DoorKind = 'normal' | 'locked' | 'secret' | 'portcullis' | 'arch';
+/** Pourcentages (entiers 0–100, somme ≤ 100) de portes intérieures de chaque type ; le reste est normal (§7.2). */
+export type DoorMix = { locked: number; secret: number; portcullis: number; arch: number };
 
 export type EntrancePosition = 'edge-n' | 'edge-s' | 'edge-e' | 'edge-w' | 'edge-any' | 'center';
 
@@ -23,12 +25,15 @@ export interface GenerationParams {
   roomShapes: 'rect' | 'varied';
   /** Salles rondes : auto (0 en rect, tirage en varied) ou nombre imposé (§5.4). */
   roundRooms: 'auto' | number;
+  /** Types de portes, tirés après le plan (§7.2). */
+  doorMix: DoorMix;
 }
 
 export type GenerationWarning =
   | { code: 'rooms-short'; placed: number; requested: number }
   | { code: 'corridors-off'; actual: number; target: number }
-  | { code: 'round-short'; placed: number; requested: number };
+  | { code: 'round-short'; placed: number; requested: number }
+  | { code: 'secret-short'; placed: number; requested: number };
 
 export interface Dungeon {
   generatorVersion: number;

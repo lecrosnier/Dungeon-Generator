@@ -10,6 +10,8 @@ import { normalizeRender, STYLE_IDS } from '../src/render/options';
 import { rockCells } from '../src/render/parts/hatching';
 import { labelRect } from '../src/render/parts/labels';
 import { renderLevel } from '../src/render/svg';
+import { roomFloorFilter } from '../src/export/pages';
+import { f } from '../src/render/fmt';
 import { rockCellsAt } from '../src/render/styles';
 
 /** Niveau fait main : une salle de forme donnée, une porte au nord et deux cases de couloir. */
@@ -115,4 +117,51 @@ test('performance : 60 salles Variées, ink-woven < 300 ms en Node', () => {
   const t = performance.now();
   renderLevel(big, 'perf', o);
   expect(performance.now() - t).toBeLessThan(300);
+});
+
+// Même ronde avec ses quatre portes (emplacements de shapeDoorSlots) et deux cases de couloir derrière chacune.
+const round4: Level = {
+  ...round,
+  corridors: [
+    { id: 0, cells: [{ x: 5, y: 1 }, { x: 5, y: 0 }] },
+    { id: 1, cells: [{ x: 10, y: 6 }, { x: 11, y: 6 }] },
+    { id: 2, cells: [{ x: 5, y: 11 }, { x: 5, y: 12 }] },
+    { id: 3, cells: [{ x: 0, y: 6 }, { x: -1, y: 6 }] },
+  ],
+  doors: [
+    { id: 0, at: { x: 5, y: 2 }, orientation: 'h', kind: 'normal' },
+    { id: 1, at: { x: 9, y: 6 }, orientation: 'v', kind: 'normal' },
+    { id: 2, at: { x: 5, y: 10 }, orientation: 'h', kind: 'normal' },
+    { id: 3, at: { x: 1, y: 6 }, orientation: 'v', kind: 'normal' },
+  ],
+};
+
+test('salle ronde à quatre portes : tout sommet dans l\'englobant est sur le cercle ou un coin de porte', () => {
+  const g = buildGeometry(round4);
+  expect(g.contours).toHaveLength(1);
+  const pts = g.contours[0]!;
+  const doorCorner = (p: { x: number; y: number }) =>
+    (Math.abs(p.x - CX) <= 0.5 && (p.y <= 3 || p.y >= 10)) || (Math.abs(p.y - CY) <= 0.5 && (p.x <= 2 || p.x >= 9));
+  let corners = 0;
+  for (const p of pts) {
+    if (p.x < 2 || p.x > 9 || p.y < 3 || p.y > 10) continue;
+    if (doorCorner(p)) { corners++; continue; }
+    expect(Math.abs(Math.hypot(p.x - CX, p.y - CY) - R)).toBeLessThan(0.01);
+  }
+  expect(corners).toBe(8); // deux coins par porte, sur le bord de l'englobant
+  const onCircle = pts.filter((p) => Math.abs(Math.hypot(p.x - CX, p.y - CY) - R) < 0.01);
+  expect(onCircle.length).toBeGreaterThan((2 * Math.PI * R) / 0.25 * 0.7);
+});
+
+test('page masquée d\'une salle ronde : l\'arc est dessiné', () => {
+  const filter = roomFloorFilter(round4, 1);
+  const g = buildGeometry(round4, filter);
+  const arc = g.contours.flat().filter((p) => Math.abs(Math.hypot(p.x - CX, p.y - CY) - R) < 0.01 && !Number.isInteger(p.x));
+  expect(arc.length).toBeGreaterThan(20);
+  const svg = renderLevel(round4, 's', normalizeRender({ style: 'plain' }), { floorFilter: filter });
+  // sol : contour exact (sommets d'arc) ; murs : mêmes sommets
+  expect(svg).toContain(g.floorD);
+  const p = arc[0]!;
+  expect(svg.split(`${f(p.x)} ${f(p.y)}`).length - 1).toBeGreaterThanOrEqual(2);
+  expect(svg.match(/class="door"/g)).toHaveLength(4);
 });

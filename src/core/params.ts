@@ -1,4 +1,4 @@
-import type { EntrancePosition, GenerationParams } from './model';
+import type { DoorMix, EntrancePosition, GenerationParams } from './model';
 import { GENERATOR_VERSION } from './version';
 
 export const DEFAULT_PARAMS: Omit<GenerationParams, 'seed'> = {
@@ -9,6 +9,7 @@ export const DEFAULT_PARAMS: Omit<GenerationParams, 'seed'> = {
   loopRate: 0.15,
   roomShapes: 'rect',
   roundRooms: 'auto',
+  doorMix: { locked: 0, secret: 0, portcullis: 0, arch: 0 },
 };
 
 const ENTRANCES: readonly EntrancePosition[] = ['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'];
@@ -16,6 +17,20 @@ const ROOM_COUNT_RANGE = [2, 60] as const;
 const LOOP_RATE_RANGE = [0, 0.5] as const;
 
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
+
+const DOOR_KINDS = ['locked', 'secret', 'portcullis', 'arch'] as const;
+
+/**
+ * Pourcentages de types de portes : entiers 0–100 (arrondis ; non numérique ou négatif ⇒ 0) ; si la somme
+ * dépasse 100, chaque valeur est réduite proportionnellement (arrondi vers le bas), d'où une somme ≤ 100.
+ */
+export function normalizeDoorMix(m: Partial<DoorMix> | undefined): DoorMix {
+  const v = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) ? clamp(Math.round(n), 0, 100) : 0);
+  const out: DoorMix = { locked: v(m?.locked), secret: v(m?.secret), portcullis: v(m?.portcullis), arch: v(m?.arch) };
+  const sum = DOOR_KINDS.reduce((s, k) => s + out[k], 0);
+  if (sum > 100) for (const k of DOOR_KINDS) out[k] = Math.floor((out[k] * 100) / sum);
+  return out;
+}
 
 export function normalizeParams(p: Partial<GenerationParams>): GenerationParams {
   const roomCount =
@@ -43,6 +58,7 @@ export function normalizeParams(p: Partial<GenerationParams>): GenerationParams 
     loopRate,
     roomShapes: p.roomShapes === 'varied' ? 'varied' : 'rect',
     roundRooms,
+    doorMix: normalizeDoorMix(p.doorMix),
   };
 }
 
@@ -61,6 +77,10 @@ export function paramsToQuery(p: GenerationParams): string {
   q.set('loops', String(p.loopRate));
   q.set('shapes', p.roomShapes);
   q.set('round', String(p.roundRooms));
+  q.set('dl', String(p.doorMix.locked));
+  q.set('ds', String(p.doorMix.secret));
+  q.set('dp', String(p.doorMix.portcullis));
+  q.set('da', String(p.doorMix.arch));
   q.set('v', String(GENERATOR_VERSION));
   return q.toString();
 }
@@ -86,6 +106,12 @@ export function paramsFromQuery(q: string): { params: GenerationParams; version:
     loopRate: parseNumber(sp.get('loops')),
     roomShapes: sp.get('shapes') === 'varied' ? 'varied' : 'rect',
     roundRooms: round === 'auto' || round === null ? 'auto' : parseNumber(round),
+    doorMix: {
+      locked: parseNumber(sp.get('dl')) ?? 0,
+      secret: parseNumber(sp.get('ds')) ?? 0,
+      portcullis: parseNumber(sp.get('dp')) ?? 0,
+      arch: parseNumber(sp.get('da')) ?? 0,
+    },
   };
   return { params: normalizeParams(partial), version: v !== undefined && Number.isInteger(v) ? v : null };
 }

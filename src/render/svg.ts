@@ -46,7 +46,7 @@ export function renderLevel(level: Level, seed: string, options: RenderOptions, 
     gridSvg(geom, options, palette.grid),
     style.overlay?.(ctx) ?? '',
     wallsPath(geom, base.fork('walls'), { ...style.wall, color: palette.ink }),
-    doorsSvg(level, palette, req.floorFilter),
+    doorsSvg(level, palette, req.floorFilter, style.wall),
     labelsSvg(level, palette, req.floorFilter),
   ];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(view.x)} ${f(view.y)} ${f(view.w)} ${f(view.h)}" width="${f(view.w * px)}" height="${f(view.h * px)}">`

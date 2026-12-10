@@ -1,0 +1,94 @@
+import { expect, test } from 'vitest';
+import type { DoorKind, GenerationParams, Level } from '../src/core/model';
+import { normalizeDoorMix, normalizeParams } from '../src/core/params';
+import { generate } from '../src/gen/generate';
+import { normalizeRender } from '../src/render/options';
+import { renderLevel } from '../src/render/svg';
+
+const gen = (o: Partial<GenerationParams>) => generate(normalizeParams({ seed: 'portes', roomCount: 40, ...o }));
+const interior = (lv: Level) => lv.doors.filter((d) => !d.outside);
+const count = (lv: Level, kind: DoorKind) => lv.doors.filter((d) => d.kind === kind).length;
+const mix = (locked = 0, secret = 0, portcullis = 0, arch = 0) => ({ locked, secret, portcullis, arch });
+
+test('0 % partout : plan identique au plan par défaut, toutes les portes normales', () => {
+  for (const seed of ['a', 'b', 'grand']) {
+    const a = generate(normalizeParams({ seed, roomCount: 30 }));
+    const b = generate(normalizeParams({ seed, roomCount: 30, doorMix: mix() }));
+    expect(b.levels).toEqual(a.levels);
+    expect(b.warnings).toEqual(a.warnings);
+    expect(b.levels[0]!.doors.every((d) => d.kind === 'normal')).toBe(true);
+  }
+});
+
+test('mix 25/0/0/0 sur 40 salles : round(25 % des portes intérieures) verrouillées', () => {
+  for (const seed of ['a', 'b', 'c']) {
+    const lv = gen({ seed, doorMix: mix(25) }).levels[0]!;
+    expect(count(lv, 'locked')).toBe(Math.round(0.25 * interior(lv).length));
+    expect(count(lv, 'locked') + count(lv, 'normal')).toBe(lv.doors.length);
+  }
+});
+
+test('chaque type reçoit son nombre ; porte extérieure toujours normale', () => {
+  const lv = gen({ loopRate: 0.5, doorMix: mix(10, 5, 20, 30) }).levels[0]!;
+  const n = interior(lv).length;
+  expect(count(lv, 'locked')).toBe(Math.round(0.1 * n));
+  expect(count(lv, 'secret')).toBe(Math.round(0.05 * n));
+  expect(count(lv, 'portcullis')).toBe(Math.round(0.2 * n));
+  expect(count(lv, 'arch')).toBe(Math.round(0.3 * n));
+  const all = gen({ doorMix: mix(0, 0, 0, 100) }).levels[0]!;
+  expect(all.doors.filter((d) => d.outside).map((d) => d.kind)).toEqual(['normal']);
+  expect(count(all, 'arch')).toBe(interior(all).length);
+});
+
+test('secrètes seulement sur des boucles', () => {
+  for (const seed of ['a', 'b', 'c', 'd']) {
+    const lv = gen({ seed, loopRate: 0.3, doorMix: mix(0, 30) }).levels[0]!;
+    const loopDoors = new Set<number>();
+    for (const c of lv.connections) {
+      if (!c.isLoop) continue;
+      if (c.via.kind === 'direct') loopDoors.add(c.via.door);
+      else c.via.doors.forEach((id) => loopDoors.add(id));
+    }
+    const secrets = lv.doors.filter((d) => d.kind === 'secret');
+    expect(secrets.length).toBeGreaterThan(0);
+    for (const d of secrets) expect(loopDoors.has(d.id)).toBe(true);
+  }
+});
+
+test('loops=0&ds=50 : aucune secrète, avertissement secret-short', () => {
+  const d = gen({ loopRate: 0, doorMix: mix(0, 50) });
+  const lv = d.levels[0]!;
+  expect(count(lv, 'secret')).toBe(0);
+  expect(d.warnings).toContainEqual({ code: 'secret-short', placed: 0, requested: Math.round(0.5 * interior(lv).length) });
+});
+
+test('changer le mix ne change ni salles, ni couloirs, ni identifiants de portes', () => {
+  const strip = (lv: Level) => ({ ...lv, doors: lv.doors.map(({ kind: _k, ...rest }) => rest) });
+  const a = gen({ loopRate: 0.3 }).levels[0]!;
+  for (const m of [mix(25), mix(10, 10, 10, 10), mix(0, 0, 0, 100)]) {
+    expect(strip(gen({ loopRate: 0.3, doorMix: m }).levels[0]!)).toEqual(strip(a));
+  }
+});
+
+test('dl=80&ds=80 ⇒ somme ≤ 100 ; dl=-3 ou abc ⇒ 0', () => {
+  const m = normalizeDoorMix({ locked: 80, secret: 80, portcullis: 0, arch: 0 });
+  expect(m.locked + m.secret + m.portcullis + m.arch).toBeLessThanOrEqual(100);
+  expect(m).toEqual({ locked: 50, secret: 50, portcullis: 0, arch: 0 });
+  expect(normalizeDoorMix({ locked: 70, secret: 20, portcullis: 20, arch: 0 })).toEqual({ locked: 63, secret: 18, portcullis: 18, arch: 0 });
+  expect(normalizeDoorMix({ locked: -3, secret: Number.NaN, portcullis: 12.6, arch: 200 })).toEqual({ locked: 0, secret: 0, portcullis: 11, arch: 88 });
+  expect(normalizeDoorMix(undefined)).toEqual(mix());
+  expect(normalizeDoorMix({ locked: 'abc' as never })).toEqual(mix());
+});
+
+test('symboles : une classe door-<kind> par porte selon son type', () => {
+  const lv = gen({ roomCount: 20, loopRate: 0.5, doorMix: mix(20, 10, 20, 20) }).levels[0]!;
+  for (const style of ['ink-woven', 'plain', 'blueprint'] as const) {
+    const svg = renderLevel(lv, 'portes', normalizeRender({ style }));
+    for (const kind of ['locked', 'secret', 'portcullis', 'arch'] as const) {
+      expect(count(lv, kind)).toBeGreaterThan(0);
+      expect(svg.match(new RegExp(`class="door door-${kind}"`, 'g'))).toHaveLength(count(lv, kind));
+    }
+    expect(svg.match(/class="door"/g)).toHaveLength(lv.doors.filter((d) => d.kind === 'normal' && !d.outside).length);
+    expect(svg.match(/class="door door-outside"/g)).toHaveLength(1);
+  }
+});

@@ -19,7 +19,11 @@ export interface RenderGeometry {
   floorD: string;
   /** Boîte englobante du sol + 3 cases. */
   frame: Rect;
-  /** Distance de Chebyshev au sol le plus proche (0 sur le sol), plafonnée à 9. */
+  /**
+   * Distance de Chebyshev au sol le plus proche, plafonnée à 9 : 0 sur les cases de sol pleines, 1 sur les
+   * cases partielles (sol, mais dessinées en roche autour du contour exact) ; la distance des autres cases
+   * est calculée depuis toutes les cases de sol, partielles comprises.
+   */
   dist(x: number, y: number): number;
   /** Taille de la poche fermée (4-connexe, dist ≥ 3) contenant la case ; null sinon. */
   closedPocketSize(x: number, y: number): number | null;

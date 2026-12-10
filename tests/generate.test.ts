@@ -18,9 +18,9 @@ test('changer un paramètre de boucles ne change pas la croissance (sous-flux)',
 test('empreintes de référence (à mettre à jour avec GENERATOR_VERSION)', () => {
   expect(['alpha', 'beta', 'gamma'].map(seed => hashDungeon(generate(normalizeParams({ seed }))))).toMatchInlineSnapshot(`
     [
-      "b27385fafe3b96c589a218e07cfbb5e5",
-      "308bc0e73a17591129fb3a36007817b0",
-      "777cb5d45bf1224c08803df7863e7618",
+      "ac50e4bad632ddd55bf977e453bca556",
+      "1a331dfd8b394524f77a60d7fee1dd88",
+      "3ec342fbb85a7714c8820a45598156dd",
     ]
   `);
 });

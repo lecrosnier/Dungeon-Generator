@@ -2,6 +2,7 @@ import type { Dungeon, GenerationParams, GenerationWarning } from '../core/model
 import { normalizeParams } from '../core/params';
 import { hashString, Rng } from '../core/rng';
 import { KindChooser } from './connectionKind';
+import { assignDoorKinds } from './doorKinds';
 import { finalize } from './finalize';
 import { growLayout, workAreaSide, type Draft } from './layout';
 import { addLoops } from './loops';
@@ -44,7 +45,15 @@ export function generate(input: GenerationParams): Dungeon {
     const rounds = draft.rooms.filter((r) => r.shape.kind === 'round').length;
     if (rounds < params.roundRooms) warnings.push({ code: 'round-short', placed: rounds, requested: params.roundRooms });
   }
-  return finalize(draft, params, warnings);
+  const dungeon = finalize(draft, params, warnings);
+  // Types de portes : après le plan, sur leur propre flux (changer un pourcentage ne déplace rien).
+  const doorKinds = root.fork('doorKinds');
+  dungeon.levels = dungeon.levels.map((lv) => {
+    const { level, secretShort } = assignDoorKinds(lv, params.doorMix, doorKinds);
+    if (secretShort) dungeon.warnings.push({ code: 'secret-short', ...secretShort });
+    return level;
+  });
+  return dungeon;
 }
 
 /** Empreinte hexadécimale du modèle sérialisé. */

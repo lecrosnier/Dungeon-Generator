@@ -53,6 +53,7 @@ export const fr = {
   'warning.roomsShort': '{placed} salles placées sur {requested} demandées',
   'warning.corridorsOff': '{actual} couloirs au lieu des {target} visés',
   'warning.roundShort': '{requested} salles rondes demandées, {placed} posées',
+  'warning.secretShort': '{requested} portes secrètes demandées, {placed} possibles',
   'format.percent': '{value} %',
   'error.generation': 'La génération a échoué : {message}',
   'warning.version':

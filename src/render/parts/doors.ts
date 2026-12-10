@@ -1,6 +1,6 @@
 import { pointKey } from '../../core/geometry';
 import { shapeCells } from '../../core/shapes';
-import type { Door, Level } from '../../core/model';
+import type { Door, DoorKind, Level } from '../../core/model';
 import type { StylePalette } from '../styles';
 import { f } from '../fmt';
 
@@ -16,20 +16,78 @@ function inwardOf(door: Door, inside: ReadonlySet<string>): { dx: number; dy: nu
   return cands[0]!;
 }
 
-/** Portes (blocs encadrés) ; la porte extérieure ajoute une flèche pointant vers l'intérieur du donjon. */
-export function doorsSvg(level: Level, palette: StylePalette, filter?: ReadonlySet<string>): string {
+/** Tracé du « S » des portes secrètes, centré sur (0,5 ; 0,5) : un tracé, pour ne dépendre d'aucune police. */
+const S_PATH = 'M0.66 0.3C0.6 0.2 0.35 0.2 0.35 0.36C0.35 0.52 0.65 0.47 0.65 0.64C0.65 0.81 0.39 0.81 0.33 0.7';
+
+/** Murs du style : épaisseur et amplitude du décalage des sommets (en cases). */
+export interface DoorWall { width: number; jitter: number }
+
+/**
+ * Dessin d'une porte dans le repère d'un mur horizontal (`rotated`, tourné de 90° pour un mur vertical) et
+ * marque gardée droite par-dessus (`upright` : serrure, « S »), selon son type (§7.1).
+ */
+function doorParts(kind: DoorKind, palette: StylePalette, wall: DoorWall): { rotated: string; upright: string } {
+  const { ink, paper } = palette;
+  // Bord intérieur du mur (épaisseur / 2 + décalage maximal) : ce qui est en deçà disparaît sous les murs épais.
+  const inner = wall.width / 2 + wall.jitter;
+  // Montants des arches : dépassent du bord intérieur du mur de 0,1 case.
+  const posts = `<rect x="0" y="0.25" width="${f(inner + 0.1)}" height="0.5" fill="${ink}"/>`
+    + `<rect x="${f(1 - inner - 0.1)}" y="0.25" width="${f(inner + 0.1)}" height="0.5" fill="${ink}"/>`;
+  // Barreaux des herses : quatre, répartis sur la partie visible de l'ouverture.
+  const bars = [0, 1, 2, 3].map((k) => inner + ((k + 0.5) * (1 - 2 * inner)) / 4);
+  const jambs = `<rect x="0.02" y="0.14" width="0.17" height="0.72" fill="${ink}"/>`
+    + `<rect x="0.82" y="0.14" width="0.17" height="0.72" fill="${ink}"/>`;
+  const leaf = `<rect x="0.16" y="0.24" width="0.68" height="0.52" fill="${paper}" stroke="${ink}" stroke-width="0.08"/>`
+    + `<path d="M0.2 0.5H0.8" stroke="${ink}" stroke-width="0.05"/>`;
+  switch (kind) {
+    case 'normal':
+      return { rotated: jambs + leaf, upright: '' };
+    case 'locked':
+      // trou de serrure plein, cerné de papier pour se détacher du trait médian du battant
+      return {
+        rotated: jambs + leaf,
+        upright: `<g class="keyhole" fill="${ink}" stroke="${paper}" stroke-width="0.04">`
+          + `<path d="M0.45 0.47A0.11 0.11 0 1 1 0.55 0.47L0.6 0.71H0.4z"/></g>`,
+      };
+    case 'secret':
+      // le mur continue à travers l'ouverture ; « S » à cheval, cerné de papier
+      return {
+        rotated: `<rect x="0" y="${f(0.5 - wall.width / 2)}" width="1" height="${f(wall.width)}" fill="${ink}"/>`,
+        upright: `<g class="secret-s" fill="none" stroke-linecap="round">`
+          + `<path d="${S_PATH}" stroke="${paper}" stroke-width="0.22"/>`
+          + `<path d="${S_PATH}" stroke="${ink}" stroke-width="0.1"/></g>`,
+      };
+    case 'portcullis':
+      return {
+        // barreaux serrés en travers de l'ouverture, sur une traverse d'un mur à l'autre
+        rotated: `<g class="bars" fill="${ink}"><path d="M0 0.5H1" stroke="${ink}" stroke-width="0.06"/>`
+          + bars.map((x) => `<rect x="${f(x - 0.035)}" y="0.29" width="0.07" height="0.42"/>`).join('') + `</g>`,
+        upright: '',
+      };
+    case 'arch':
+      return { rotated: posts, upright: '' };
+  }
+}
+
+/**
+ * Portes, selon leur type (§7.1) ; la porte extérieure (toujours normale) ajoute une flèche pointant vers
+ * l'intérieur du donjon. `wall` : murs du style (mur continu des secrètes, montants des herses et arches).
+ */
+export function doorsSvg(
+  level: Level,
+  palette: StylePalette,
+  filter?: ReadonlySet<string>,
+  wall: DoorWall = { width: 0.15, jitter: 0 },
+): string {
   let inside: Set<string> | null = null;
   let out = '';
   for (const d of level.doors) {
     if (filter && !filter.has(pointKey(d.at))) continue;
+    const kind: DoorKind = d.outside ? 'normal' : d.kind;
+    const { rotated, upright } = doorParts(kind, palette, wall);
     // porte dessinée dans le repère d'un mur horizontal, tournée de 90° pour un mur vertical
     const rot = d.orientation === 'h' ? '' : ' transform="rotate(90 0.5 0.5)"';
-    let body = `<g${rot}>`
-      + `<rect x="0.02" y="0.14" width="0.17" height="0.72" fill="${palette.ink}"/>`
-      + `<rect x="0.82" y="0.14" width="0.17" height="0.72" fill="${palette.ink}"/>`
-      + `<rect x="0.16" y="0.24" width="0.68" height="0.52" fill="${palette.paper}" stroke="${palette.ink}" stroke-width="0.08"/>`
-      + `<path d="M0.2 0.5H0.8" stroke="${palette.ink}" stroke-width="0.05"/>`
-      + `</g>`;
+    let body = `<g${rot}>${rotated}</g>${upright}`;
     if (d.outside) {
       if (!inside) {
         inside = new Set<string>();
@@ -42,7 +100,8 @@ export function doorsSvg(level: Level, palette: StylePalette, filter?: ReadonlyS
       body += `<g class="entry-arrow" transform="translate(${f(cx)} ${f(cy)}) rotate(${angle})" fill="${palette.ink}" stroke="${palette.paper}" stroke-width="0.07" stroke-linejoin="round">`
         + `<path d="M-0.4 -0.08H0.05V-0.28L0.42 0L0.05 0.28V0.08H-0.4z"/></g>`;
     }
-    out += `<g class="${d.outside ? 'door door-outside' : 'door'}" transform="translate(${d.at.x} ${d.at.y})">${body}</g>`;
+    const cls = d.outside ? 'door door-outside' : kind === 'normal' ? 'door' : `door door-${kind}`;
+    out += `<g class="${cls}" transform="translate(${d.at.x} ${d.at.y})">${body}</g>`;
   }
   return out;
 }
