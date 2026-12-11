@@ -30,6 +30,7 @@ Point d'arrêt : une fois le dessin des grottes en place (chapelet, caverne, mix
 - Une porte bouche toujours tout le passage (porte + barricade si le passage fait plus d'une case).
 - Entrée du donjon dans tous les modes.
 - Toute salle accessible depuis l'entrée (invariant existant, étendu).
+- Grandes salles (salle de boss) en nombre choisi, dans tous les modes (§5.7).
 
 **Non-objectifs (3b)**
 - Style symétrique (temple, manoir) et donjons multi-niveaux avec escaliers cohérents : annoncés par l'utilisateur pour plus tard. 3b ne doit pas les empêcher (positions absolues en cases, pas d'hypothèse « un seul niveau » nouvelle).
@@ -97,6 +98,19 @@ Point d'arrêt : une fois le dessin des grottes en place (chapelet, caverne, mix
 - Chaque emplacement de passage traverse exactement le passage, d'une paroi à l'autre (§7.1).
 - Tests de mutation pour chaque nouvel invariant, comme en 3a.
 
+### 5.7 Grandes salles (tous les modes, demande utilisateur)
+- Réglage « Grandes salles » : nombre 0–3 (défaut 0, URL `big`) et taille **grande** (≈ 10–14 cases de côté) ou **très grande** (≈ 15–20 cases) (défaut grande, URL `bigs=l|xl`).
+- Forme selon le mode :
+  - Rectangulaires : grand rectangle ;
+  - Variées et salles taillées du Mixte : rectangle, octogone, croix ou ronde ; seules les grandes salles rondes dépassent 9 cases (diamètres impairs 11–15 pour grande, 17–19 pour très grande) ;
+  - Grottes : très grande grotte (forme 5.1 à l'échelle) ;
+  - Caverne : grande grotte isolée reliée par un boyau.
+- Placement loin de l'entrée (fin de parcours : parmi les dernières salles posées par la croissance, sur une branche profonde ; le concepteur précise la règle). Elles comptent dans « Nombre de salles », qui garde la priorité.
+- Impossible à loger ⇒ nouvel avertissement `big-short` (placées / demandées), sur le modèle de `round-short`.
+- Piliers au clic : disponibles dans les grandes salles taillées ; pas dans les grandes grottes.
+- Tirages : sous-flux dédié `fork('big')` ; avec `big=0`, aucun tirage, plans existants inchangés.
+- Le modèle n'a pas besoin de marquer la salle comme « boss » en 3b ; l'étape 4 pourra s'appuyer sur la taille ou un rôle ajouté plus tard.
+
 ## 6. Dessin des grottes
 
 - Les cases de grotte, de boyau et de zone forment un champ de sol ; le contour est obtenu par **marching squares sur un champ lissé** (flou sur les cases, échantillonné à ≤ 0,25 case), puis légèrement bruité pour l'aspect « encre ». Les murs encrés, le sol, la grille et la roche hachurée suivent ce contour, dans les quatre styles (épaisseurs de mur existantes).
@@ -140,8 +154,9 @@ Point d'arrêt : une fois le dessin des grottes en place (chapelet, caverne, mix
 
 - « Formes des salles » : Rectangulaires, Variées, Grottes, Caverne, Mixte.
 - « Portes de passage » : curseur 0–100 %, dans la sous-section « Portes » de 3a.
+- « Grandes salles » : nombre (0–3) et taille (Grande / Très grande).
 - Aide de l'aperçu : mentionner le clic sur un passage.
-- URL : `shapes=caves|cavern|mixed`, `pd=<0–100>`, lettres `dk` étendues. Valeurs invalides ignorées (défauts), sans erreur.
+- URL : `shapes=caves|cavern|mixed`, `pd=<0–100>`, `big=<0–3>`, `bigs=l|xl`, lettres `dk` étendues. Valeurs invalides ignorées (défauts), sans erreur.
 - Effacement des retouches : `pd` ne change pas le tracé, comme `doorMix` ; il est exclu de la clé de génération, et le changer garde les retouches.
 
 ## 9. Contraintes
