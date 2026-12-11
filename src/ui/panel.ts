@@ -144,6 +144,7 @@ export function mountPanel(
     const { connection } = lockedInShapes(p.roomShapes);
     pref.disabled = connection;
     auto.disabled = connection;
+    bigSize.disabled = p.bigRooms === 0;
     corr.disabled = connection || p.corridorCount === 'auto';
   };
   const roundShown = (p: GenerationParams): string =>

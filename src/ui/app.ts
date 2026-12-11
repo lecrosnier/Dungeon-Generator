@@ -1,4 +1,4 @@
-import type { Dungeon, GenerationParams } from '../core/model';
+import { CAVE_MODES, type Dungeon, type GenerationParams } from '../core/model';
 import { paramsFromQuery, paramsToQuery } from '../core/params';
 import { NO_RETOUCHES, retouchesFromQuery, retouchesToQuery, type Retouches } from '../core/retouches';
 import { GENERATOR_VERSION } from '../core/version';
@@ -31,13 +31,18 @@ function generateCached(params: GenerationParams): Dungeon {
 /**
  * Clé du plan : réglages de génération sans les pourcentages de portes ni la part de portes de passage (`pd`, qui
  * ne change pas le tracé ; 3b §8), Salles rondes 0 confondu avec Auto en Rectangulaires. Formes (`shapes`) et
- * grandes salles (`big`, `bigs`) en font partie. Les retouches restent valables tant qu'elle ne change pas
+ * grandes salles (`big`, `bigs` si big > 0) en font partie. Les retouches restent valables tant qu'elle ne change pas
  * (style, grille, limites de zone ou pourcentages de portes changés ⇒ conservées ; §6, §7.3).
  */
 export function planKey(params: GenerationParams): string {
   const q = new URLSearchParams(paramsToQuery(params));
   for (const k of ['dl', 'ds', 'dp', 'da', 'pd']) q.delete(k);
   // En Rectangulaires, 0 salle ronde imposée donne exactement le plan d'Auto (aucune ronde) : même clé.
+  // Réglages sans effet sur le plan : taille des grandes salles à 0 grande salle ; en grottes, connexion préférée et
+  // nombre de couloirs (toujours ignorés), et Salles rondes en Grottes et Caverne (gardé en Mixte).
+  if (params.bigRooms === 0) q.delete('bigs');
+  if (CAVE_MODES.has(params.roomShapes)) for (const k of ['pref', 'corr']) q.delete(k);
+  if (params.roomShapes === 'caves' || params.roomShapes === 'cavern') q.delete('round');
   if (params.roomShapes === 'rect' && params.roundRooms === 0) q.set('round', 'auto');
   return q.toString();
 }
