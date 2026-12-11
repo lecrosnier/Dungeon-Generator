@@ -142,8 +142,9 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
       const hit = neighbours.find((x) => x.o!.kind === want.kind && x.o!.id === want.id);
       if (!hit) errors.push(`${label} : porte ${doorId} non voisine de ${ownerName(want)}`);
       else if (!across.includes(hit.n)) errors.push(`${label} : porte ${doorId} d'orientation incohérente`);
-      // Une grotte n'a pas d'emplacement de porte : seule la porte extérieure la touche (contrôlée plus bas).
-      if (want.kind === 'room' && roomById.get(want.id)?.shape.kind !== 'cave' && !slotsOf.get(want.id)?.has(pointKey(dr.at))) {
+      // Une grotte n'a pas d'emplacement de porte : seule la porte extérieure peut la toucher (contrôlée plus bas).
+      const caveExit = dr.outside === true && roomById.get(want.id)?.shape.kind === 'cave';
+      if (want.kind === 'room' && !caveExit && !slotsOf.get(want.id)?.has(pointKey(dr.at))) {
         errors.push(`${label} : porte ${doorId} hors des emplacements de porte de la salle ${want.id}`);
       }
     }

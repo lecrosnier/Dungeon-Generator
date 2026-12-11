@@ -70,15 +70,60 @@ test('toutes les salles sont des grottes ; boyaux de 1 ou 2 cases de large', () 
   expect(narrow).toBeGreaterThan(10);
 });
 
-test('fusion : sur 100 plans, 10 à 35 % des liaisons sont open', () => {
+test('fusion : sur 200 plans, ≈ 22 % des liaisons de croissance (hors boucles) sont open (17–28 %)', () => {
   let open = 0, all = 0;
-  for (const seed of seeds(100)) {
-    const lv = level(gen(seed).d);
-    all += lv.connections.length;
-    open += lv.connections.filter((c) => c.via.kind === 'open').length;
+  for (const seed of seeds(200)) {
+    for (const roomCount of [8, 20, 40]) {
+      if (roomCount === 40 && !seed.endsWith('0')) continue; // 20 plans de 40 salles suffisent
+      const tree = level(gen(seed, { roomCount }).d).connections.filter((c) => !c.isLoop);
+      all += tree.length;
+      open += tree.filter((c) => c.via.kind === 'open').length;
+    }
   }
-  expect(open / all).toBeGreaterThanOrEqual(0.1);
-  expect(open / all).toBeLessThanOrEqual(0.35);
+  expect(open / all).toBeGreaterThanOrEqual(0.17);
+  expect(open / all).toBeLessThanOrEqual(0.28);
+});
+
+/** Longueur d'un boyau : nombre de cases du plus court chemin, dans le boyau, d'une case touchant `a` à une case touchant `b`. */
+function tunnelLength(lv: Level, cells: readonly Point[], a: number, b: number): number {
+  const roomAt = new Map<string, number>();
+  for (const r of lv.rooms) for (const c of shapeCells(r.shape)) roomAt.set(pointKey(c), r.id);
+  const touches = (c: Point, id: number) => N4.some((d) => roomAt.get(pointKey({ x: c.x + d.x, y: c.y + d.y })) === id);
+  const set = new Set(cells.map(pointKey));
+  const dist = new Map<string, number>();
+  const queue = cells.filter((c) => touches(c, a));
+  for (const c of queue) dist.set(pointKey(c), 1);
+  for (let h = 0; h < queue.length; h++) {
+    const c = queue[h]!;
+    if (touches(c, b)) return dist.get(pointKey(c))!;
+    for (const d of N4) {
+      const q = { x: c.x + d.x, y: c.y + d.y };
+      if (set.has(pointKey(q)) && !dist.has(pointKey(q))) { dist.set(pointKey(q), dist.get(pointKey(c))! + 1); queue.push(q); }
+    }
+  }
+  return 0;
+}
+
+test('boyaux : au moins 3 cases de long (≥ 95 %), longueur médiane ≥ 4, étendue ≤ 8 (boyaux de croissance)', () => {
+  const lengths: number[] = [];
+  const extents: number[] = [];
+  for (const seed of seeds(60)) {
+    const lv = level(gen(seed, { roomCount: 20 }).d);
+    for (const c of lv.connections) {
+      if (c.via.kind !== 'tunnel') continue;
+      const co = lv.corridors.find((x) => x.id === (c.via as { corridor: number }).corridor)!;
+      lengths.push(tunnelLength(lv, co.cells, c.a, c.b));
+      if (!c.isLoop) {
+        const xs = co.cells.map((p) => p.x), ys = co.cells.map((p) => p.y);
+        extents.push(Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) + 1);
+      }
+    }
+  }
+  lengths.sort((x, y) => x - y);
+  expect(lengths.filter((n) => n >= 3).length / lengths.length).toBeGreaterThanOrEqual(0.95);
+  expect(lengths[Math.floor(lengths.length / 2)]!).toBeGreaterThanOrEqual(4);
+  // Étendue (plus grand côté de l'englobant) des boyaux de croissance : ≈ 3–8 cases.
+  expect(extents.filter((n) => n <= 8).length / extents.length).toBeGreaterThanOrEqual(0.95);
 });
 
 test('boucles : loops=0.3 ajoute des boyaux entre grottes non voisines', () => {

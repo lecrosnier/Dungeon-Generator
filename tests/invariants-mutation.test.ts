@@ -334,3 +334,12 @@ describe('grottes : largeur des boyaux et entrée (tâche 3)', () => {
       .toEqual(expect.arrayContaining([expect.stringMatching(/boyau d'entrée plus large qu'une case/)]));
   });
 });
+
+test('mutations : porte de salle posée contre une grotte (seule la porte extérieure en est exemptée)', () => {
+  // Grottes 2 et 3 séparées par une colonne de roche, reliées par une porte directe : une grotte n'a pas d'emplacement de porte.
+  expect(mutateCave((l) => {
+    l.rooms[2]!.shape = caveShape(block(9, 12, 6, 10));
+    l.doors.push({ id: 3, at: { x: 8, y: 8 }, orientation: 'v', kind: 'normal' });
+    l.connections[1] = { id: 2, a: 2, b: 3, via: { kind: 'direct', door: 3 }, isLoop: false };
+  })).toEqual(expect.arrayContaining([expect.stringMatching(/porte 3 hors des emplacements de porte de la salle 2/)]));
+});

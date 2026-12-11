@@ -10,13 +10,19 @@ import { DIRS, SIDES, orientationOf, type Draft, type DraftConnection, type Draf
 import { CAVE_RADIUS, caveBlob, fillHoles, largestComponent } from './blob';
 import { tunnelCells } from './tunnel';
 
-/** Part des enfants qui naissent en chevauchant leur parent (3b §5.1), et écart de leurs centres (× somme des rayons). */
-const FUSION_PROBABILITY = 0.22;
+/**
+ * Probabilité de tirer un enfant fusionné, et écart des centres (× somme des rayons). Une fusion se loge plus
+ * souvent qu'un enfant à boyau : 0,18 par tirage donne ≈ 22 % d'enfants fusionnés parmi les enfants posés
+ * (3b §5.1 ; mesuré sur 200 plans, voir tests/caves.test.ts).
+ */
+const FUSION_PROBABILITY = 0.18;
 const FUSION_SPREAD = [0.55, 0.75] as const;
 /** Une grotte fusionnée garde au moins ce nombre de cases propres. */
 const MIN_FUSED_CELLS = 10;
 /** Longueur visée d'un boyau entre parois (cases) et part des boyaux de 2 cases de large. */
 const TUNNEL_LENGTH = [3, 8] as const;
+/** Un boyau plus court n'est qu'un étranglement entre deux grottes : refusé. */
+const MIN_TUNNEL_LENGTH = 3;
 const WIDE_TUNNEL_PROBABILITY = 0.4;
 /** Grotte d'entrée : rayon, et longueur du boyau d'entrée jusqu'au bord (3b §5.4). */
 const ENTRANCE_RADIUS = [3, 4.5] as const;
@@ -195,11 +201,14 @@ export function growCaves(rng: Rng, params: GenerationParams, side: number, opts
     const weights = caves.map((c) => (exhausted[c.key] ? 0 : 1 / (1 + (degree[c.key] ?? 0))));
     if (!weights.some((w) => w > 0)) break;
     const parent = rng.weighted(caves, weights);
+    // Genre de l'enfant tiré une fois (une fusion se loge plus facilement qu'un boyau : la tirer à chaque
+    // essai la rendrait bien plus fréquente que 22 %). Une fusion ratée n'épuise pas le parent.
+    const fused = rng.chance(FUSION_PROBABILITY);
     let placed = false;
     for (let i = 0; i < TRIES_PER_PARENT && budget > 0 && !placed; i++) {
       budget--;
       const radius = between(rng, CAVE_RADIUS[0], CAVE_RADIUS[1]);
-      if (rng.chance(FUSION_PROBABILITY)) {
+      if (fused) {
         const child = tryFusedChild(rng, grid, parent, radius);
         if (child) {
           commit(parent, child, null);
@@ -213,7 +222,7 @@ export function growCaves(rng: Rng, params: GenerationParams, side: number, opts
         }
       }
     }
-    if (!placed) exhausted[parent.key] = true;
+    if (!placed && !fused) exhausted[parent.key] = true;
   }
 
   // Boucles : sur leur propre sous-flux (le taux de boucles ne change pas la croissance).
@@ -350,6 +359,8 @@ function connect(
   const width = rng.chance(WIDE_TUNNEL_PROBABILITY) ? 2 : 1;
   const tunnel = tunnelCells(rng, from, to, width, blocked);
   if (!tunnel) return null;
+  const isA = (q: Point) => grid.ownerAt(q) === a.key;
+  if (span(tunnel, isA, isB) < MIN_TUNNEL_LENGTH) return null;
   // Pas de pilier d'une case enfermé entre le boyau et ses salles (il « sentirait la grille »).
   const own = new Set(tunnel.map(pointKey));
   const floor = (q: Point) => own.has(pointKey(q)) || isB(q) || grid.ownerAt(q) !== EMPTY;
@@ -369,6 +380,31 @@ function roomFor(grid: CaveGrid, cx: number, cy: number, radius: number): boolea
   const h = radius / 2;
   return [[0, 0], [h, 0], [-h, 0], [0, h], [0, -h]].every(([dx, dy]) =>
     grid.canHold([{ x: Math.floor(cx + (dx as number)), y: Math.floor(cy + (dy as number)) }]));
+}
+
+/**
+ * Longueur d'un boyau : nombre de cases du plus court chemin, dans le boyau, d'une case 4-voisine de sa
+ * salle `a` à une case 4-voisine de sa salle `b` (un boyau de largeur 2 ne doit pas offrir de raccourci).
+ */
+function span(tunnel: readonly Point[], isA: (q: Point) => boolean, isB: (q: Point) => boolean): number {
+  const near = (c: Point, is: (q: Point) => boolean) => N4.some((n) => is({ x: c.x + n.x, y: c.y + n.y }));
+  const set = new Set(tunnel.map(pointKey));
+  const dist = new Map<string, number>();
+  const queue = tunnel.filter((c) => near(c, isA));
+  for (const c of queue) dist.set(pointKey(c), 1);
+  for (let h = 0; h < queue.length; h++) {
+    const c = queue[h] as Point;
+    if (near(c, isB)) return dist.get(pointKey(c)) as number;
+    for (const n of N4) {
+      const q = { x: c.x + n.x, y: c.y + n.y };
+      const k = pointKey(q);
+      if (set.has(k) && !dist.has(k)) {
+        dist.set(k, (dist.get(pointKey(c)) as number) + 1);
+        queue.push(q);
+      }
+    }
+  }
+  return 0;
 }
 
 /** Enfant relié par un boyau : grotte au-delà de la paroi du parent, à 3–8 cases, dans une direction tirée. */
