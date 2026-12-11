@@ -1,6 +1,6 @@
 import { pointKey, type Rect } from '../../core/geometry';
 import type { Level, Room } from '../../core/model';
-import { shapeBounds, shapeCells, shapeLabelCell } from '../../core/shapes';
+import { shapeBounds, shapeLabelCell } from '../../core/shapes';
 import type { StylePalette } from '../styles';
 import { LABEL_FONT_FAMILY } from '../fontData';
 import { f } from '../fmt';
@@ -26,7 +26,9 @@ export function labelRect(room: Room): Rect {
 export function labelsSvg(level: Level, palette: StylePalette, filter?: ReadonlySet<string>): string {
   let out = '';
   for (const r of level.rooms) {
-    if (filter && !shapeCells(r.shape).some((p) => filter.has(pointKey(p)))) continue;
+    // page masquée : seulement la salle dont la case du cartouche est visible (une zone voisine, en partie
+    // visible au-delà de sa limite, n'a pas son numéro ; pour une salle taillée, c'est la même règle)
+    if (filter && !filter.has(pointKey(shapeLabelCell(r.shape)))) continue;
     const lr = labelRect(r);
     const cx = lr.x + lr.w / 2, cy = lr.y + lr.h / 2;
     const text = String(r.id);

@@ -2,6 +2,7 @@ import { pointKey, type Point, type Rect } from '../core/geometry';
 import type { Level } from '../core/model';
 import { shapeCells, shapeOutline } from '../core/shapes';
 import { f } from './fmt';
+import { organicGeometry } from './organic';
 
 export interface RenderGeometry {
   isFloor(x: number, y: number): boolean;
@@ -27,6 +28,8 @@ export interface RenderGeometry {
   dist(x: number, y: number): number;
   /** Taille de la poche fermée (4-connexe, dist ≥ 3) contenant la case ; null sinon. */
   closedPocketSize(x: number, y: number): number | null;
+  /** Cases de sol au contour lissé (grottes, zones, boyaux et leurs portes), clés `x,y` ; vide hors grottes. */
+  organic: ReadonlySet<string>;
 }
 
 const MARGIN = 3;
@@ -36,6 +39,10 @@ const BLEED = 0.03;
 /** Pas d'échantillonnage des arcs (en cases). */
 const ARC_STEP = 0.25;
 const EPS = 1e-9;
+/** Propriétaire des arêtes qui bordent une grotte, un boyau ou une zone (contour lissé). */
+const ORGANIC = -2;
+/** Recherche du raccord d'une paroi taillée sur le contour lissé : au plus 1,5 case du coin. */
+const ATTACH_REACH = 1.5;
 
 /** Contour exact d'une salle ronde ou octogonale : polyligne fermée, sens horaire à l'écran. */
 interface Exact {
@@ -132,16 +139,13 @@ export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>): 
   const isFloor = (x: number, y: number) => floor.has(`${x},${y}`);
   const isRoomCell = (x: number, y: number) => roomCells.has(`${x},${y}`);
 
-  const partialCells = floorCells.filter((p) => partial.has(pointKey(p)));
-  const floorD = floorPathD(floorCells.filter((p) => !partial.has(pointKey(p))))
-    + exacts.map((ex) => `M${ex.pts.map(([x, y]) => `${f(x)} ${f(y)}`).join('L')}Z`).join('');
-
   if (floorCells.length === 0) {
     return {
-      isFloor, isRoomCell, floorCells, contours: [], partialCells, floorD,
+      isFloor, isRoomCell, floorCells, contours: [], partialCells: [], floorD: '',
       frame: { x: 0, y: 0, w: 0, h: 0 },
       dist: () => DIST_CAP,
       closedPocketSize: () => null,
+      organic: new Set(),
     };
   }
 
@@ -153,10 +157,21 @@ export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>): 
     if (p.y > maxY) maxY = p.y;
   }
   const frame: Rect = { x: minX - MARGIN, y: minY - MARGIN, w: maxX - minX + 1 + 2 * MARGIN, h: maxY - minY + 1 + 2 * MARGIN };
+
+  // Grottes, boyaux et zones (3b §6) : contour lissé ; leurs cases de sol hors du contour sont partielles.
+  const organic = organicCells(level, floor);
+  const org = organic.size > 0
+    ? organicGeometry((x, y) => organic.has(`${x},${y}`), frame, [])
+    : null;
+  if (org) for (const k of org.partial) partial.add(k);
+
+  const partialCells = floorCells.filter((p) => partial.has(pointKey(p)));
+  let floorD = floorPathD(floorCells.filter((p) => !partial.has(pointKey(p))))
+    + exacts.map((ex) => `M${ex.pts.map(([x, y]) => `${f(x)} ${f(y)}`).join('L')}Z`).join('');
+
   const { w, h } = frame;
   const idx = (x: number, y: number) => (y - frame.y) * w + (x - frame.x);
   const inFrame = (x: number, y: number) => x >= frame.x && y >= frame.y && x < frame.x + w && y < frame.y + h;
-
   // Distance de Chebyshev : deux passes (avant / arrière) avec voisinage 8-connexe.
   const distArr = new Uint8Array(w * h).fill(DIST_CAP);
   for (const p of floorCells) distArr[idx(p.x, p.y)] = 0;
@@ -215,9 +230,17 @@ export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>): 
     return v < 0 ? null : v;
   };
 
-  const ownerOf = (x: number, y: number) => owner.get(`${x},${y}`) ?? -1;
-  const contours = buildContours(floorCells, isFloor, ownerOf, exacts);
-  return { isFloor, isRoomCell, floorCells, contours, partialCells, floorD, frame, dist, closedPocketSize };
+  const ownerOf = (x: number, y: number) => (organic.has(`${x},${y}`) ? ORGANIC : owner.get(`${x},${y}`) ?? -1);
+  const raws = buildContours(floorCells, isFloor, ownerOf);
+  let contours: Point[][];
+  if (!org) {
+    contours = raws.map((r) => dropCollinear(r.owners.some((o) => o >= 0) ? withExact(r.pts, r.owners, exacts) : r.pts));
+  } else {
+    const res = organicContoursOf(raws, exacts, org.loops, floorCells, isFloor, organic);
+    contours = res.contours;
+    floorD += res.floorD;
+  }
+  return { isFloor, isRoomCell, floorCells, contours, partialCells, floorD, frame, dist, closedPocketSize, organic };
 }
 
 /** Sol : séquences horizontales de cases fusionnées, léger débord pour éviter les joints. */
@@ -236,11 +259,14 @@ function floorPathD(cells: readonly Point[]): string {
 
 type Edge = { to: Point; used: boolean; owner: number };
 
+/** Boucle de cases : sommets d'angle, propriétaire de chaque arête (arête i : sommet i → i+1), case à droite de la première. */
+interface RawLoop { pts: Point[]; owners: number[]; cell: Point }
+
 /** Arêtes orientées autour de chaque case de sol (sol à droite, sens horaire à l'écran), chaînées en boucles. */
 function buildContours(
   floorCells: readonly Point[], isFloor: (x: number, y: number) => boolean,
-  ownerOf: (x: number, y: number) => number, exacts: readonly Exact[],
-): Point[][] {
+  ownerOf: (x: number, y: number) => number,
+): RawLoop[] {
   const out = new Map<string, Edge[]>();
   let owner = -1;
   const addEdge = (ax: number, ay: number, bx: number, by: number) => {
@@ -261,7 +287,7 @@ function buildContours(
     return { x: x!, y: y! };
   }).sort((a, b) => a.y - b.y || a.x - b.x);
 
-  const contours: Point[][] = [];
+  const contours: RawLoop[] = [];
   for (const s of starts) {
     for (const first of out.get(pointKey(s))!) {
       if (first.used) continue;
@@ -284,14 +310,22 @@ function buildContours(
         prev = cur;
         edge = cands[0]!;
       }
-      const pts = owners.some((o) => o >= 0) ? withExact(loop, owners, exacts) : loop;
-      contours.push(pts.filter((p, i) => {
-        const a = pts[(i - 1 + pts.length) % pts.length]!, b = pts[(i + 1) % pts.length]!;
-        return Math.abs((p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x)) > EPS;
-      }));
+      // case à droite de la première arête
+      const b0 = loop[1] ?? first.to;
+      const dx = b0.x - s.x, dy = b0.y - s.y;
+      const cell = { x: Math.floor((s.x + b0.x) / 2 - dy / 2), y: Math.floor((s.y + b0.y) / 2 + dx / 2) };
+      contours.push({ pts: loop, owners, cell });
     }
   }
   return contours;
+}
+
+/** Retire les sommets alignés avec leurs deux voisins. */
+function dropCollinear(pts: readonly Point[]): Point[] {
+  return pts.filter((p, i) => {
+    const a = pts[(i - 1 + pts.length) % pts.length]!, b = pts[(i + 1) % pts.length]!;
+    return Math.abs((p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x)) > EPS;
+  });
 }
 
 /**
@@ -316,26 +350,244 @@ function withExact(loop: readonly Point[], owners: readonly number[], exacts: re
     let m = k + 1;
     while (m < n && owners[(start + m) % n] === o) m++;
     if (o >= 0) {
-      const ex = exacts[o]!;
-      const a = loop[i]!, b = loop[(start + m) % n]!;
-      const sa = ex.project(a.x, a.y);
-      let sb = ex.project(b.x, b.y);
-      if (sb <= sa + EPS) sb += ex.perimeter;
-      // sommets du contour strictement entre les deux projections (marge : pas de pli contre un coin de porte)
-      const margin = Math.min(ARC_STEP * 0.4, (sb - sa) / 4);
-      for (let lap = 0; lap < 2; lap++) {
-        for (let v = 0; v < ex.pts.length; v++) {
-          const s = ex.at[v]! + lap * ex.perimeter;
-          if (s > sa + margin && s < sb - margin) {
-            const [x, y] = ex.pts[v]!;
-            res.push({ x, y });
-          }
-        }
-      }
+      res.push(...exactRun(exacts[o]!, loop[i]!, loop[(start + m) % n]!).slice(1, -1));
     } else {
       for (let q = k + 1; q < m; q++) res.push(loop[(start + q) % n]!);
     }
     k = m;
   }
+  return res;
+}
+
+/**
+ * Cases au contour lissé (3b §6) : grottes et zones, boyaux, et portes dont tous les voisins de sol en sont
+ * (porte extérieure d'un mode de grotte, emplacements de passage) ; filtre appliqué (sous-ensemble de `floor`).
+ */
+function organicCells(level: Level, floor: ReadonlySet<string>): Set<string> {
+  const out = new Set<string>();
+  const add = (p: Point) => { const k = pointKey(p); if (floor.has(k)) out.add(k); };
+  for (const r of level.rooms) if (r.shape.kind === 'cave') for (const p of r.shape.cells) add(p);
+  for (const c of level.corridors) if (c.style === 'cave') for (const p of c.cells) add(p);
+  if (out.size === 0) return out;
+  for (const d of level.doors) {
+    if (!floor.has(pointKey(d.at))) continue;
+    let some = false, other = false;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const k = `${d.at.x + dx},${d.at.y + dy}`;
+      if (out.has(k)) some = true;
+      else if (floor.has(k)) other = true;
+    }
+    if (some && !other) out.add(pointKey(d.at));
+  }
+  return out;
+}
+
+interface Track { pts: readonly Point[]; at: number[]; perimeter: number }
+
+function trackOf(pts: readonly Point[]): Track {
+  const at: number[] = [];
+  let perimeter = 0;
+  for (let i = 0; i < pts.length; i++) {
+    at.push(perimeter);
+    const a = pts[i]!, b = pts[(i + 1) % pts.length]!;
+    perimeter += Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  return { pts, at, perimeter };
+}
+
+/**
+ * Raccord sur une boucle lissée d'un coin de paroi taillée `a`, dans le prolongement de la paroi (direction
+ * unitaire `d`) : intersection la plus proche du coin à moins d'ATTACH_REACH, sinon projection orthogonale.
+ */
+function attach(tr: Track, a: Point, d: Point): { p: Point; s: number } {
+  let best: { p: Point; s: number } | null = null, bestT = ATTACH_REACH + EPS;
+  const n = tr.pts.length;
+  for (let i = 0; i < n; i++) {
+    const p = tr.pts[i]!, q = tr.pts[(i + 1) % n]!;
+    // droite a + t·d (d axial) ; coordonnée transverse
+    const pa = d.x !== 0 ? p.y - a.y : p.x - a.x, qa = d.x !== 0 ? q.y - a.y : q.x - a.x;
+    if (pa * qa > 0 || pa === qa) continue;
+    const u = pa / (pa - qa);
+    const x = p.x + (q.x - p.x) * u, y = p.y + (q.y - p.y) * u;
+    const t = Math.abs((x - a.x) * d.x + (y - a.y) * d.y);
+    if (t < bestT) {
+      bestT = t;
+      best = { p: { x: Number(f(x)), y: Number(f(y)) }, s: tr.at[i]! + u * Math.hypot(q.x - p.x, q.y - p.y) };
+    }
+  }
+  if (best) return best;
+  let bestD = Infinity;
+  let res = { p: tr.pts[0]!, s: 0 };
+  for (let i = 0; i < n; i++) {
+    const p = tr.pts[i]!, q = tr.pts[(i + 1) % n]!;
+    const dx = q.x - p.x, dy = q.y - p.y;
+    const len2 = dx * dx + dy * dy;
+    const u = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((a.x - p.x) * dx + (a.y - p.y) * dy) / len2));
+    const x = p.x + dx * u, y = p.y + dy * u;
+    const dd = Math.hypot(x - a.x, y - a.y);
+    if (dd < bestD - EPS) { bestD = dd; res = { p: { x: Number(f(x)), y: Number(f(y)) }, s: tr.at[i]! + u * Math.sqrt(len2) }; }
+  }
+  return res;
+}
+
+/**
+ * Contours d'un niveau avec grottes : les boucles de cases entièrement lissées sont remplacées par les boucles
+ * lissées ; dans une boucle mixte (galerie, salle taillée), chaque suite d'arêtes de grotte est remplacée par
+ * la portion de boucle lissée entre les raccords des parois taillées (prolongées jusqu'au contour : pas de
+ * marche). Sol : en plus des cases pleines, les boucles des composantes qui contiennent une grotte.
+ */
+function organicContoursOf(
+  raws: readonly RawLoop[], exacts: readonly Exact[], organicLoops: readonly Point[][],
+  floorCells: readonly Point[], isFloor: (x: number, y: number) => boolean, organic: ReadonlySet<string>,
+): { contours: Point[][]; floorD: string } {
+  const tracks = organicLoops.map(trackOf);
+  // index : case → boucles lissées qui la traversent (échantillonnage des segments au quart de case)
+  const byCell = new Map<string, Set<number>>();
+  tracks.forEach((tr, id) => {
+    const n = tr.pts.length;
+    for (let i = 0; i < n; i++) {
+      const p = tr.pts[i]!, q = tr.pts[(i + 1) % n]!;
+      const steps = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 0.25));
+      for (let k = 0; k < steps; k++) {
+        const x = p.x + ((q.x - p.x) * k) / steps, y = p.y + ((q.y - p.y) * k) / steps;
+        const key = `${Math.floor(x)},${Math.floor(y)}`;
+        let set = byCell.get(key);
+        if (!set) byCell.set(key, (set = new Set()));
+        set.add(id);
+      }
+    }
+  });
+  // boucle lissée d'une suite d'arêtes : la plus présente dans les cases de part et d'autre de ses arêtes
+  const vote = (pts: readonly Point[]): number => {
+    const count = new Map<number, number>();
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i]!, b = pts[i + 1]!;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, nx = -(b.y - a.y) / 2, ny = (b.x - a.x) / 2;
+      for (const side of [1, -1]) {
+        for (const id of byCell.get(`${Math.floor(mx + side * nx)},${Math.floor(my + side * ny)}`) ?? []) count.set(id, (count.get(id) ?? 0) + 1);
+      }
+    }
+    let best = -1, bestN = 0;
+    for (const [id, c] of [...count].sort((a, b) => a[0] - b[0])) if (c > bestN) { bestN = c; best = id; }
+    return best;
+  };
+
+  const consumed = new Set<number>();
+  const out: { pts: Point[]; cell: Point | null }[] = [];
+  for (const raw of raws) {
+    if (!raw.owners.includes(ORGANIC)) {
+      out.push({ pts: dropCollinear(raw.owners.some((o) => o >= 0) ? withExact(raw.pts, raw.owners, exacts) : raw.pts), cell: raw.cell });
+      continue;
+    }
+    if (raw.owners.every((o) => o === ORGANIC)) continue; // remplacée par sa boucle lissée (ajoutée plus bas)
+    // boucle mixte : les suites d'arêtes de grotte deviennent des portions de boucle lissée
+    const { pts: loop, owners } = raw;
+    const n = loop.length;
+    let start = 0;
+    while (owners[start] === owners[(start - 1 + n) % n]) start++;
+    const pieces: { from: number; to: number; organic: boolean }[] = [];
+    for (let k = 0; k < n; ) {
+      const o = owners[(start + k) % n]!;
+      let m = k + 1;
+      while (m < n && owners[(start + m) % n] === o) m++;
+      pieces.push({ from: k, to: m, organic: o === ORGANIC });
+      k = m;
+    }
+    const res: Point[] = [];
+    const at = (q: number) => loop[(((start + q) % n) + n) % n]!;
+    const unit = (p: Point, q: Point) => {
+      const l = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+      return { x: (q.x - p.x) / l, y: (q.y - p.y) / l };
+    };
+    pieces.forEach((pc, pi) => {
+      // le premier sommet d'une portion est déjà posé (raccord) quand la précédente est une grotte
+      const prevOrganic = pieces[(pi - 1 + pieces.length) % pieces.length]!.organic;
+      const a = at(pc.from), b = at(pc.to);
+      if (!pc.organic) {
+        const o = owners[(start + pc.from) % n]!;
+        const pts = o >= 0 ? exactRun(exacts[o]!, a, b) : Array.from({ length: pc.to - pc.from + 1 }, (_, q) => at(pc.from + q));
+        res.push(...pts.slice(prevOrganic ? 1 : 0, -1));
+        return;
+      }
+      const runPts = Array.from({ length: pc.to - pc.from + 1 }, (_, q) => at(pc.from + q));
+      const id = vote(runPts);
+      if (id < 0) { res.push(...runPts); return; }
+      const tr = tracks[id]!;
+      const A = attach(tr, a, unit(at(pc.from - 1), a));
+      const B = attach(tr, b, unit(b, at(pc.to + 1)));
+      let sb = B.s;
+      if (sb <= A.s + EPS) sb += tr.perimeter;
+      consumed.add(id); // jamais dessinée aussi à part : pas de mur en double
+      // raccord douteux (portion lissée bien plus longue que la suite de cases) : on garde les cases
+      if (sb - A.s > 1.5 * (pc.to - pc.from) + 3) { res.push(...runPts); return; }
+      res.push(A.p);
+      for (let lap = 0; lap < 2; lap++) {
+        for (let v = 0; v < tr.pts.length; v++) {
+          const s = tr.at[v]! + lap * tr.perimeter;
+          if (s > A.s + 0.05 && s < sb - 0.05) res.push(tr.pts[v]!);
+        }
+      }
+      res.push(B.p);
+    });
+    out.push({ pts: dropCollinear(dedupe(res)), cell: raw.cell });
+  }
+  tracks.forEach((tr, id) => { if (!consumed.has(id)) out.push({ pts: [...tr.pts], cell: null }); });
+
+  // composantes 4-connexes des cases de sol : celles qui contiennent une grotte remplissent leurs boucles
+  const comp = new Map<string, number>();
+  let nComp = 0;
+  for (const c of floorCells) {
+    const k0 = pointKey(c);
+    if (comp.has(k0)) continue;
+    const queue = [c];
+    comp.set(k0, nComp);
+    for (let h = 0; h < queue.length; h++) {
+      const p = queue[h]!;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const x = p.x + dx, y = p.y + dy, k = `${x},${y}`;
+        if (isFloor(x, y) && !comp.has(k)) { comp.set(k, nComp); queue.push({ x, y }); }
+      }
+    }
+    nComp++;
+  }
+  const withCave = new Set<number>();
+  for (const k of organic) { const c = comp.get(k); if (c !== undefined) withCave.add(c); }
+  let floorD = '';
+  for (const o of out) {
+    if (o.pts.length < 3) continue;
+    if (o.cell && !withCave.has(comp.get(pointKey(o.cell)) ?? -1)) continue;
+    floorD += `M${o.pts.map((p) => `${f(p.x)} ${f(p.y)}`).join('L')}Z`;
+  }
+  return { contours: out.map((o) => o.pts).filter((p) => p.length >= 3), floorD };
+}
+
+function dedupe(pts: readonly Point[]): Point[] {
+  const res: Point[] = [];
+  for (const p of pts) {
+    const last = res[res.length - 1];
+    if (!last || Math.abs(last.x - p.x) > EPS || Math.abs(last.y - p.y) > EPS) res.push(p);
+  }
+  while (res.length > 1 && Math.abs(res[0]!.x - res[res.length - 1]!.x) < EPS && Math.abs(res[0]!.y - res[res.length - 1]!.y) < EPS) res.pop();
+  return res;
+}
+
+/** Suite d'arêtes d'une salle à forme, de `a` à `b` : a, sommets du contour exact entre leurs projections, b. */
+function exactRun(ex: Exact, a: Point, b: Point): Point[] {
+  const res: Point[] = [a];
+  const sa = ex.project(a.x, a.y);
+  let sb = ex.project(b.x, b.y);
+  if (sb <= sa + EPS) sb += ex.perimeter;
+  // sommets du contour strictement entre les deux projections (marge : pas de pli contre un coin de porte)
+  const margin = Math.min(ARC_STEP * 0.4, (sb - sa) / 4);
+  for (let lap = 0; lap < 2; lap++) {
+    for (let v = 0; v < ex.pts.length; v++) {
+      const s = ex.at[v]! + lap * ex.perimeter;
+      if (s > sa + margin && s < sb - margin) {
+        const [x, y] = ex.pts[v]!;
+        res.push({ x, y });
+      }
+    }
+  }
+  res.push(b);
   return res;
 }

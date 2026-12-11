@@ -13,6 +13,7 @@ import { roomZonesSvg } from './parts/hits';
 import { labelsSvg } from './parts/labels';
 import { pillarsSvg } from './parts/pillars';
 import { wallsPath } from './parts/walls';
+import { zoneBoundariesSvg } from './parts/zoneBounds';
 import { getStyle, type StyleContext } from './styles';
 
 export interface RenderRequest {
@@ -57,6 +58,7 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     style.layers(ctx),
     `<path class="floor" d="${floorPathD(geom)}" fill="${palette.paper}"/>`,
     gridSvg(geom, options, palette.grid),
+    zoneBoundariesSvg(level, geom, palette.grid, req.floorFilter),
     style.overlay?.(ctx) ?? '',
     req.retouches ? pillarsSvg(level, req.retouches.pillars, palette, req.floorFilter) : '',
     wallsPath(geom, base.fork('walls'), { ...style.wall, color: palette.ink }),

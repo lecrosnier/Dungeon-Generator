@@ -192,13 +192,43 @@ export function tilePages(
   return { assembly, tiles, omitted, omittedTiles };
 }
 
-/** Salle + ses portes + cases de couloir à 2 cases ou moins (le long du couloir) de ses portes. */
+/**
+ * Salle + ses portes + cases de couloir à 2 cases ou moins (le long du couloir) de ses portes. Grotte ou zone
+ * (3b §6) : elle n'a pas de porte de salle ; on garde les cases de boyau, de galerie, de porte et des zones
+ * reliées `open` à 2 cases ou moins d'elle, pour que le sol continue au-delà de sa limite pointillée.
+ */
 export function roomFloorFilter(level: Level, roomId: number): Set<string> {
   const room = level.rooms.find((r) => r.id === roomId);
   const out = new Set<string>();
   if (!room) return out;
   const cells = new Set(shapeCells(room.shape).map(pointKey));
   for (const k of cells) out.add(k);
+  if (room.shape.kind === 'cave') {
+    const reach = new Set<string>();
+    for (const c of level.corridors) for (const p of c.cells) reach.add(pointKey(p));
+    for (const d of level.doors) reach.add(pointKey(d.at));
+    for (const c of level.connections) {
+      if (c.via.kind !== 'open' || (c.a !== roomId && c.b !== roomId)) continue;
+      const other = level.rooms.find((r) => r.id === (c.a === roomId ? c.b : c.a));
+      if (other) for (const p of shapeCells(other.shape)) reach.add(pointKey(p));
+    }
+    let frontier = [...room.shape.cells];
+    for (let step = 0; step < 2; step++) {
+      const next: Point[] = [];
+      for (const p of frontier) {
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const q = { x: p.x + dx, y: p.y + dy };
+          const k = pointKey(q);
+          if (reach.has(k) && !out.has(k)) {
+            out.add(k);
+            next.push(q);
+          }
+        }
+      }
+      frontier = next;
+    }
+    return out;
+  }
   const inRoom = (p: Point) => cells.has(pointKey(p));
   const touches = (p: Point) =>
     inRoom(p) || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inRoom({ x: p.x + dx!, y: p.y + dy! }));

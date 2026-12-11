@@ -142,7 +142,16 @@ export function shapeLabelCell(s: RoomShape): Point {
  * Case la plus éloignée (distance de Chebyshev) des cases hors forme, égalité → plus petit y puis x :
  * point le plus éloigné de la roche, pour le numéro d'une grotte (3b §6). BFS 8-connexe depuis le bord.
  */
+/** Cache du rendu (labels, débris, pages) : les cases d'une forme ne sont jamais modifiées après sa création. */
+const farthestCache = new WeakMap<readonly Point[], Point>();
+
 function farthestFromRock(cells: readonly Point[]): Point {
+  let hit = farthestCache.get(cells);
+  if (!hit) farthestCache.set(cells, (hit = farthestFromRockUncached(cells)));
+  return { ...hit };
+}
+
+function farthestFromRockUncached(cells: readonly Point[]): Point {
   const key = (x: number, y: number) => `${x},${y}`;
   const dist = new Map<string, number>(cells.map((c) => [key(c.x, c.y), -1]));
   const queue: Point[] = [];
