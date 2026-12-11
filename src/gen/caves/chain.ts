@@ -20,13 +20,13 @@ const FUSION_SPREAD = [0.55, 0.75] as const;
 /** Une grotte fusionnée garde au moins ce nombre de cases propres. */
 const MIN_FUSED_CELLS = 10;
 /** Longueur visée d'un boyau entre parois (cases) et part des boyaux de 2 cases de large. */
-const TUNNEL_LENGTH = [3, 8] as const;
+export const TUNNEL_LENGTH = [3, 8] as const;
 /** Un boyau plus court n'est qu'un étranglement entre deux grottes : refusé. */
 const MIN_TUNNEL_LENGTH = 3;
 const WIDE_TUNNEL_PROBABILITY = 0.4;
 /** Grotte d'entrée : rayon, et longueur du boyau d'entrée jusqu'au bord (3b §5.4). */
 const ENTRANCE_RADIUS = [3, 4.5] as const;
-const ENTRANCE_TAIL = [2, 3] as const;
+export const ENTRANCE_TAIL = [2, 3] as const;
 const CENTER_JITTER = 2;
 const TRIES_PER_ROOM = 60;
 const TRIES_PER_PARENT = 16;
@@ -42,16 +42,16 @@ const MOUTH_REACH = 2;
 /** Surface moyenne occupée par une grotte, son boyau et la roche autour (cases), pour la zone de travail. */
 const CAVE_FOOTPRINT = 150;
 
-const EMPTY = -1;
+export const EMPTY = -1;
 /** Propriétaire d'une case : clé de salle (≥ 0), vide (−1) ou boyau d'indice t (−2 − t). */
-const tunnelOwner = (t: number) => -2 - t;
+export const tunnelOwner = (t: number) => -2 - t;
 
 const between = (rng: Rng, lo: number, hi: number) => lo + (hi - lo) * rng.next();
 const cheb = (p: Point, q: Point) => Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y));
 const dist2 = (p: Point, x: number, y: number) => (p.x + 0.5 - x) ** 2 + (p.y + 0.5 - y) ** 2;
 
 /** Grotte posée : cases, centre et rayon nominal de sa forme de base. */
-interface Cave {
+export interface Cave {
   key: number;
   cells: Point[];
   cx: number;
@@ -60,7 +60,7 @@ interface Cave {
 }
 
 /** Grille d'occupation des grottes : propriétaire de chaque case et cases réservées (abords du boyau d'entrée). */
-class CaveGrid {
+export class CaveGrid {
   readonly side: number;
   private readonly owner: Int32Array;
   private readonly reserved: Uint8Array;
@@ -245,7 +245,7 @@ function asDraftRoom(c: Cave): DraftRoom {
 }
 
 /** Projection sur la direction sortante d'un côté (plus grand = plus près de ce bord). */
-const depthToward = (p: Point, side: Side): number => p.x * DIRS[side].x + p.y * DIRS[side].y;
+export const depthToward = (p: Point, side: Side): number => p.x * DIRS[side].x + p.y * DIRS[side].y;
 
 /**
  * Grotte d'entrée (3b §5.4) placée selon « Entrée », avec un court boyau d'une case de large (2–3 cases,
@@ -325,7 +325,7 @@ function nearest(cells: readonly Point[], x: number, y: number): Point | null {
  * vide bordant `b` la plus proche. Le boyau ne touche que ses deux salles, et seulement près de ses bouts.
  * `bPending` : `b` n'est pas encore posée sur la grille (enfant en cours de placement).
  */
-function connect(
+export function connect(
   rng: Rng,
   grid: CaveGrid,
   a: { key: number; cells: readonly Point[] },
@@ -376,7 +376,7 @@ function connect(
 }
 
 /** Rejet rapide (avant de tirer la forme) : le centre et quatre points à mi-rayon doivent être libres. */
-function roomFor(grid: CaveGrid, cx: number, cy: number, radius: number): boolean {
+export function roomFor(grid: CaveGrid, cx: number, cy: number, radius: number): boolean {
   const h = radius / 2;
   return [[0, 0], [h, 0], [-h, 0], [0, h], [0, -h]].every(([dx, dy]) =>
     grid.canHold([{ x: Math.floor(cx + (dx as number)), y: Math.floor(cy + (dy as number)) }]));
@@ -449,9 +449,9 @@ function tryFusedChild(rng: Rng, grid: CaveGrid, parent: Cave, radius: number): 
 /**
  * Boucles (3b §5.1) : boyaux entre grottes proches (parois à ≤ 10 cases) que le graphe sépare d'au moins
  * 3 liaisons, tirées en favorisant les plus éloignées dans le graphe. `caves` : grottes candidates ;
- * `total` : nombre de salles du plan.
+ * `total` : nombre de salles du plan ; `pairOk` : paires admises (toutes par défaut).
  */
-function addCaveLoops(
+export function addCaveLoops(
   rng: Rng,
   grid: CaveGrid,
   caves: readonly Cave[],
@@ -459,6 +459,7 @@ function addCaveLoops(
   connections: DraftConnection[],
   planned: number,
   nextOwner: () => number,
+  pairOk: (a: Cave, b: Cave) => boolean = () => true,
 ): void {
   if (planned <= 0) return;
   const boxes = new Map(caves.map((c) => [c.key, boxOf(c.cells)]));
@@ -468,7 +469,7 @@ function addCaveLoops(
   const near: [Cave, Cave][] = [];
   for (const a of caves) {
     for (const b of caves) {
-      if (b.key > a.key && boxGap(boxes.get(a.key) as Rect, boxes.get(b.key) as Rect) <= LOOP_MAX_GAP) near.push([a, b]);
+      if (b.key > a.key && pairOk(a, b) && boxGap(boxes.get(a.key) as Rect, boxes.get(b.key) as Rect) <= LOOP_MAX_GAP) near.push([a, b]);
     }
   }
   let attempts = planned * LOOP_TRIES;

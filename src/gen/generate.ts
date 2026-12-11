@@ -6,6 +6,7 @@ import { assignDoorKinds } from './doorKinds';
 import { finalize } from './finalize';
 import { growLayout, workAreaSide, type Draft } from './layout';
 import { addLoops } from './loops';
+import { growCavern } from './caves/cavern';
 import { caveWorkAreaSide, growCaves } from './caves/chain';
 
 /** Tentatives de croissance : la zone est agrandie de 25 % à chaque nouvelle tentative (§5.5, étape 3). */
@@ -47,8 +48,9 @@ function growCaveAttempts(params: GenerationParams, root: Rng): Draft {
   let best: Draft | null = null;
   for (let k = 0; k < ATTEMPTS; k++) {
     const side = Math.round(base * GROWTH_FACTOR ** k);
-    // Mixte et Caverne : croissance du chapelet en attendant leurs générateurs (tâches 4 et 5).
-    const draft = growCaves(root.fork(k === 0 ? 'caves' : `caves#${k + 1}`), params, side, { carvedRatio: 0 });
+    const rng = root.fork(k === 0 ? 'caves' : `caves#${k + 1}`);
+    // Mixte : croissance du chapelet en attendant son générateur (tâche 5).
+    const draft = params.roomShapes === 'cavern' ? growCavern(rng, params, side) : growCaves(rng, params, side, { carvedRatio: 0 });
     if (!best || draft.rooms.length > best.rooms.length) best = draft;
     if (draft.rooms.length >= params.roomCount) break;
   }
