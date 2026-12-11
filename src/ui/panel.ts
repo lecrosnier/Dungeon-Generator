@@ -33,7 +33,7 @@ export function mountPanel(
   root: HTMLElement,
   initial: { params: GenerationParams; render: RenderOptions },
   onChange: (p: GenerationParams, r: RenderOptions) => void,
-): { set(p: GenerationParams, r: RenderOptions): void } {
+): { set(p: GenerationParams, r: RenderOptions): void; showRoundCount(n: number | null): void } {
   const seed = el('input', { type: 'text', autocomplete: 'off', spellcheck: false });
   const randomBtn = el('button', { type: 'button', textContent: t('button.randomSeed') });
   const rooms = el('input', { type: 'number', min: '2', max: '60', step: '1' });
@@ -68,8 +68,11 @@ export function mountPanel(
     gridLine.disabled = r.grid === 'none';
   };
 
-  // Nombre de salles rondes saisi, conservé quand on repasse en Auto (le champ grisé le montre encore).
-  let roundValue = 0;
+  // Dernier nombre de salles rondes imposé (null : jamais) et nombre de rondes du plan affiché (montré grisé
+  // en Auto, comme la valeur effective ; vide tant qu'inconnu). Décocher Auto repart du nombre imposé
+  // précédent, sinon du nombre affiché : en Rectangulaires, 0, qui donne le même plan qu'Auto.
+  let roundValue: number | null = null;
+  let roundCount: number | null = null;
   const readMix = (): DoorMix => ({
     locked: Number(mix.locked.range.value),
     secret: Number(mix.secret.range.value),
@@ -104,14 +107,16 @@ export function mountPanel(
     roundAuto.checked = p.roundRooms === 'auto';
     if (p.roundRooms !== 'auto') roundValue = p.roundRooms;
     // De 0 au nombre de salles ; un nombre au-delà (lien partagé) reste affiché tel qu'utilisé.
-    round.max = String(Math.max(p.roomCount, roundValue));
+    round.max = String(Math.max(p.roomCount, roundValue ?? 0));
     round.disabled = roundAuto.checked;
   };
+  const roundShown = (p: GenerationParams): string =>
+    p.roundRooms !== 'auto' ? String(p.roundRooms) : roundCount === null ? '' : String(roundCount);
 
   const sync = (p: GenerationParams): void => {
     shapes.value = p.roomShapes;
     syncRound(p);
-    round.value = String(roundValue);
+    round.value = roundShown(p);
     syncMix(p.doorMix);
     seed.value = p.seed;
     rooms.value = roomsRange.value = String(p.roomCount);
@@ -153,7 +158,11 @@ export function mountPanel(
     c.addEventListener('input', () => emit(false, c === corr));
     c.addEventListener('change', () => emit(true, c === corr));
   }
-  for (const c of [pref, auto, entrance, loops, shapes, roundAuto]) c.addEventListener('change', () => emit(true));
+  for (const c of [pref, auto, entrance, loops, shapes]) c.addEventListener('change', () => emit(true));
+  roundAuto.addEventListener('change', () => {
+    if (!roundAuto.checked) round.value = String(roundValue ?? roundCount ?? 0);
+    emit(true);
+  });
   round.addEventListener('input', () => emit(false, false, true));
   round.addEventListener('change', () => emit(true, false, true));
   for (const k of DOOR_MIX_KEYS) {
@@ -230,6 +239,11 @@ export function mountPanel(
     set(p, r) {
       sync(p);
       syncRender(r);
+    },
+    /** Nombre de salles rondes du plan affiché, montré dans le champ grisé en Auto. */
+    showRoundCount(n) {
+      roundCount = n;
+      if (roundAuto.checked) round.value = n === null ? '' : String(n);
     },
   };
 }

@@ -24,11 +24,17 @@ export function nextDoorKind(k: DoorKind): DoorKind {
   return DOOR_CYCLE[(DOOR_CYCLE.indexOf(k) + 1) % DOOR_CYCLE.length]!;
 }
 
-/** Piliers possibles dès un rectangle englobant de 5×5. */
+/** Piliers possibles dès un rectangle englobant de 5×5 (préfiltre ; voir `PillarEligibility`). */
 export function canHavePillars(room: Room): boolean {
   const { w, h } = shapeBounds(room.shape);
   return w >= 5 && h >= 5;
 }
+
+/**
+ * Salle pouvant recevoir des piliers dans son niveau. Par défaut `canHavePillars` ; l'aperçu passe
+ * `roomHasPillars` (src/render/parts/pillars.ts), vrai seulement si la disposition donne au moins un pilier.
+ */
+export type PillarEligibility = (room: Room, level: Level) => boolean;
 
 /** `pil=3,7&dk=12:s,15:l` ; identifiants triés ; clé omise si vide ; chaîne vide sans retouche. */
 export function retouchesToQuery(r: Retouches): string {
@@ -48,17 +54,17 @@ function parseId(s: string): number | null {
 
 /**
  * Retouches lues de la query, validées contre le niveau : sont ignorés sans erreur les identifiants inconnus
- * ou mal écrits, les salles de moins de 5×5, la porte extérieure et les lettres invalides. Doublons
+ * ou mal écrits, les salles de moins de 5×5 ou non éligibles (`eligible`), la porte extérieure et les lettres invalides. Doublons
  * fusionnés (pour une porte, la dernière lettre l'emporte).
  */
-export function retouchesFromQuery(q: string, level: Level): Retouches {
+export function retouchesFromQuery(q: string, level: Level, eligible: PillarEligibility = canHavePillars): Retouches {
   const sp = new URLSearchParams(q);
   const rooms = new Map(level.rooms.map((r) => [r.id, r]));
   const pillars = new Set<number>();
   for (const s of (sp.get('pil') ?? '').split(',')) {
     const id = parseId(s);
     const room = id === null ? undefined : rooms.get(id);
-    if (room && canHavePillars(room)) pillars.add(room.id);
+    if (room && canHavePillars(room) && eligible(room, level)) pillars.add(room.id);
   }
   const doorsById = new Map(level.doors.map((d) => [d.id, d]));
   const doors = new Map<number, DoorKind>();
@@ -86,10 +92,10 @@ export function applyDoorRetouches(level: Level, r: Retouches): Level {
   };
 }
 
-/** Clic sur une salle (§6) : ajoute ou retire ses piliers ; salle inconnue ou de moins de 5×5 ⇒ inchangé. */
-export function togglePillars(r: Retouches, level: Level, roomId: number): Retouches {
+/** Clic sur une salle (§6) : ajoute ou retire ses piliers ; salle inconnue ou non éligible ⇒ inchangé. */
+export function togglePillars(r: Retouches, level: Level, roomId: number, eligible: PillarEligibility = canHavePillars): Retouches {
   const room = level.rooms.find((x) => x.id === roomId);
-  if (!room || !canHavePillars(room)) return r;
+  if (!room || !canHavePillars(room) || !eligible(room, level)) return r;
   const pillars = r.pillars.includes(roomId)
     ? r.pillars.filter((id) => id !== roomId)
     : [...r.pillars, roomId].sort((a, b) => a - b);

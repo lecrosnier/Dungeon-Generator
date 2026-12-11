@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { DoorKind, Level } from '../src/core/model';
-import { normalizeParams } from '../src/core/params';
+import { normalizeParams, paramsFromQuery } from '../src/core/params';
 import {
   DOOR_CYCLE, NO_RETOUCHES, applyDoorRetouches, canHavePillars, cycleDoorRetouche, nextDoorKind, retouchesFromQuery,
   retouchesToQuery, togglePillars,
@@ -10,7 +10,8 @@ import { exportSvg } from '../src/export/svgFile';
 import { generate, hashDungeon } from '../src/gen/generate';
 import { normalizeRender } from '../src/render/options';
 import { renderLevel } from '../src/render/svg';
-import { computeView } from '../src/ui/app';
+import { computeView, planKey } from '../src/ui/app';
+import { roomHasPillars } from '../src/render/parts/pillars';
 import { levelOf } from './helpers';
 
 /**
@@ -200,4 +201,47 @@ test('computeView : pil et dk conservés dans la query quand seul le rendu chang
   expect(v.query).toContain(`dk=${door}:l`);
   expect(v.svg).toContain('class="pillars"');
   expect(v.svg).toContain(`data-room="${room}"`); // aperçu interactif
+});
+
+/** Niveau : salle 0 rectangle 6×6, salle 1 en L 5×7 à encoche 3×5 (englobant ≥ 5×5 mais aucun pilier possible). */
+function ellLevel(): Level {
+  const lv = levelOf([{ x: 2, y: 2, w: 6, h: 6 }], [], [{ x: 30, y: 30 }]);
+  return {
+    ...lv,
+    rooms: [...lv.rooms, { id: 1, shape: { kind: 'ell', rect: { x: 12, y: 2, w: 5, h: 7 }, notch: { x: 12, y: 2, w: 3, h: 5 } }, role: 'normal', depth: 0 }],
+  };
+}
+
+test('salle sans pilier possible : ni lue dans pil, ni basculée au clic, info-bulle « trop petite »', () => {
+  const lv = ellLevel();
+  expect(retouchesFromQuery('pil=0,1', lv, roomHasPillars).pillars).toEqual([0]);
+  expect(togglePillars(NO_RETOUCHES, lv, 1, roomHasPillars)).toBe(NO_RETOUCHES);
+  expect(togglePillars(NO_RETOUCHES, lv, 0, roomHasPillars).pillars).toEqual([0]);
+  const svg = renderLevel(lv, 's', normalizeRender({ style: 'plain' }), { interactive: true, retouches: retouches([0, 1]) });
+  expect(svg).toMatch(/class="room-zone room-zone-small" data-room="1"[^>]*><title>Salle trop petite pour des piliers<\/title>/);
+  expect(svg).toMatch(/class="room-zone" data-room="0"[^>]*><title>Retirer les piliers<\/title>/);
+});
+
+test('computeView : pil d’une salle sans pilier possible ignoré', () => {
+  const base = 'seed=pp&rooms=60&shapes=varied';
+  const lv = computeView(base, () => 'x').dungeon.levels[0]!;
+  const none = lv.rooms.find((r) => canHavePillars(r) && !roomHasPillars(r, lv));
+  const some = lv.rooms.find((r) => roomHasPillars(r, lv))!;
+  expect(none).toBeDefined();
+  const v = computeView(`${base}&pil=${none!.id},${some.id}`, () => 'x');
+  expect(v.retouches.pillars).toEqual([some.id]);
+});
+
+test('planKey : en Rectangulaires, Salles rondes 0 ≡ Auto (même plan, retouches gardées) ; pas en Variées', () => {
+  const rect = (round: string) => normalizeParams(paramsFromQuery(`seed=k&rooms=15&round=${round}`).params);
+  expect(planKey(rect('0'))).toBe(planKey(rect('auto')));
+  // le Dungeon garde ses paramètres (donc son empreinte diffère) ; le plan, lui, est identique
+  expect(generate(rect('0')).levels).toEqual(generate(rect('auto')).levels);
+  expect(planKey(rect('1'))).not.toBe(planKey(rect('auto')));
+  const varied = (round: string) => normalizeParams(paramsFromQuery(`seed=k&rooms=15&shapes=varied&round=${round}`).params);
+  expect(planKey(varied('0'))).not.toBe(planKey(varied('auto')));
+  const base = 'seed=k&rooms=15';
+  const room = computeView(base, () => 'x').dungeon.levels[0]!.rooms.find(canHavePillars)!.id;
+  computeView(`${base}&round=auto&pil=${room}`, () => 'x');
+  expect(computeView(`${base}&round=0&pil=${room}`, () => 'x').retouches.pillars).toEqual([room]);
 });

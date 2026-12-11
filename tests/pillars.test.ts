@@ -7,7 +7,7 @@ import { shapeCells } from '../src/core/shapes';
 import { generate } from '../src/gen/generate';
 import { getStyle } from '../src/render/styles';
 import { labelRect } from '../src/render/parts/labels';
-import { pillarCenters, pillarsSvg } from '../src/render/parts/pillars';
+import { pillarCenters, pillarStations, pillarsSvg, roomHasPillars } from '../src/render/parts/pillars';
 
 /** Niveau d'une salle (id donné), portes aux cases données. */
 function oneRoom(shape: RoomShape, doors: { x: number; y: number; o?: 'h' | 'v' }[] = [], id = 1): Level {
@@ -33,14 +33,16 @@ function overLabel(room: Room, [px, py]: [number, number]): boolean {
 test('piliers : rect 5×5 ⇒ une rangée ; 8×6 ⇒ deux rangées ; ronde 7 ⇒ cercle ; jamais sur cartouche ni devant une porte', () => {
   // 5×5 : une rangée au milieu, à 1 case des murs, un toutes les 2 cases
   expect(centers(oneRoom(rect(10, 10, 5, 5)))).toEqual([[11.5, 12.5], [13.5, 12.5]]);
-  // petit côté 6 : encore une rangée (spec §6 : « une rangée si le petit côté vaut 5 ou 6 »)
+  // petit côté 6 : sur des centres de cases, une rangée unique ne peut pas être symétrique ; deux rangées
+  // aux cases 1 et 4 (ruling R7)
   const r86 = centers(oneRoom(rect(10, 10, 8, 6)));
-  expect(distinct(r86.map((p) => p[1]))).toHaveLength(1);
+  expect(distinct(r86.map((p) => p[1]))).toEqual([11.5, 14.5]);
+  expect(distinct(r86.map((p) => p[0]))).toEqual([12.5, 15.5]);
   // petit côté ≥ 7 : deux rangées, à 1 case des murs ; grand axe vertical traité de même
   const r87 = centers(oneRoom(rect(10, 10, 8, 7)));
   expect(distinct(r87.map((p) => p[1]))).toEqual([11.5, 15.5]);
-  // grand côté pair (8) : stations centrées sur les joints (12, 14, 16)
-  expect(distinct(r87.map((p) => p[0]))).toEqual([12, 14, 16]);
+  // grand côté 8 : cases 2 et 5 (symétriques, écart 3)
+  expect(distinct(r87.map((p) => p[0]))).toEqual([12.5, 15.5]);
   const r79 = centers(oneRoom(rect(10, 10, 7, 9)));
   expect(distinct(r79.map((p) => p[0]))).toEqual([11.5, 15.5]);
   expect(distinct(r79.map((p) => p[1]))).toEqual([11.5, 13.5, 15.5, 17.5]);
@@ -122,23 +124,39 @@ test('pillarsSvg : encre du style, nombres à 2 décimales, filtre de cases, rie
   expect(pillarsSvg(r, [1], pal, new Set([pointKey({ x: 11, y: 12 })])).match(/<rect/g)).toHaveLength(1);
 });
 
-test('piliers : centrés sur les côtés pairs (salle 6×6 symétrique autour du centre)', () => {
-  for (const [w, h] of [[6, 6], [8, 6], [6, 9], [8, 8], [5, 5], [7, 7]] as const) {
+test('pillarStations : cases 1..n−2, symétriques, écarts de 2 ou 3, le plus de piliers possible (R7)', () => {
+  expect([5, 6, 7, 8, 9, 10].map(pillarStations)).toEqual([[1, 3], [1, 4], [1, 3, 5], [2, 5], [1, 3, 5, 7], [1, 3, 6, 8]]);
+  expect(pillarStations(4)).toEqual([]); // cases 1 et 2 : écart de 1
+});
+
+test('piliers : sur des centres de cases, symétrie exacte selon les deux axes', () => {
+  for (const [w, h] of [[6, 6], [8, 6], [6, 8], [5, 5], [7, 7], [8, 8], [8, 7], [7, 9], [5, 8]] as const) {
     const ps = centers(oneRoom(rect(10, 10, w, h)));
-    expect(ps.length).toBeGreaterThan(0);
+    expect(ps.length, `${w}×${h}`).toBeGreaterThan(0);
     const cx = 10 + w / 2, cy = 10 + h / 2;
-    const key = ([x, y]: [number, number]) => `${x},${y}`;
-    const set = new Set(ps.map(key));
-    // symétrie centrale et miroirs (aucun cartouche ni porte au milieu d'un pilier ici sauf le centre)
+    const set = new Set(ps.map(([x, y]) => `${x},${y}`));
     for (const [x, y] of ps) {
-      expect(set.has(key([2 * cx - x, y])) || Math.abs(x - cx) < 1 || Math.abs(y - cy) < 1).toBe(true);
-      // à au moins 1 case des murs, écart de 2 cases entre voisins d'une rangée
-      expect(x - 0.25).toBeGreaterThanOrEqual(11);
-      expect(x + 0.25).toBeLessThanOrEqual(10 + w - 1);
-      expect(y - 0.25).toBeGreaterThanOrEqual(11);
-      expect(y + 0.25).toBeLessThanOrEqual(10 + h - 1);
+      expect(x % 1, `${w}×${h} centre de case`).toBe(0.5);
+      expect(y % 1).toBe(0.5);
+      expect(set.has(`${2 * cx - x},${y}`), `${w}×${h} miroir vertical de ${x},${y}`).toBe(true);
+      expect(set.has(`${x},${2 * cy - y}`), `${w}×${h} miroir horizontal de ${x},${y}`).toBe(true);
+      expect(x).toBeGreaterThanOrEqual(11.5);
+      expect(x).toBeLessThanOrEqual(10 + w - 1.5);
+      expect(y).toBeGreaterThanOrEqual(11.5);
+      expect(y).toBeLessThanOrEqual(10 + h - 1.5);
     }
   }
-  // 6×6 : une rangée au milieu (y = 13), stations 12 et 14 (x), donc symétrique autour de (13, 13)
-  expect(centers(oneRoom(rect(10, 10, 6, 6)))).toEqual([[12, 13], [14, 13]]);
+  // 6×6 : carré de 2×2 aux cases {1, 4} × {1, 4}
+  expect(centers(oneRoom(rect(10, 10, 6, 6)))).toEqual([[11.5, 11.5], [14.5, 11.5], [11.5, 14.5], [14.5, 14.5]]);
+});
+
+test('roomHasPillars : vrai seulement si la disposition donne au moins un pilier', () => {
+  // L 5×7 à encoche 3×5 : bras de 2 cases, aucune case à 1 case des murs
+  const ell = oneRoom({ kind: 'ell', rect: { x: 0, y: 0, w: 5, h: 7 }, notch: { x: 0, y: 0, w: 3, h: 5 } });
+  expect(canHavePillars(ell.rooms[0]!)).toBe(true); // englobant ≥ 5×5
+  expect(centers(ell)).toEqual([]);
+  expect(roomHasPillars(ell.rooms[0]!, ell)).toBe(false);
+  const r = oneRoom(rect(10, 10, 5, 5));
+  expect(roomHasPillars(r.rooms[0]!, r)).toBe(true);
+  expect(roomHasPillars({ ...r.rooms[0]!, shape: rect(10, 10, 4, 6) }, r)).toBe(false);
 });

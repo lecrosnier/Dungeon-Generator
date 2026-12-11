@@ -5,6 +5,7 @@ import { GENERATOR_VERSION } from '../core/version';
 import { generate } from '../gen/generate';
 import { t, warningMessage } from '../i18n';
 import { renderFromQuery, renderToQuery, type RenderOptions } from '../render/options';
+import { roomHasPillars } from '../render/parts/pillars';
 import { renderLevel } from '../render/svg';
 
 export interface View {
@@ -28,12 +29,15 @@ function generateCached(params: GenerationParams): Dungeon {
 }
 
 /**
- * Clé du plan : réglages de génération sans les pourcentages de portes. Les retouches restent valables tant
+ * Clé du plan : réglages de génération sans les pourcentages de portes, Salles rondes 0 confondu avec Auto en
+ * Rectangulaires. Les retouches restent valables tant
  * qu'elle ne change pas (style, grille ou pourcentages de portes changés ⇒ conservées ; §6, §7.3).
  */
 export function planKey(params: GenerationParams): string {
   const q = new URLSearchParams(paramsToQuery(params));
   for (const k of ['dl', 'ds', 'dp', 'da']) q.delete(k);
+  // En Rectangulaires, 0 salle ronde imposée donne exactement le plan d'Auto (aucune ronde) : même clé.
+  if (params.roomShapes === 'rect' && params.roundRooms === 0) q.set('round', 'auto');
   return q.toString();
 }
 
@@ -51,7 +55,7 @@ export function computeView(query: string, fallbackSeed: () => string): View {
   const level = dungeon.levels[0];
   const key = planKey(params);
   const keep = lastPlanKey === null || lastPlanKey === key;
-  const retouches = keep && level ? retouchesFromQuery(query, level) : NO_RETOUCHES;
+  const retouches = keep && level ? retouchesFromQuery(query, level, roomHasPillars) : NO_RETOUCHES;
   const rq = retouchesToQuery(retouches);
   // Aperçu : salles et portes cliquables (les exports rendent sans `interactive`).
   const svg = level ? renderLevel(level, params.seed, render, { retouches, interactive: true }) : '';

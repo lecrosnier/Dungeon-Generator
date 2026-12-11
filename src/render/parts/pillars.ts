@@ -10,40 +10,49 @@ import { labelRect } from './labels';
 const HALF = 0.25;
 
 /**
- * Centres (décalés depuis le bord, en cases) le long d'un côté de n cases : un toutes les 2 cases, à 1 case
- * des murs, groupe centré sur le côté. Côté impair : centres de cases (1,5 ; 3,5…) ; côté pair : le groupe
- * centré tombe sur les joints de cases (6 ⇒ 2 et 4), pour que les piliers restent symétriques dans la salle.
+ * Cases des piliers le long d'un côté de n cases (ruling R7) : parmi les cases 1 à n − 2 (à 1 case des murs),
+ * l'ensemble symétrique (i ↔ n − 1 − i) dont les écarts entre voisins valent tous 2 ou 3, avec le plus de
+ * piliers. Égalité : l'ensemble lexicographiquement le plus petit (piliers au plus près des murs d'abord).
+ * 5 ⇒ 1, 3 ; 6 ⇒ 1, 4 ; 7 ⇒ 1, 3, 5 ; 8 ⇒ 2, 5 ; 9 ⇒ 1, 3, 5, 7 ; 10 ⇒ 1, 3, 6, 8.
  */
-function stations(n: number): number[] {
-  const count = Math.floor((n - 1) / 2);
-  return Array.from({ length: count }, (_, k) => n / 2 + 2 * k - (count - 1));
+export function pillarStations(n: number): number[] {
+  // paires symétriques (i, n − 1 − i) de la moitié gauche, plus la case du milieu si n est impair
+  const half: number[] = [];
+  for (let i = 1; i < (n - 1) / 2; i++) half.push(i);
+  const mid = n % 2 === 1 && n >= 3 ? [(n - 1) / 2] : [];
+  let best: number[] = [];
+  for (let mask = 1; mask < 1 << (half.length + mid.length); mask++) {
+    const left = half.filter((_, k) => mask & (1 << k));
+    const withMid = mid.length > 0 && mask & (1 << half.length) ? mid : [];
+    const set = [...left, ...withMid, ...left.map((i) => n - 1 - i).reverse()];
+    if (!set.every((v, k) => k === 0 || v - set[k - 1]! === 2 || v - set[k - 1]! === 3)) continue;
+    const k = set.findIndex((v, i) => v !== best[i]);
+    if (set.length > best.length || (set.length === best.length && k >= 0 && set[k]! < best[k]!)) best = set;
+  }
+  return best;
 }
 
-/** Cases couvertes par un pilier (carré de 0,5 centré en (px, py)) : 1, 2 ou 4 selon qu'il est sur un joint. */
-function coveredCells(px: number, py: number): { x: number; y: number }[] {
-  const xs = [...new Set([Math.floor(px - HALF), Math.floor(px + HALF)])];
-  const ys = [...new Set([Math.floor(py - HALF), Math.floor(py + HALF)])];
-  return ys.flatMap((y) => xs.map((x) => ({ x, y })));
-}
-
-/** Candidats d'une forme à angles droits : une rangée (petit côté 5 ou 6) ou deux, le long du grand axe. */
+/**
+ * Candidats d'une forme à angles droits, sur des centres de cases : une rangée au milieu si le petit côté
+ * vaut 5, sinon deux rangées à 1 case des murs (aux cases 1 et 4 pour 6 : une rangée unique ne serait pas
+ * symétrique) ; le long du grand axe, `pillarStations`.
+ */
 function orthogonalCandidates(room: Room): [number, number][] {
   const { x, y, w, h } = shapeBounds(room.shape);
   const long = Math.max(w, h), short = Math.min(w, h);
-  // une rangée au milieu du petit côté, ou deux rangées à 1 case des murs
-  const rows = short <= 6 ? [short / 2] : [1.5, short - 1.5];
-  const along = stations(long);
+  const rows = short === 5 ? [2] : [1, short - 2];
+  const along = pillarStations(long);
   const cells = new Set(shapeCells(room.shape).map(pointKey));
-  // à 1 case des murs : les 8 voisines de chaque case couverte par le pilier sont dans la salle
-  const clear = (px: number, py: number): boolean => coveredCells(px, py).every((c) => {
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!cells.has(pointKey({ x: c.x + dx, y: c.y + dy }))) return false;
+  // à 1 case des murs : les 8 voisines de la case du pilier sont dans la salle
+  const clear = (cx: number, cy: number): boolean => {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!cells.has(pointKey({ x: cx + dx, y: cy + dy }))) return false;
     return true;
-  });
+  };
   const out: [number, number][] = [];
   for (const r of rows) {
     for (const a of along) {
-      const [px, py] = w >= h ? [x + a, y + r] : [x + r, y + a];
-      if (clear(px, py)) out.push([px, py]);
+      const [i, j] = w >= h ? [a, r] : [r, a];
+      if (clear(x + i, y + j)) out.push([x + i + 0.5, y + j + 0.5]);
     }
   }
   return out;
@@ -64,9 +73,8 @@ function ringCandidates(room: Room): [number, number][] {
 }
 
 /**
- * Centres des piliers d'une salle (§6), en cases, déterministes et sans aléa. Retirés : les piliers centrés
- * dans la case du cartouche, ceux dont une case couverte est 4-voisine d'une porte, et ceux qui chevaucheraient
- * le cartouche.
+ * Centres des piliers d'une salle (§6), en cases, déterministes et sans aléa. Retirés : les piliers dont la
+ * case est la case du cartouche ou 4-voisine d'une porte, et ceux qui chevaucheraient le cartouche.
  * Vide pour une salle de moins de 5×5.
  */
 export function pillarCenters(room: Room, level: Level): [number, number][] {
@@ -77,13 +85,20 @@ export function pillarCenters(room: Room, level: Level): [number, number][] {
   const label = shapeLabelCell(room.shape);
   const lr = labelRect(room);
   return candidates.filter(([px, py]) => {
-    if (Math.floor(px) === label.x && Math.floor(py) === label.y) return false;
-    // cartouche dessiné (au centre géométrique, donc symétrique) : aucun chevauchement
+    const c = { x: Math.floor(px), y: Math.floor(py) };
+    if (c.x === label.x && c.y === label.y) return false;
     if (px + HALF > lr.x && px - HALF < lr.x + lr.w && py + HALF > lr.y && py - HALF < lr.y + lr.h) return false;
-    // sur un joint, le pilier couvre plusieurs cases : aucune ne doit être 4-voisine d'une porte
-    return coveredCells(px, py).every((c) =>
-      !([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(([dx, dy]) => doors.has(pointKey({ x: c.x + dx, y: c.y + dy }))));
+    return !([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(([dx, dy]) => doors.has(pointKey({ x: c.x + dx, y: c.y + dy })));
   });
+}
+
+/**
+ * Une salle peut-elle recevoir des piliers ? Vrai seulement si sa disposition en donne au moins un (un L à
+ * bras étroits, par exemple, n'en a aucun malgré un englobant ≥ 5×5). Sert à l'info-bulle, au clic et à la
+ * lecture de `pil`, pour que ce qui est proposé corresponde à ce qui est dessiné.
+ */
+export function roomHasPillars(room: Room, level: Level): boolean {
+  return pillarCenters(room, level).length > 0;
 }
 
 /**

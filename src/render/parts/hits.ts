@@ -1,8 +1,8 @@
 import type { Level, Room } from '../../core/model';
-import { canHavePillars } from '../../core/retouches';
 import { shapeOutline } from '../../core/shapes';
 import { t } from '../../i18n';
 import { f } from '../fmt';
+import { roomHasPillars } from './pillars';
 
 /** Tracé de la vraie forme d'une salle (cercle, octogone, L, croix, rectangle). */
 function outlineD(room: Room): string {
@@ -20,7 +20,8 @@ function outlineD(room: Room): string {
  */
 export function roomZonesSvg(level: Level, pillars: readonly number[]): string {
   const zones = level.rooms.map((room) => {
-    const ok = canHavePillars(room);
+    // sans pilier possible (englobant < 5×5 ou forme trop étroite) : aucune invite, comme une petite salle
+    const ok = roomHasPillars(room, level);
     const tip = !ok ? t('tooltip.roomTooSmall') : pillars.includes(room.id) ? t('tooltip.removePillars') : t('tooltip.addPillars');
     const cls = ok ? 'room-zone' : 'room-zone room-zone-small';
     return `<path class="${cls}" data-room="${room.id}" d="${outlineD(room)}"><title>${tip}</title></path>`;
