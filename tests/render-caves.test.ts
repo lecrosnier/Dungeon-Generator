@@ -27,12 +27,12 @@ function organicSet(level: Level): Set<string> {
 /**
  * Suites de segments de mur alignés sur une ligne de grille (x ou y entier), d'au moins `min` de long, qui ne
  * bordent aucune case de sol taillée (salle non grotte, galerie, porte de salle), hors des jambages droits des
- * emplacements de passage (passage et une case de part et d'autre, fondu d'une demi-case compris) : un segment
+ * portes de passage posées (passage et une case de part et d'autre, fondu d'une demi-case compris) : un segment
  * qui y entre peut se prolonger dans un boyau droit.
  */
 function gridAlignedCaveRuns(level: Level, g: RenderGeometry, min: number): string[] {
   const organic = organicSet(level);
-  const jambs = level.doors.filter((d) => d.passage).map((d) => {
+  const jambs = level.doors.filter((d) => d.passage && d.kind !== 'none').map((d) => {
     const w = d.passage!.width;
     return d.orientation === 'h'
       ? { x0: d.at.x - 1.5, x1: d.at.x + w + 1.5, y0: d.at.y - 1.5, y1: d.at.y + 2.5 }
@@ -374,7 +374,7 @@ function plankXs(group: string): number[] {
 test('passage largeur 2 : porte + barricade couvrent exactement les 2 cases ; les deux bords touchent le contour', () => {
   const { level, seed, door } = wideSlotLevel();
   const ax = door.orientation === 'h' ? { x: 1, y: 0 } : { x: 0, y: 1 };
-  const g = buildGeometry(level);
+  const g = buildGeometry(withKind(level, door.id, 'locked'));
   const start = door.orientation === 'h' ? door.at.x : door.at.y;
   // jambages : les murs coupent la rangée de l'emplacement exactement aux deux bords du passage
   expect(wallCrossings(g, door, 0)).toEqual([start, start + 2]);
@@ -396,11 +396,13 @@ test('passage largeur 2 : porte + barricade couvrent exactement les 2 cases ; le
   }
 });
 
-test('jambages : autour d’un emplacement de grotte, les sommets du contour sont sur les bords de case', () => {
+test('jambages : autour d’une porte de passage de grotte, les sommets du contour sont sur les bords de case', () => {
   let checked = 0;
   for (const seed of ['passage0', 'passage1', 'passage2']) {
     for (const mode of ['caves', 'cavern'] as const) {
-      const level = levelOf(seed, { roomShapes: mode, roomCount: 14 });
+      // toutes les portes de passage posées (normales) : chacune a ses jambages droits
+      const base = levelOf(seed, { roomShapes: mode, roomCount: 14 });
+      const level: Level = { ...base, doors: base.doors.map((d) => (d.passage ? { ...d, kind: 'normal' as const } : d)) };
       const g = buildGeometry(level);
       for (const d of level.doors) {
         if (!d.passage || !g.organic.has(pointKey(d.at))) continue;
@@ -417,4 +419,23 @@ test('jambages : autour d’un emplacement de grotte, les sommets du contour son
     }
   }
   expect(checked).toBeGreaterThan(10);
+});
+
+test('emplacement vide : contour lissé inchangé (aucun jambage) ; porte posée : jambages droits', () => {
+  for (const seed of ['passage0', 'passage1', 'passage2']) {
+    for (const mode of ['caves', 'cavern'] as const) {
+      const level = levelOf(seed, { roomShapes: mode, roomCount: 14 });
+      // sans les emplacements vides (porte extérieure gardée, vide elle aussi) : même contour
+      const bare: Level = { ...level, doors: level.doors.filter((d) => !d.passage || d.outside) };
+      expect(level.doors.filter((d) => d.passage).every((d) => d.kind === 'none')).toBe(true);
+      const g = buildGeometry(level);
+      expect(g.contours).toEqual(buildGeometry(bare).contours);
+      // une porte posée sur un emplacement de boyau : le contour change, et la rangée de la porte est coupée aux parois
+      const slot = level.doors.find((d) => d.passage && !d.outside && g.organic.has(pointKey(d.at)))!;
+      const start = slot.orientation === 'h' ? slot.at.x : slot.at.y;
+      const posed = buildGeometry(withKind(level, slot.id, 'normal'));
+      expect(posed.contours).not.toEqual(g.contours);
+      expect(wallCrossings(posed, slot, 0)).toEqual([start, start + slot.passage!.width]);
+    }
+  }
 });

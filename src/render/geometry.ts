@@ -383,14 +383,16 @@ function organicCells(level: Level, floor: ReadonlySet<string>): Set<string> {
 }
 
 /**
- * Jambages droits (3b §6) : tous les emplacements de passage au contour lissé, vides ou non (porte extérieure
- * d'un mode de grotte comprise), pour que le contour ne bouge pas quand le MJ pose une porte au clic. Un
- * emplacement dont une case est hors du contour lissé (taillé, ou filtré hors de la page) n'en a pas.
+ * Jambages droits (3b §6) : seulement les emplacements de passage occupés (porte ou barricade, porte extérieure
+ * d'un mode de grotte comprise) au contour lissé. Un emplacement vide garde le contour organique (ruling R6 : des
+ * jambages sur chaque emplacement rendraient les grottes anguleuses) ; le contour change donc localement quand
+ * le MJ pose une porte au clic. Un emplacement dont une case est hors du contour lissé (taillé, ou filtré hors
+ * de la page) n'en a pas.
  */
 function organicPins(level: Level, organic: ReadonlySet<string>): OrganicPin[] {
   const pins: OrganicPin[] = [];
   for (const d of level.doors) {
-    if (!d.passage) continue;
+    if (!d.passage || d.kind === 'none') continue;
     const { width } = d.passage;
     const cells = Array.from({ length: width }, (_, k) => (d.orientation === 'h' ? { x: d.at.x + k, y: d.at.y } : { x: d.at.x, y: d.at.y + k }));
     if (cells.every((c) => organic.has(pointKey(c)))) pins.push({ at: d.at, orientation: d.orientation, width });
