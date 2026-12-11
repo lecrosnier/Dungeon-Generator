@@ -1,5 +1,6 @@
 import type { Dungeon, GenerationParams } from '../core/model';
 import { paramsFromQuery, paramsToQuery } from '../core/params';
+import { NO_RETOUCHES, retouchesFromQuery, retouchesToQuery, type Retouches } from '../core/retouches';
 import { GENERATOR_VERSION } from '../core/version';
 import { generate } from '../gen/generate';
 import { t, warningMessage } from '../i18n';
@@ -10,6 +11,8 @@ export interface View {
   params: GenerationParams;
   render: RenderOptions;
   dungeon: Dungeon;
+  /** Retouches du MJ valables pour ce plan (vidées quand le plan change). */
+  retouches: Retouches;
   svg: string;
   messages: string[];
   query: string;
@@ -24,6 +27,19 @@ function generateCached(params: GenerationParams): Dungeon {
   return last.dungeon;
 }
 
+/**
+ * Clé du plan : réglages de génération sans les pourcentages de portes. Les retouches restent valables tant
+ * qu'elle ne change pas (style, grille ou pourcentages de portes changés ⇒ conservées ; §6, §7.3).
+ */
+export function planKey(params: GenerationParams): string {
+  const q = new URLSearchParams(paramsToQuery(params));
+  for (const k of ['dl', 'ds', 'dp', 'da']) q.delete(k);
+  return q.toString();
+}
+
+// Clé du plan de l'appel précédent : null au premier appel (lien ouvert), dont les retouches sont lues.
+let lastPlanKey: string | null = null;
+
 export function computeView(query: string, fallbackSeed: () => string): View {
   const { params: read, version } = paramsFromQuery(query);
   const render = renderFromQuery(query);
@@ -33,13 +49,19 @@ export function computeView(query: string, fallbackSeed: () => string): View {
   if (version !== null && version !== GENERATOR_VERSION) messages.push(t('warning.version', { old: version }));
   for (const w of dungeon.warnings) messages.push(warningMessage(w));
   const level = dungeon.levels[0];
+  const key = planKey(params);
+  const keep = lastPlanKey === null || lastPlanKey === key;
+  lastPlanKey = key;
+  const retouches = keep && level ? retouchesFromQuery(query, level) : NO_RETOUCHES;
+  const rq = retouchesToQuery(retouches);
   return {
     params,
     render,
     dungeon,
-    svg: level ? renderLevel(level, params.seed, render) : '',
+    retouches,
+    svg: level ? renderLevel(level, params.seed, render, { retouches }) : '',
     messages,
-    query: `${paramsToQuery(params)}&${renderToQuery(render)}`,
+    query: `${paramsToQuery(params)}&${renderToQuery(render)}${rq ? `&${rq}` : ''}`,
   };
 }
 

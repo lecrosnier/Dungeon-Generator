@@ -1,4 +1,5 @@
 import { paramsToQuery } from './core/params';
+import { retouchesToQuery } from './core/retouches';
 import { renderToQuery } from './render/options';
 import { t } from './i18n';
 import { tryComputeView, type View } from './ui/app';
@@ -44,9 +45,11 @@ if ('error' in initial) throw new Error(initial.error);
 mountPanel(panelRoot, { params: initial.params, render: initial.render }, (p, r) => {
   // Une seed vide ne peut pas être générée (le champ en tire une au `change`) : on garde le plan précédent.
   if (p.seed === '') return;
-  show(tryComputeView(`${paramsToQuery(p)}&${renderToQuery(r)}`, randomSeed));
+  // Retouches en cours transmises : `computeView` les garde si le plan ne change pas, les vide sinon.
+  const rq = current ? retouchesToQuery(current.retouches) : '';
+  show(tryComputeView(`${paramsToQuery(p)}&${renderToQuery(r)}${rq ? `&${rq}` : ''}`, randomSeed));
 });
 mountExportPanel(panelRoot, () => {
   const level = current?.dungeon.levels[0];
-  return current && level ? { level, params: current.params, render: current.render } : null;
+  return current && level ? { level, params: current.params, render: current.render, retouches: current.retouches } : null;
 });

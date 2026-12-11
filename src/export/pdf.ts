@@ -6,6 +6,7 @@ import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from '../render/fontData';
 import { f } from '../render/fmt';
 import { buildGeometry } from '../render/geometry';
 import type { RenderOptions } from '../render/options';
+import type { Retouches } from '../core/retouches';
 import { WOVEN_FILL_DISTANCE, WOVEN_MAX_POCKET } from '../render/parts/hatching';
 import { renderLevel } from '../render/svg';
 import { clipPathData, rectNear } from './clip';
@@ -18,6 +19,8 @@ export interface ExportContext {
   level: Level;
   params: GenerationParams;
   render: RenderOptions;
+  /** Retouches du MJ (piliers, types de portes), dessinées dans tous les exports. */
+  retouches: Retouches;
 }
 
 export type PdfKind = 'plan-mj' | 'grand-format' | 'salles';
@@ -126,7 +129,7 @@ export async function exportPdf(
   o: { paper: PaperId; cellMm: number; maskRooms: boolean },
   onProgress?: (done: number, total: number) => void,
 ): Promise<Blob> {
-  const { level, params, render } = ctx;
+  const { level, params, render, retouches } = ctx;
   const planned = planPages(kind, level, o);
   // Niveau sans salle : une page de plan (vide) plutôt qu'un document sans page.
   const pages = planned.length > 0 ? planned : [{ spec: gmPage(buildGeometry(level).frame, o.paper) }];
@@ -142,8 +145,8 @@ export async function exportPdf(
   for (const [i, { spec, overlay }] of pages.entries()) {
     if (i > 0) doc.addPage([spec.widthMm, spec.heightMm], orientation(spec));
     let svg = spec.floorFilter
-      ? renderLevel(level, params.seed, render, { view: spec.view, floorFilter: spec.floorFilter })
-      : withView((full ??= renderLevel(level, params.seed, render)), spec.view, spec.mmPerCell);
+      ? renderLevel(level, params.seed, render, { view: spec.view, floorFilter: spec.floorFilter, retouches })
+      : withView((full ??= renderLevel(level, params.seed, render, { retouches })), spec.view, spec.mmPerCell);
     if (overlay) svg = svg.replace(/<\/svg>$/, `${overlay}</svg>`);
     const el = parser.parseFromString(svg, 'image/svg+xml').documentElement;
     preclip(el, spec.view);

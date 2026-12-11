@@ -1,5 +1,6 @@
 import type { Rect } from '../core/geometry';
 import type { Level } from '../core/model';
+import { applyDoorRetouches, type Retouches } from '../core/retouches';
 import { Rng } from '../core/rng';
 import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from './fontData';
 import { f } from './fmt';
@@ -9,6 +10,7 @@ import { doorsSvg } from './parts/doors';
 import { floorPathD } from './parts/floor';
 import { gridSvg } from './parts/grid';
 import { labelsSvg } from './parts/labels';
+import { pillarsSvg } from './parts/pillars';
 import { wallsPath } from './parts/walls';
 import { getStyle, type StyleContext } from './styles';
 
@@ -17,6 +19,8 @@ export interface RenderRequest {
   floorFilter?: ReadonlySet<string>;
   pxPerCell?: number;
   embedFont?: boolean;
+  /** Retouches du MJ (piliers, types de portes), appliquées par-dessus le plan ; aucune par défaut. */
+  retouches?: Retouches;
 }
 
 const DEFAULT_PX_PER_CELL = 26;
@@ -24,8 +28,11 @@ const DEFAULT_PX_PER_CELL = 26;
 /**
  * Rendu SVG d'un niveau. Tout le cadre est dessiné ; `view` ne change que le viewBox,
  * de sorte qu'une page recadrée montre exactement les mêmes traits que le plan entier.
+ * Les retouches (`req.retouches`) changent le type des portes retouchées et ajoutent les piliers, après le sol,
+ * la grille et les débris, avant les murs ; elles ne consomment aucun tirage.
  */
-export function renderLevel(level: Level, seed: string, options: RenderOptions, req: RenderRequest = {}): string {
+export function renderLevel(source: Level, seed: string, options: RenderOptions, req: RenderRequest = {}): string {
+  const level = req.retouches ? applyDoorRetouches(source, req.retouches) : source;
   const geom = buildGeometry(level, req.floorFilter);
   const style = getStyle(options.style);
   const base = new Rng(seed).fork('render');
@@ -45,6 +52,7 @@ export function renderLevel(level: Level, seed: string, options: RenderOptions, 
     `<path class="floor" d="${floorPathD(geom)}" fill="${palette.paper}"/>`,
     gridSvg(geom, options, palette.grid),
     style.overlay?.(ctx) ?? '',
+    req.retouches ? pillarsSvg(level, req.retouches.pillars, palette, req.floorFilter) : '',
     wallsPath(geom, base.fork('walls'), { ...style.wall, color: palette.ink }),
     doorsSvg(level, palette, req.floorFilter, style.wall),
     labelsSvg(level, palette, req.floorFilter),

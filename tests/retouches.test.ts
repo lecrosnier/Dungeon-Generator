@@ -1,0 +1,155 @@
+import { expect, test } from 'vitest';
+import type { DoorKind, Level } from '../src/core/model';
+import { normalizeParams } from '../src/core/params';
+import {
+  DOOR_CYCLE, NO_RETOUCHES, applyDoorRetouches, canHavePillars, nextDoorKind, retouchesFromQuery, retouchesToQuery,
+  type Retouches,
+} from '../src/core/retouches';
+import { exportSvg } from '../src/export/svgFile';
+import { generate, hashDungeon } from '../src/gen/generate';
+import { normalizeRender } from '../src/render/options';
+import { renderLevel } from '../src/render/svg';
+import { computeView } from '../src/ui/app';
+import { levelOf } from './helpers';
+
+/**
+ * Niveau fait main : salle 0 (6×6), salle 1 (4×4, trop petite), salle 2 (3×8, trop étroite), salle 3 (5×5) ;
+ * portes 0 à 13 le long de y = 30, la porte 0 étant la porte extérieure.
+ */
+function handLevel(): Level {
+  const lv = levelOf(
+    [{ x: 2, y: 2, w: 6, h: 6 }, { x: 12, y: 2, w: 4, h: 4 }, { x: 2, y: 12, w: 3, h: 8 }, { x: 12, y: 12, w: 5, h: 5 }],
+    [],
+    Array.from({ length: 14 }, (_, i) => ({ x: 2 + 2 * i, y: 30 })),
+  );
+  return { ...lv, doors: lv.doors.map((d) => (d.id === 0 ? { ...d, outside: true as const } : d)) };
+}
+
+const retouches = (pillars: number[], doors: [number, DoorKind][] = []): Retouches => ({ pillars, doors: new Map(doors) });
+
+test('canHavePillars : englobant ≥ 5×5', () => {
+  const lv = handLevel();
+  expect(lv.rooms.map(canHavePillars)).toEqual([true, false, false, true]);
+});
+
+test.each([
+  ['pil=99,abc,3,3', [3]],
+  ['pil=1', []], // salle 1 trop petite
+  ['pil=2,0', [0]], // salle 2 trop étroite ; ids triés
+  ['pil=-3,3.5,%203', []],
+  ['', []],
+])('pil trafiqué %s', (q, expected) => {
+  expect(retouchesFromQuery(q, handLevel()).pillars).toEqual(expected);
+});
+
+test('dk : 5:x, 999:s, porte extérieure, 7 sans lettre ⇒ ignorés ; 12:s gardé', () => {
+  const r = retouchesFromQuery('dk=5:x,999:s,0:l,7,7:,12:s,abc:l', handLevel());
+  expect([...r.doors]).toEqual([[12, 'secret']]);
+});
+
+test('dk : doublons fusionnés (le dernier l’emporte), toutes les lettres', () => {
+  const r = retouchesFromQuery('dk=3:l,3:p,1:n,2:s,4:a', handLevel());
+  expect([...r.doors].sort((a, b) => a[0] - b[0])).toEqual([[1, 'normal'], [2, 'secret'], [3, 'portcullis'], [4, 'arch']]);
+});
+
+test('aller-retour URL', () => {
+  const lv = handLevel();
+  const r = retouches([3, 0], [[12, 'secret'], [5, 'locked'], [7, 'arch'], [8, 'portcullis'], [9, 'normal']]);
+  const q = retouchesToQuery(r);
+  expect(q).toBe('pil=0,3&dk=5:l,7:a,8:p,9:n,12:s');
+  const back = retouchesFromQuery(q, lv);
+  expect(back.pillars).toEqual([0, 3]);
+  expect(retouchesToQuery(back)).toBe(q);
+  // les mêmes valeurs encodées par URLSearchParams sont relues
+  expect(retouchesToQuery(retouchesFromQuery('pil=0%2C3&dk=5%3Al', lv))).toBe('pil=0,3&dk=5:l');
+  expect(retouchesToQuery(NO_RETOUCHES)).toBe('');
+  expect(retouchesToQuery(retouches([3]))).toBe('pil=3');
+  expect(retouchesToQuery(retouches([], [[2, 'arch']]))).toBe('dk=2:a');
+});
+
+test('nextDoorKind boucle sur 5 types', () => {
+  expect(DOOR_CYCLE).toEqual(['normal', 'locked', 'secret', 'portcullis', 'arch']);
+  let k = DOOR_CYCLE[0]!;
+  const seen = [k];
+  for (let i = 0; i < 5; i++) seen.push((k = nextDoorKind(k)));
+  expect(seen).toEqual(['normal', 'locked', 'secret', 'portcullis', 'arch', 'normal']);
+});
+
+test('applyDoorRetouches : copie, types remplacés, porte extérieure intacte, niveau d’origine inchangé', () => {
+  const lv = handLevel();
+  const before = JSON.stringify(lv);
+  const out = applyDoorRetouches(lv, retouches([], [[12, 'secret'], [0, 'arch']]));
+  expect(out.doors.find((d) => d.id === 12)!.kind).toBe('secret');
+  expect(out.doors.find((d) => d.id === 0)!.kind).toBe('normal');
+  expect(out.doors.filter((d) => d.kind !== 'normal')).toHaveLength(1);
+  expect(JSON.stringify(lv)).toBe(before);
+  expect(applyDoorRetouches(lv, NO_RETOUCHES)).toBe(lv);
+});
+
+/** Paramètres d'une vue (sans retouches), salle à piliers et porte intérieure de son plan. */
+function viewTargets(base: string): { room: number; door: number } {
+  const v = computeView(base, () => 'x');
+  const lv = v.dungeon.levels[0]!;
+  return { room: lv.rooms.find(canHavePillars)!.id, door: lv.doors.find((d) => !d.outside)!.id };
+}
+
+test('computeView : seed changée ⇒ retouches vidées ; style ou dl changé ⇒ conservées', () => {
+  const base = 'seed=retouche&rooms=20';
+  const { room, door } = viewTargets(base);
+  const rq = `pil=${room}&dk=${door}:s`;
+  const a = computeView(`${base}&${rq}`, () => 'x');
+  expect(a.retouches.pillars).toEqual([room]);
+  expect(a.retouches.doors.get(door)).toBe('secret');
+  expect(a.query.endsWith(`&${rq}`)).toBe(true);
+  const styled = computeView(`${base}&style=plain&${rq}`, () => 'x');
+  expect(styled.retouches.pillars).toEqual([room]);
+  const mixed = computeView(`${base}&style=plain&dl=30&${rq}`, () => 'x');
+  expect(mixed.retouches.pillars).toEqual([room]);
+  expect(mixed.retouches.doors.get(door)).toBe('secret');
+  const reseeded = computeView(`seed=autre&rooms=20&${rq}`, () => 'x');
+  expect(reseeded.retouches).toEqual(NO_RETOUCHES);
+  expect(reseeded.query).not.toContain('pil=');
+  expect(reseeded.query).not.toContain('dk=');
+  // une fois le plan changé, les retouches lues de nouveau valent pour ce plan
+  expect(computeView(`seed=autre&rooms=20&${rq}`, () => 'x').query).toContain('dk=');
+  const resized = computeView(`seed=autre&rooms=21&${rq}`, () => 'x');
+  expect(resized.retouches).toEqual(NO_RETOUCHES);
+});
+
+test('rendu : piliers et porte retouchée présents ; plan (hashDungeon) inchangé', () => {
+  const params = normalizeParams({ seed: 'rendu-retouches', roomCount: 20 });
+  const d = generate(params);
+  const hash = hashDungeon(d);
+  const lv = d.levels[0]!;
+  const room = lv.rooms.find(canHavePillars)!;
+  const door = lv.doors.find((x) => !x.outside && x.kind === 'normal')!;
+  const r = retouches([room.id], [[door.id, 'portcullis']]);
+  const o = normalizeRender({ style: 'plain' });
+  const plain = renderLevel(lv, params.seed, o);
+  const svg = renderLevel(lv, params.seed, o, { retouches: r });
+  expect(plain).not.toContain('class="pillars"');
+  expect(svg).toContain('class="pillars"');
+  expect(svg.match(/class="door door-portcullis"/g)?.length).toBe((plain.match(/class="door door-portcullis"/g)?.length ?? 0) + 1);
+  expect(svg).toContain(`<g class="door door-portcullis" transform="translate(${door.at.x} ${door.at.y})">`);
+  // piliers entre la grille et les murs
+  expect(svg.indexOf('class="pillars"')).toBeGreaterThan(svg.indexOf('class="grid"'));
+  expect(svg.indexOf('class="pillars"')).toBeLessThan(svg.indexOf('class="walls"'));
+  expect(hashDungeon(d)).toBe(hash);
+  expect(renderLevel(lv, params.seed, o, { retouches: r })).toBe(svg);
+  expect(renderLevel(lv, params.seed, o, { retouches: NO_RETOUCHES })).toBe(plain);
+  // sans retouches de murs ni de rendu : tout le reste est identique (aucun flux aléatoire consommé)
+  const strip = (s: string) => s.replace(/<g class="pillars"[^]*?<\/g>\n?/, '');
+  expect(strip(renderLevel(lv, params.seed, o, { retouches: retouches([room.id]) }))).toBe(plain);
+});
+
+test('export SVG : contient les piliers', async () => {
+  const params = normalizeParams({ seed: 'export-retouches', roomCount: 15 });
+  const lv = generate(params).levels[0]!;
+  const room = lv.rooms.find(canHavePillars)!;
+  const render = normalizeRender({ style: 'blueprint' });
+  const text = await exportSvg({ level: lv, params, render, retouches: retouches([room.id]) }).text();
+  expect(text).toContain('class="pillars"');
+  expect(text).toContain('fill="#1b3f7a"');
+  const none = await exportSvg({ level: lv, params, render, retouches: NO_RETOUCHES }).text();
+  expect(none).not.toContain('class="pillars"');
+});
