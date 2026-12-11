@@ -371,9 +371,8 @@ export function growCavern(rng: Rng, params: GenerationParams, side: number): Dr
   addCaveLoops(rng.fork('loops'), grid, caves.filter((c) => !bigKeys.includes(c.key)), caves.length, connections, planned,
     () => tunnelOwner(tunnels++), (a, b) => isolated.has(a.key) || isolated.has(b.key));
 
-  // Recadrage : marge d'une case autour du plan ; la porte extérieure reste sur la marge (au centre, le
-  // cadre reste centré sur la case centrale de la zone provisoire).
-  // La porte, au bout du boyau d'entrée, tombe sur la marge du cadre des cases de sol.
+  // Recadrage : marge d'une case autour des cases de sol ; la porte extérieure, au bout du boyau d'entrée,
+  // tombe sur cette marge (au centre, le cadre reste centré sur la case centrale de la zone provisoire).
   const pts: Point[] = [...caves.flatMap((c) => c.cells), ...connections.flatMap((c) => c.corridor ?? [])];
   const frame = cropFrame(pts, params.entrance === 'center' ? Math.floor(G / 2) : null);
   const move = (p: Point): Point => ({ x: p.x - frame.x, y: p.y - frame.y });

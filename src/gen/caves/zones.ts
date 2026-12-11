@@ -119,56 +119,94 @@ export function zoneContacts(zones: readonly (readonly Point[])[]): [number, num
 /**
  * Supprime les contacts seulement diagonaux entre zones (deux zones 8-voisines mais pas 4-voisines : interdit
  * par la règle d'écart, une connexion open exigeant des zones contiguës). Une des deux cases du coin, prise à
- * une troisième zone qui reste d'un seul tenant, passe à l'une des deux zones. Modifie `zones` ; faux si un
- * contact ne peut être réparé.
+ * une troisième zone qui reste d'un seul tenant, passe à l'une des deux zones. Comptes de contacts (4-voisins
+ * et diagonaux) par paire de zones tenus à jour à chaque déplacement ; échec rapide dès qu'un déplacement se
+ * répète (va-et-vient) ou qu'aucun coin ne convient. Modifie `zones` ; faux si un contact ne peut être réparé.
  */
 export function repairDiagonalContacts(zones: Point[][]): boolean {
-  const owner = new Map<string, number>();
-  zones.forEach((z, i) => { for (const c of z) owner.set(pointKey(c), i); });
-  const touch4 = (a: number, b: number) =>
-    (zones[a] as Point[]).some((c) => N4.some((d) => owner.get(pointKey({ x: c.x + d.x, y: c.y + d.y })) === b));
-  for (let guard = 0; guard < 4 * zones.length + 16; guard++) {
-    const bad = findDiagonal(zones, owner, touch4);
-    if (!bad) return true;
-    const { p, q, a } = bad;
+  const n = zones.length;
+  if (n < 2) return true;
+  const f = frameOf(zones.flat());
+  const at = (x: number, y: number) => (y - f.y0) * f.w + (x - f.x0);
+  const owner = new Int32Array(f.w * f.h).fill(-1);
+  zones.forEach((z, i) => { for (const c of z) owner[at(c.x, c.y)] = i; });
+  const pair = (a: number, b: number) => (a < b ? a * n + b : b * n + a);
+  const side = new Map<number, number>();
+  const diag = new Map<number, number>();
+  const bump = (m: Map<number, number>, a: number, b: number, d: number) => {
+    const k = pair(a, b);
+    m.set(k, (m.get(k) ?? 0) + d);
+  };
+  const bad = new Set<number>();
+  const recheck = (k: number) => {
+    if ((diag.get(k) ?? 0) > 0 && (side.get(k) ?? 0) === 0) bad.add(k);
+    else bad.delete(k);
+  };
+  // Contacts initiaux (chaque paire de cases comptée une fois : voisines vers l'est/le sud, diagonales vers le sud).
+  zones.forEach((z, i) => {
+    for (const c of z) {
+      for (const d of [{ x: 1, y: 0 }, { x: 0, y: 1 }]) {
+        const o = owner[at(c.x + d.x, c.y + d.y)] as number;
+        if (o >= 0 && o !== i) bump(side, i, o, 1);
+      }
+      for (const d of [{ x: 1, y: 1 }, { x: -1, y: 1 }]) {
+        const o = owner[at(c.x + d.x, c.y + d.y)] as number;
+        if (o >= 0 && o !== i) bump(diag, i, o, 1);
+      }
+    }
+  });
+  for (const k of diag.keys()) recheck(k);
+
+  /** Déplace la case `p` de sa zone vers la zone `to`, en tenant les comptes à jour. */
+  const move = (p: Point, to: number) => {
+    const from = owner[at(p.x, p.y)] as number;
+    const touched = new Set<number>();
+    for (const [m, dirs] of [[side, N4], [diag, N8.slice(4)]] as const) {
+      for (const d of dirs) {
+        const o = owner[at(p.x + d.x, p.y + d.y)] as number;
+        if (o < 0) continue;
+        if (o !== from) { bump(m, from, o, -1); touched.add(pair(from, o)); }
+        if (o !== to) { bump(m, to, o, 1); touched.add(pair(to, o)); }
+      }
+    }
+    owner[at(p.x, p.y)] = to;
+    zones[from] = (zones[from] as Point[]).filter((c) => c.x !== p.x || c.y !== p.y);
+    (zones[to] as Point[]).push(p);
+    for (const k of touched) recheck(k);
+  };
+
+  const tried = new Set<string>();
+  for (let guard = 0; guard < 2 * n + 16; guard++) {
+    const first = bad.values().next();
+    if (first.done) return true;
+    const a = Math.floor(first.value / n), b = first.value % n;
+    // Un contact diagonal de la paire (a, b).
+    let p: Point | null = null, q: Point | null = null;
+    for (const c of zones[a] as Point[]) {
+      const d = N8.slice(4).find((e) => owner[at(c.x + e.x, c.y + e.y)] === b);
+      if (d) { p = c; q = { x: c.x + d.x, y: c.y + d.y }; break; }
+    }
+    if (!p || !q) return false; // comptes incohérents : ne devrait pas arriver
     let fixed = false;
     for (const corner of [{ x: q.x, y: p.y }, { x: p.x, y: q.y }]) {
-      const c = owner.get(pointKey(corner));
-      if (c === undefined) continue;
+      const c = owner[at(corner.x, corner.y)] as number;
+      if (c < 0) continue;
       const donor = (zones[c] as Point[]).filter((x) => x.x !== corner.x || x.y !== corner.y);
       if (donor.length === 0 || !connected(donor)) continue;
-      // La case du coin est 4-voisine de p (zone a) et de q (zone b) : a et b deviennent contiguës.
-      zones[c] = donor;
-      (zones[a] as Point[]).push(corner);
-      owner.set(pointKey(corner), a);
-      fixed = true;
-      break;
+      // La case du coin est 4-voisine de p (zone a) et de q (zone b) : les deux deviennent contiguës.
+      for (const to of [a, b]) {
+        const key = `${pointKey(corner)}>${to}`;
+        if (tried.has(key)) continue;
+        tried.add(key);
+        move(corner, to);
+        fixed = true;
+        break;
+      }
+      if (fixed) break;
     }
     if (!fixed) return false;
   }
-  return false;
-}
-
-function findDiagonal(
-  zones: readonly Point[][],
-  owner: ReadonlyMap<string, number>,
-  touch4: (a: number, b: number) => boolean,
-): { p: Point; q: Point; a: number; b: number } | null {
-  const checked = new Set<string>();
-  for (let a = 0; a < zones.length; a++) {
-    for (const p of zones[a] as Point[]) {
-      for (const d of N8.slice(4)) {
-        const q = { x: p.x + d.x, y: p.y + d.y };
-        const b = owner.get(pointKey(q));
-        if (b === undefined || b === a) continue;
-        const key = `${Math.min(a, b)}-${Math.max(a, b)}`;
-        if (checked.has(key)) continue;
-        if (touch4(a, b)) { checked.add(key); continue; }
-        return { p, q, a, b };
-      }
-    }
-  }
-  return null;
+  return bad.size === 0;
 }
 
 /** Les cases forment-elles un seul ensemble 4-connexe ? */
