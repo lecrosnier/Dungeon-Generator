@@ -91,6 +91,16 @@ function doorParts(
       };
     case 'arch':
       return { under: '', rotated: posts, upright: '' };
+    case 'barricade':
+      // provisoire (3b) : trois planches en travers de l'ouverture, d'un mur à l'autre
+      return {
+        under: '',
+        rotated: `<g class="planks" stroke="${ink}" stroke-width="0.09" stroke-linecap="round">`
+          + `<path d="M0.1 0.36L0.9 0.32M0.1 0.52L0.9 0.5M0.1 0.68L0.9 0.66"/></g>`,
+        upright: '',
+      };
+    case 'none':
+      return { under: '', rotated: '', upright: '' };
   }
 }
 

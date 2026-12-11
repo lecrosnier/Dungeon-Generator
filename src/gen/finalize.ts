@@ -46,13 +46,22 @@ export function finalize(draft: Draft, params: GenerationParams, warnings: Gener
     const id = connections.length + 1;
     if (c.kind === 'direct') {
       connections.push({ id, a, b, via: { kind: 'direct', door: addDoor(c.doors[0]) }, isLoop: c.isLoop });
+    } else if (c.kind === 'open') {
+      connections.push({ id, a, b, via: { kind: 'open' }, isLoop: c.isLoop });
     } else {
       if (!c.corridor) throw new Error('finalize: couloir manquant');
       const corridor: Corridor = { id: corridors.length + 1, cells: c.corridor };
+      if (c.corridorStyle) corridor.style = c.corridorStyle;
       corridors.push(corridor);
-      const doorA = addDoor(c.doors[0]);
-      const doorB = addDoor(c.doors[1]);
-      connections.push({ id, a, b, via: { kind: 'corridor', corridor: corridor.id, doors: [doorA, doorB] }, isLoop: c.isLoop });
+      if (c.kind === 'tunnel') {
+        connections.push({ id, a, b, via: { kind: 'tunnel', corridor: corridor.id }, isLoop: c.isLoop });
+      } else if (c.kind === 'gallery') {
+        connections.push({ id, a, b, via: { kind: 'gallery', corridor: corridor.id, door: addDoor(c.doors[0]) }, isLoop: c.isLoop });
+      } else {
+        const doorA = addDoor(c.doors[0]);
+        const doorB = addDoor(c.doors[1]);
+        connections.push({ id, a, b, via: { kind: 'corridor', corridor: corridor.id, doors: [doorA, doorB] }, isLoop: c.isLoop });
+      }
     }
   }
   // La porte extérieure prend l'identifiant qui suit les portes des connexions.

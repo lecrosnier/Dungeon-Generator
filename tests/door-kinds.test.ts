@@ -47,7 +47,7 @@ test('secrètes seulement sur des boucles', () => {
     for (const c of lv.connections) {
       if (!c.isLoop) continue;
       if (c.via.kind === 'direct') loopDoors.add(c.via.door);
-      else c.via.doors.forEach((id) => loopDoors.add(id));
+      else if (c.via.kind === 'corridor') c.via.doors.forEach((id) => loopDoors.add(id));
     }
     const secrets = lv.doors.filter((d) => d.kind === 'secret');
     expect(secrets.length).toBeGreaterThan(0);

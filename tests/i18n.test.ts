@@ -9,6 +9,7 @@ test('warningMessage couvre chaque code', () => {
   expect(warningMessage({ code: 'corridors-off', actual: 3, target: 6 })).toBe('3 couloirs au lieu des 6 visés');
   expect(warningMessage({ code: 'rooms-short', placed: 10, requested: 12 })).toBe('10 salles placées sur 12 demandées');
   expect(warningMessage({ code: 'round-short', placed: 2, requested: 5 })).toBe('5 salles rondes demandées, 2 posées');
+  expect(warningMessage({ code: 'big-short', placed: 1, requested: 3 })).toBe('3 grandes salles demandées, 1 posées');
 });
 
 test('clés de la section Rendu', () => {

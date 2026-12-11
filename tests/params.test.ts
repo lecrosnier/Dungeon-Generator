@@ -1,14 +1,14 @@
 import { expect, test } from 'vitest';
 import { GENERATOR_VERSION } from '../src/core/version';
-import type { GenerationParams } from '../src/core/model';
+import { CAVE_MODES, type GenerationParams } from '../src/core/model';
 import { maxCorridors, normalizeParams, paramsFromQuery, paramsToQuery } from '../src/core/params';
 
-const full: GenerationParams = { seed: 'Crypte n°7 & co=#🐉 ' + 'x'.repeat(480), roomCount: 33, connectionPreference: 'direct', corridorCount: 4, entrance: 'center', loopRate: 0.27, roomShapes: 'varied', roundRooms: 3, doorMix: { locked: 10, secret: 5, portcullis: 20, arch: 30 } };
+const full: GenerationParams = { seed: 'Crypte n°7 & co=#🐉 ' + 'x'.repeat(480), roomCount: 33, connectionPreference: 'direct', corridorCount: 4, entrance: 'center', loopRate: 0.27, roomShapes: 'varied', roundRooms: 3, doorMix: { locked: 10, secret: 5, portcullis: 20, arch: 30 }, passageDoors: 40, bigRooms: 2, bigRoomSize: 'xlarge' };
 test('aller-retour URL sans perte, seed exotique comprise', () => {
   expect(paramsFromQuery(paramsToQuery(full))).toEqual({ params: full, version: GENERATOR_VERSION });
 });
 test('valeurs par défaut', () => {
-  expect(normalizeParams({ seed: 's' })).toEqual({ seed: 's', roomCount: 12, connectionPreference: 'corridor', corridorCount: 'auto', entrance: 'edge-s', loopRate: 0.15, roomShapes: 'rect', roundRooms: 'auto', doorMix: { locked: 0, secret: 0, portcullis: 0, arch: 0 } });
+  expect(normalizeParams({ seed: 's' })).toEqual({ seed: 's', roomCount: 12, connectionPreference: 'corridor', corridorCount: 'auto', entrance: 'edge-s', loopRate: 0.15, roomShapes: 'rect', roundRooms: 'auto', doorMix: { locked: 0, secret: 0, portcullis: 0, arch: 0 }, passageDoors: 0, bigRooms: 0, bigRoomSize: 'large' });
 });
 test.each([
   ['rooms=abc', 'roomCount', 12], ['rooms=-5', 'roomCount', 2], ['rooms=999', 'roomCount', 60], ['rooms=7.6', 'roomCount', 8],
@@ -50,4 +50,35 @@ test('portes : dl ds dp da toujours présents dans l\'URL, aller-retour', () => 
   const q = normalizeParams({ seed: 's', doorMix: { locked: 25, secret: 10, portcullis: 0, arch: 5 } });
   expect(paramsToQuery(q)).toContain('dl=25&ds=10&dp=0&da=5');
   expect(paramsFromQuery(paramsToQuery(q)).params).toEqual(q);
+});
+
+test('URL : shapes=caves|cavern|mixed, pd, big, bigs aller-retour', () => {
+  for (const roomShapes of ['caves', 'cavern', 'mixed'] as const) {
+    const p = normalizeParams({ seed: 's', roomShapes, passageDoors: 35, bigRooms: 3, bigRoomSize: 'xlarge' });
+    const q = paramsToQuery(p);
+    expect(q).toContain(`shapes=${roomShapes}`);
+    expect(q).toContain('pd=35');
+    expect(q).toContain('big=3');
+    expect(q).toContain('bigs=xl');
+    expect(paramsFromQuery(q).params).toEqual(p);
+  }
+  expect(paramsFromQuery('seed=s&bigs=l&big=1').params).toMatchObject({ bigRooms: 1, bigRoomSize: 'large' });
+  expect(paramsFromQuery('seed=s&pd=12.6').params.passageDoors).toBe(13);
+});
+test.each([
+  ['shapes=foo', 'roomShapes', 'rect'], ['pd=150', 'passageDoors', 100], ['pd=-3', 'passageDoors', 0], ['pd=abc', 'passageDoors', 0],
+  ['big=9', 'bigRooms', 3], ['big=-1', 'bigRooms', 0], ['big=1.4', 'bigRooms', 1], ['bigs=q', 'bigRoomSize', 'large'],
+])('valeur trafiquée %s ⇒ %s = %s', (q, key, expected) => {
+  expect(paramsFromQuery(q).params[key as keyof GenerationParams]).toEqual(expected);
+});
+test('défauts : pd=0, big=0, bigs=large, clés absentes de la query par défaut', () => {
+  const p = normalizeParams({ seed: 's' });
+  expect(p).toMatchObject({ passageDoors: 0, bigRooms: 0, bigRoomSize: 'large' });
+  const q = new URLSearchParams(paramsToQuery(p));
+  for (const k of ['pd', 'big', 'bigs']) expect(q.has(k)).toBe(false);
+  // Requête des modes existants inchangée (liens 3a identiques).
+  expect(paramsToQuery(p)).toBe('seed=s&rooms=12&pref=corridor&corr=auto&entry=edge-s&loops=0.15&shapes=rect&round=auto&dl=0&ds=0&dp=0&da=0&v=' + GENERATOR_VERSION);
+});
+test('CAVE_MODES : grottes, caverne, mixte', () => {
+  expect([...CAVE_MODES].sort()).toEqual(['cavern', 'caves', 'mixed']);
 });

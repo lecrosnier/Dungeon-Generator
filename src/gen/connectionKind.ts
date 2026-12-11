@@ -2,6 +2,8 @@ import type { GenerationParams } from '../core/model';
 import type { Rng } from '../core/rng';
 
 export type ConnectionKind = 'corridor' | 'direct';
+/** Liaisons d'un plan intermédiaire : celles des donjons taillés, plus boyau, zones ouvertes et galerie (3b). */
+export type DraftLinkKind = ConnectionKind | 'tunnel' | 'open' | 'gallery';
 
 const AUTO_CORRIDOR_PROBABILITY = { corridor: 0.75, direct: 0.25 } as const;
 /**

@@ -164,6 +164,7 @@ function ringCandidates(shape: RoomShape): [number, number][] {
 
 /** Disposition des piliers d'une forme (§6), en cases, avant les retraits dus aux portes et au cartouche. */
 export function pillarLayout(shape: RoomShape): [number, number][] {
+  if (shape.kind === 'cave') return []; // grottes et zones : piliers naturels, aucun pilier proposé (3b §6)
   const ring = shape.kind === 'round' || shape.kind === 'octagon';
   return ring ? ringCandidates(shape) : orthogonalCandidates(shape);
 }
@@ -174,7 +175,7 @@ export function pillarLayout(shape: RoomShape): [number, number][] {
  * Vide pour une salle de moins de 5×5.
  */
 export function pillarCenters(room: Room, level: Level): [number, number][] {
-  if (!canHavePillars(room)) return [];
+  if (!canHavePillars(room) || room.shape.kind === 'cave') return [];
   const candidates = pillarLayout(room.shape);
   const doors = new Set(level.doors.map((d) => pointKey(d.at)));
   const label = shapeLabelCell(room.shape);

@@ -1,5 +1,5 @@
 import type { Level, Room } from '../../core/model';
-import { shapeOutline } from '../../core/shapes';
+import { shapeCells, shapeOutline } from '../../core/shapes';
 import { t } from '../../i18n';
 import { f } from '../fmt';
 import { roomHasPillars } from './pillars';
@@ -11,6 +11,8 @@ function outlineD(room: Room): string {
     const r = f(o.r);
     return `M${f(o.cx - o.r)} ${f(o.cy)}A${r} ${r} 0 1 0 ${f(o.cx + o.r)} ${f(o.cy)}A${r} ${r} 0 1 0 ${f(o.cx - o.r)} ${f(o.cy)}Z`;
   }
+  // grotte : union de ses cases (le contour organique dessiné viendra avec le rendu des grottes)
+  if (o.kind === 'organic') return shapeCells(room.shape).map((c) => `M${c.x} ${c.y}h1v1h-1Z`).join('');
   return o.points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${f(x)} ${f(y)}`).join('') + 'Z';
 }
 

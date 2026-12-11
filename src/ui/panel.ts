@@ -72,6 +72,12 @@ export function mountPanel(
   // en Auto, comme la valeur effective ; vide tant qu'inconnu). Décocher Auto repart du nombre imposé
   // précédent, sinon du nombre affiché : en Rectangulaires, 0, qui donne le même plan qu'Auto.
   let roundValue: number | null = null;
+  // Réglages de 3b sans contrôle pour l'instant : gardés tels que reçus (lien partagé), relus tels quels.
+  let pending: Pick<GenerationParams, 'passageDoors' | 'bigRooms' | 'bigRoomSize'> = {
+    passageDoors: initial.params.passageDoors,
+    bigRooms: initial.params.bigRooms,
+    bigRoomSize: initial.params.bigRoomSize,
+  };
   let roundCount: number | null = null;
   const readMix = (): DoorMix => ({
     locked: Number(mix.locked.range.value),
@@ -101,6 +107,7 @@ export function mountPanel(
     roomShapes: shapes.value as GenerationParams['roomShapes'],
     roundRooms: roundAuto.checked ? 'auto' : Math.max(0, Math.floor(Number(round.value)) || 0),
     doorMix: readMix(),
+    ...pending,
   });
 
   const syncRound = (p: GenerationParams): void => {
@@ -114,6 +121,7 @@ export function mountPanel(
     p.roundRooms !== 'auto' ? String(p.roundRooms) : roundCount === null ? '' : String(roundCount);
 
   const sync = (p: GenerationParams): void => {
+    pending = { passageDoors: p.passageDoors, bigRooms: p.bigRooms, bigRoomSize: p.bigRoomSize };
     shapes.value = p.roomShapes;
     syncRound(p);
     round.value = roundShown(p);

@@ -10,11 +10,18 @@ export const DEFAULT_PARAMS: Omit<GenerationParams, 'seed'> = {
   roomShapes: 'rect',
   roundRooms: 'auto',
   doorMix: { locked: 0, secret: 0, portcullis: 0, arch: 0 },
+  passageDoors: 0,
+  bigRooms: 0,
+  bigRoomSize: 'large',
 };
 
+const ROOM_SHAPES: readonly GenerationParams['roomShapes'][] = ['rect', 'varied', 'caves', 'cavern', 'mixed'];
 const ENTRANCES: readonly EntrancePosition[] = ['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'];
 const ROOM_COUNT_RANGE = [2, 60] as const;
 const LOOP_RATE_RANGE = [0, 0.5] as const;
+const PASSAGE_DOORS_RANGE = [0, 100] as const;
+const BIG_ROOMS_RANGE = [0, 3] as const;
+const BIG_SIZE_KEYS = { large: 'l', xlarge: 'xl' } as const;
 
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 
@@ -31,6 +38,10 @@ export function normalizeDoorMix(m: Partial<DoorMix> | undefined): DoorMix {
   if (sum > 100) for (const k of DOOR_KINDS) out[k] = Math.floor((out[k] * 100) / sum);
   return out;
 }
+
+/** Entier arrondi et borné ; non numérique ⇒ défaut. */
+const boundedInt = (n: unknown, [lo, hi]: readonly [number, number], fallback: number): number =>
+  typeof n === 'number' && Number.isFinite(n) ? clamp(Math.round(n), lo, hi) : fallback;
 
 export function normalizeParams(p: Partial<GenerationParams>): GenerationParams {
   const roomCount =
@@ -56,9 +67,12 @@ export function normalizeParams(p: Partial<GenerationParams>): GenerationParams 
     corridorCount,
     entrance: ENTRANCES.find((e) => e === p.entrance) ?? DEFAULT_PARAMS.entrance,
     loopRate,
-    roomShapes: p.roomShapes === 'varied' ? 'varied' : 'rect',
+    roomShapes: ROOM_SHAPES.find((s) => s === p.roomShapes) ?? DEFAULT_PARAMS.roomShapes,
     roundRooms,
     doorMix: normalizeDoorMix(p.doorMix),
+    passageDoors: boundedInt(p.passageDoors, PASSAGE_DOORS_RANGE, DEFAULT_PARAMS.passageDoors),
+    bigRooms: boundedInt(p.bigRooms, BIG_ROOMS_RANGE, DEFAULT_PARAMS.bigRooms),
+    bigRoomSize: p.bigRoomSize === 'xlarge' ? 'xlarge' : 'large',
   };
 }
 
@@ -81,6 +95,10 @@ export function paramsToQuery(p: GenerationParams): string {
   q.set('ds', String(p.doorMix.secret));
   q.set('dp', String(p.doorMix.portcullis));
   q.set('da', String(p.doorMix.arch));
+  // Clés de 3b omises à leur valeur par défaut : les liens des modes existants restent ceux de 3a.
+  if (p.passageDoors !== DEFAULT_PARAMS.passageDoors) q.set('pd', String(p.passageDoors));
+  if (p.bigRooms !== DEFAULT_PARAMS.bigRooms) q.set('big', String(p.bigRooms));
+  if (p.bigRoomSize !== DEFAULT_PARAMS.bigRoomSize) q.set('bigs', BIG_SIZE_KEYS[p.bigRoomSize]);
   q.set('v', String(GENERATOR_VERSION));
   return q.toString();
 }
@@ -104,7 +122,7 @@ export function paramsFromQuery(q: string): { params: GenerationParams; version:
     corridorCount: corr === 'auto' || corr === null ? 'auto' : parseNumber(corr),
     entrance: sp.get('entry') as EntrancePosition,
     loopRate: parseNumber(sp.get('loops')),
-    roomShapes: sp.get('shapes') === 'varied' ? 'varied' : 'rect',
+    roomShapes: sp.get('shapes') as GenerationParams['roomShapes'],
     roundRooms: round === 'auto' || round === null ? 'auto' : parseNumber(round),
     doorMix: {
       locked: parseNumber(sp.get('dl')) ?? 0,
@@ -112,6 +130,9 @@ export function paramsFromQuery(q: string): { params: GenerationParams; version:
       portcullis: parseNumber(sp.get('dp')) ?? 0,
       arch: parseNumber(sp.get('da')) ?? 0,
     },
+    passageDoors: parseNumber(sp.get('pd')),
+    bigRooms: parseNumber(sp.get('big')),
+    bigRoomSize: sp.get('bigs') === BIG_SIZE_KEYS.xlarge ? 'xlarge' : 'large',
   };
   return { params: normalizeParams(partial), version: v !== undefined && Number.isInteger(v) ? v : null };
 }

@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import { pointKey } from '../src/core/geometry';
-import type { RoomShape } from '../src/core/model';
+import type { CarvedShapeKind, RoomShape } from '../src/core/model';
 import { Rng } from '../src/core/rng';
-import { makeShape, octagonCut, shapeBounds, shapeCells, shapeDoorSlots, shapeLabelCell, shapeOutline, translateShape } from '../src/core/shapes';
+import { caveShape, makeShape, octagonCut, shapeBounds, shapeCells, shapeDoorSlots, shapeLabelCell, shapeOutline, translateShape } from '../src/core/shapes';
 
 test('rect : cases, emplacements hors coins, cartouche au centre', () => {
   const s = { kind: 'rect', rect: { x: 2, y: 3, w: 4, h: 3 } } as const;
@@ -38,7 +38,7 @@ test('rect : cartouche sur la case du centre (côtés pairs et impairs)', () => 
   expect(shapeLabelCell({ kind: 'rect', rect: { x: 10, y: 5, w: 8, h: 5 } })).toEqual({ x: 14, y: 7 });
 });
 
-const KINDS: RoomShape['kind'][] = ['rect', 'round', 'octagon', 'ell', 'cross'];
+const KINDS: CarvedShapeKind[] = ['rect', 'round', 'octagon', 'ell', 'cross'];
 const keys = (s: RoomShape) => new Set(shapeCells(s).map(pointKey));
 
 test.each([7, 9])('ronde %i : symétrique, 4 emplacements au milieu des côtés, cercle tangent', (d) => {
@@ -262,4 +262,33 @@ test('croix 7x7 (encoches 2x2) : emplacements exacts, bouts de bras inclus, coin
     's0,5', 's2,7', 's3,7', 's4,7', 's6,5',
     'w1,0', 'w-1,2', 'w-1,3', 'w-1,4', 'w1,6',
   ]);
+});
+
+test('forme cave : cases, rect, cartouche au point le plus éloigné, translation', () => {
+  // Grotte en « L épais » : bloc 5x5 en (10,20) plus un appendice 2x1 à droite de la première ligne.
+  const cells = [];
+  for (let y = 20; y < 25; y++) for (let x = 10; x < 15; x++) cells.push({ x, y });
+  cells.push({ x: 16, y: 20 }, { x: 15, y: 20 });
+  const s = caveShape([...cells].reverse());
+  expect(s.kind).toBe('cave');
+  expect(s.rect).toEqual({ x: 10, y: 20, w: 7, h: 5 });
+  const sorted = shapeCells(s);
+  expect(sorted).toHaveLength(27);
+  expect(sorted.every((c, i) => i === 0 || sorted[i - 1]!.y < c.y || (sorted[i - 1]!.y === c.y && sorted[i - 1]!.x < c.x))).toBe(true);
+  expect(shapeBounds(s)).toEqual(s.rect);
+  expect(shapeDoorSlots(s)).toEqual([]);
+  expect(shapeOutline(s)).toEqual({ kind: 'organic' });
+  // Centre du bloc 5x5 : à 3 cases (Chebyshev) de la roche ; seule case à cette distance.
+  expect(shapeLabelCell(s)).toEqual({ x: 12, y: 22 });
+  const t = translateShape(s, 4, -3);
+  expect(t.rect).toEqual({ x: 14, y: 17, w: 7, h: 5 });
+  expect(shapeCells(t)).toEqual(sorted.map((c) => ({ x: c.x + 4, y: c.y - 3 })));
+  expect(shapeLabelCell(t)).toEqual({ x: 16, y: 19 });
+  expect(shapeCells(s)).toEqual(sorted); // l'original n'est pas modifié
+});
+test('forme cave : cartouche, égalité départagée par y puis x', () => {
+  // Bloc 4x3 : cases à distance 2 de la roche : (1,1) et (2,1) ; la première (x le plus petit) gagne.
+  const cells = [];
+  for (let y = 0; y < 3; y++) for (let x = 0; x < 4; x++) cells.push({ x, y });
+  expect(shapeLabelCell(caveShape(cells))).toEqual({ x: 1, y: 1 });
 });

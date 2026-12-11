@@ -52,6 +52,7 @@ interface Exact {
 function exactOf(outline: ReturnType<typeof shapeOutline>): Exact {
   let pts: [number, number][];
   let outside: (x: number, y: number) => boolean;
+  if (outline.kind === 'organic') throw new Error('exactOf : contour organique sans forme exacte');
   if (outline.kind === 'circle') {
     const { cx, cy, r } = outline;
     const n = Math.max(16, 4 * Math.round((2 * Math.PI * r) / ARC_STEP / 4));

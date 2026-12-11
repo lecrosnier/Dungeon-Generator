@@ -3,7 +3,7 @@ import { pointKey } from '../src/core/geometry';
 import type { Level, Room, RoomShape } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { canHavePillars } from '../src/core/retouches';
-import { shapeCells, translateShape as translate } from '../src/core/shapes';
+import { caveShape, shapeCells, translateShape as translate } from '../src/core/shapes';
 import { generate } from '../src/gen/generate';
 import { getStyle } from '../src/render/styles';
 import { labelRect } from '../src/render/parts/labels';
@@ -260,4 +260,15 @@ test('piliers : bande de L de 4 cases ⇒ une rangée le long du mur extérieur,
       }
     }
   }
+});
+
+test('grottes : jamais de piliers proposés (piliers naturels, 3b §6)', () => {
+  const cells = [];
+  for (let y = 2; y < 14; y++) for (let x = 2; x < 14; x++) cells.push({ x, y });
+  const shape = caveShape(cells);
+  const room: Room = { id: 1, shape, role: 'normal', depth: 0 };
+  const level: Level = { index: 0, bounds: { x: 0, y: 0, w: 20, h: 20 }, rooms: [room], corridors: [], doors: [], connections: [] };
+  expect(layout(shape)).toEqual([]);
+  expect(pillarCenters(room, level)).toEqual([]);
+  expect(roomHasPillars(room, level)).toBe(false);
 });

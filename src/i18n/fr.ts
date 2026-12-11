@@ -36,6 +36,8 @@ export const fr = {
   'doorKind.secret': 'secrète',
   'doorKind.portcullis': 'herse',
   'doorKind.arch': 'arche',
+  'doorKind.barricade': 'barricade',
+  'doorKind.none': 'aucune',
   'section.render': 'Rendu',
   'label.style': 'Style',
   'option.style.ink-woven': 'Encre tissée',
@@ -74,6 +76,7 @@ export const fr = {
   'warning.corridorsOff': '{actual} couloirs au lieu des {target} visés',
   'warning.roundShort': '{requested} salles rondes demandées, {placed} posées',
   'warning.secretShort': '{requested} portes secrètes demandées, {placed} possibles',
+  'warning.bigShort': '{requested} grandes salles demandées, {placed} posées',
   'format.percent': '{value} %',
   'error.generation': 'La génération a échoué : {message}',
   'warning.version':

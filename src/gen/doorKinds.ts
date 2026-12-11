@@ -24,8 +24,8 @@ export function assignDoorKinds(
   const loopDoors = new Set<number>();
   for (const c of level.connections) {
     if (!c.isLoop) continue;
-    if (c.via.kind === 'direct') loopDoors.add(c.via.door);
-    else for (const id of c.via.doors) loopDoors.add(id);
+    if (c.via.kind === 'direct' || c.via.kind === 'gallery') loopDoors.add(c.via.door);
+    else if (c.via.kind === 'corridor') for (const id of c.via.doors) loopDoors.add(id);
   }
   const kindById = new Map<number, DoorKind>();
   const requested = want(mix.secret);

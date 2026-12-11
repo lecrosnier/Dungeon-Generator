@@ -1,5 +1,5 @@
 import { rectCells, type Point, type Rect, type Side } from './geometry';
-import type { RoomShape } from './model';
+import type { CarvedShapeKind, RoomShape } from './model';
 import type { Rng } from './rng';
 
 /** Emplacement de porte : case de mur 4-adjacente à la salle, et côté sortant. */
@@ -11,12 +11,15 @@ export interface DoorSlot {
 /** Contour exact d'une forme, en cases : polygone (sens horaire à l'écran) ou cercle. */
 export type ShapeOutline =
   | { kind: 'poly'; points: readonly (readonly [number, number])[] }
-  | { kind: 'circle'; cx: number; cy: number; r: number };
+  | { kind: 'circle'; cx: number; cy: number; r: number }
+  /** Grotte : contour organique tracé à partir des cases (3b §6), pas de contour exact. */
+  | { kind: 'organic' };
 
 /** Cases de la salle, triées (y puis x). */
 export function shapeCells(s: RoomShape): Point[] {
   switch (s.kind) {
     case 'rect': return rectCells(s.rect);
+    case 'cave': return s.cells.map((c) => ({ ...c }));
     default: return rectCells(s.rect).filter((c) => inShape(s, c.x, c.y));
   }
 }
@@ -45,6 +48,7 @@ function inShape(s: RoomShape, cx: number, cy: number): boolean {
       const i = cx - x, j = cy - y, n = s.notch;
       return !((i < n.w || i >= w - n.w) && (j < n.h || j >= h - n.h));
     }
+    case 'cave': return s.cells.some((c) => c.x === cx && c.y === cy);
   }
 }
 
@@ -107,6 +111,7 @@ export function shapeDoorSlots(s: RoomShape): DoorSlot[] {
     }
     case 'ell':
     case 'cross': return orthogonalSlots(s);
+    case 'cave': return []; // une grotte communique par ses boyaux, galeries et zones ouvertes
   }
 }
 
@@ -116,6 +121,7 @@ export function shapeDoorSlots(s: RoomShape): DoorSlot[] {
  * (égalité : plus petit y puis x).
  */
 export function shapeLabelCell(s: RoomShape): Point {
+  if (s.kind === 'cave') return farthestFromRock(s.cells);
   const { x, y, w, h } = s.rect;
   const center = { x: x + Math.floor(w / 2), y: y + Math.floor(h / 2) };
   switch (s.kind) {
@@ -130,6 +136,37 @@ export function shapeLabelCell(s: RoomShape): Point {
       return best;
     }
   }
+}
+
+/**
+ * Case la plus éloignée (distance de Chebyshev) des cases hors forme, égalité → plus petit y puis x :
+ * point le plus éloigné de la roche, pour le numéro d'une grotte (3b §6). BFS 8-connexe depuis le bord.
+ */
+function farthestFromRock(cells: readonly Point[]): Point {
+  const key = (x: number, y: number) => `${x},${y}`;
+  const dist = new Map<string, number>(cells.map((c) => [key(c.x, c.y), -1]));
+  const queue: Point[] = [];
+  for (const c of cells) {
+    let edge = false;
+    for (let dy = -1; dy <= 1 && !edge; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dist.has(key(c.x + dx, c.y + dy))) { edge = true; break; }
+    }
+    if (edge) { dist.set(key(c.x, c.y), 1); queue.push(c); }
+  }
+  for (let h = 0; h < queue.length; h++) {
+    const c = queue[h]!;
+    const d = dist.get(key(c.x, c.y))!;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const k = key(c.x + dx, c.y + dy);
+      if (dist.get(k) === -1) { dist.set(k, d + 1); queue.push({ x: c.x + dx, y: c.y + dy }); }
+    }
+  }
+  let best = cells[0] ?? { x: 0, y: 0 }, bestD = -Infinity;
+  for (const c of cells) { // cases triées (y puis x) : égalité → plus petit y puis x
+    const d = dist.get(key(c.x, c.y))!;
+    if (d > bestD) { bestD = d; best = c; }
+  }
+  return { ...best };
 }
 
 export function shapeOutline(s: RoomShape): ShapeOutline {
@@ -167,6 +204,7 @@ export function shapeOutline(s: RoomShape): ShapeOutline {
         [x + w - a, y + h], [x + a, y + h], [x + a, y + h - b], [x, y + h - b], [x, y + b], [x + a, y + b],
       ] };
     }
+    case 'cave': return { kind: 'organic' };
   }
 }
 
@@ -175,12 +213,27 @@ export function shapeBounds(s: RoomShape): Rect {
   return s.rect;
 }
 
-/** Décale une forme (englobant et encoche). */
+/** Grotte à partir de ses cases absolues (dédoublonnées, triées y puis x) ; englobant calculé. */
+export function caveShape(cells: readonly Point[]): RoomShape {
+  const seen = new Set<string>();
+  const sorted = cells
+    .filter((c) => { const k = `${c.x},${c.y}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .map((c) => ({ x: c.x, y: c.y }))
+    .sort((p, q) => p.y - q.y || p.x - q.x);
+  if (sorted.length === 0) return { kind: 'cave', rect: { x: 0, y: 0, w: 0, h: 0 }, cells: [] };
+  const xs = sorted.map((c) => c.x), ys = sorted.map((c) => c.y);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys);
+  const rect = { x: x0, y: y0, w: Math.max(...xs) - x0 + 1, h: Math.max(...ys) - y0 + 1 };
+  return { kind: 'cave', rect, cells: sorted };
+}
+
+/** Décale une forme (englobant et encoche, ou cases d'une grotte). */
 export function translateShape(s: RoomShape, dx: number, dy: number): RoomShape {
   const rect = { ...s.rect, x: s.rect.x + dx, y: s.rect.y + dy };
   switch (s.kind) {
     case 'ell': return { ...s, rect, notch: { ...s.notch, x: s.notch.x + dx, y: s.notch.y + dy } };
     case 'cross': return { ...s, rect, notch: { ...s.notch } };
+    case 'cave': return { ...s, rect, cells: s.cells.map((c) => ({ x: c.x + dx, y: c.y + dy })) };
     default: return { ...s, rect };
   }
 }
@@ -196,7 +249,7 @@ export function octagonCut(n: number): number {
  * Nombre de tirages fixe par genre : rect 2, round 1, octagon 1, ell 5, cross 4.
  * `rect` n'est pas utilisé par le placement des rectangles (qui garde son propre code).
  */
-export function makeShape(kind: RoomShape['kind'], rng: Rng, maxSize: number): RoomShape {
+export function makeShape(kind: CarvedShapeKind, rng: Rng, maxSize: number): RoomShape {
   const side = (lo: number, hi: number): number => rng.int(lo, Math.max(lo, Math.min(hi, maxSize)));
   switch (kind) {
     case 'rect': return { kind, rect: { x: 0, y: 0, w: side(3, 8), h: side(3, 8) } };

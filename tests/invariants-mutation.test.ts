@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Dungeon, Level } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
+import { caveShape, translateShape } from '../src/core/shapes';
 import { generate } from '../src/gen/generate';
 import { checkInvariants } from './invariants';
 
@@ -196,5 +197,99 @@ describe('chaque invariant détecte sa mutation', () => {
   });
   test('profondeur incohérente avec le graphe', () => {
     expect(mutate((l) => { l.rooms[l.rooms.length - 1]!.depth += 5; })).toEqual(expect.arrayContaining([expect.stringMatching(/au lieu de/)]));
+  });
+});
+
+/** Bloc de cases [x0, x1] × [y0, y1] (bornes comprises). */
+const block = (x0: number, x1: number, y0: number, y1: number) => {
+  const out = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) out.push({ x, y });
+  return out;
+};
+const caveParams = normalizeParams({ seed: 'grotte', roomShapes: 'mixed', entrance: 'edge-s' });
+/**
+ * Niveau de grottes construit à la main : entrée taillée (1) — galerie — grotte 2 ; grottes 2 et 3
+ * contiguës (open) ; grotte 3 — boyau de 2 cases de large — grotte 4.
+ */
+const caveDungeon = (): Dungeon => ({
+  generatorVersion: 2,
+  params: caveParams,
+  warnings: [],
+  levels: [{
+    index: 0,
+    bounds: { x: 0, y: 0, w: 30, h: 20 },
+    rooms: [
+      { id: 1, shape: { kind: 'rect', rect: { x: 2, y: 14, w: 5, h: 5 } }, role: 'entrance', depth: 0 },
+      { id: 2, shape: caveShape(block(2, 7, 6, 10)), role: 'normal', depth: 1 },
+      { id: 3, shape: caveShape(block(8, 12, 6, 10)), role: 'normal', depth: 2 },
+      { id: 4, shape: caveShape(block(17, 21, 5, 10)), role: 'normal', depth: 3 },
+    ],
+    corridors: [
+      { id: 1, cells: [{ x: 4, y: 12 }, { x: 4, y: 11 }] },
+      { id: 2, cells: block(13, 16, 7, 8), style: 'cave' },
+    ],
+    doors: [
+      { id: 1, at: { x: 4, y: 19 }, orientation: 'h', kind: 'normal', outside: true },
+      { id: 2, at: { x: 4, y: 13 }, orientation: 'h', kind: 'normal' },
+    ],
+    connections: [
+      { id: 1, a: 1, b: 2, via: { kind: 'gallery', corridor: 1, door: 2 }, isLoop: false },
+      { id: 2, a: 2, b: 3, via: { kind: 'open' }, isLoop: false },
+      { id: 3, a: 3, b: 4, via: { kind: 'tunnel', corridor: 2 }, isLoop: false },
+    ],
+  }],
+});
+function mutateCave(alter: (l: Level) => void): string[] {
+  const d = caveDungeon();
+  alter(d.levels[0]!);
+  return checkInvariants(d, caveParams);
+}
+const tunnel = (l: Level) => l.corridors.find((c) => c.id === 2)!;
+
+describe('grottes : invariants étendus', () => {
+  test('le niveau de grottes de référence est valide (galerie, open, boyau de 2 cases)', () => {
+    expect(checkInvariants(caveDungeon(), caveParams)).toEqual([]);
+  });
+  test('invariants : connexion open entre zones contiguës acceptée ; même contact sans open ⇒ violation', () => {
+    expect(mutateCave((l) => { l.connections = l.connections.filter((c) => c.via.kind !== 'open'); }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/salle 3 et salle 2 8-voisins|salle 2 et salle 3 8-voisins/)]));
+  });
+  test('connexion open entre salles non contiguës', () => {
+    expect(mutateCave((l) => {
+      l.connections.push({ id: 4, a: 2, b: 4, via: { kind: 'open' }, isLoop: true });
+    })).toEqual(expect.arrayContaining([expect.stringMatching(/connexion 4 : salles 2 et 4 non contiguës/)]));
+  });
+  test('mutations : boyau de 3 cases de large', () => {
+    expect(mutateCave((l) => { tunnel(l).cells.push(...block(13, 15, 9, 9)); }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/boyau 2 plus large que deux cases/)]));
+  });
+  test('mutations : zone inaccessible', () => {
+    expect(mutateCave((l) => { l.connections = l.connections.filter((c) => c.via.kind !== 'tunnel'); }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/salle 4 inaccessible/)]));
+    expect(mutateCave((l) => { l.connections = l.connections.filter((c) => c.via.kind !== 'open'); }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/salle 3 inaccessible/)]));
+  });
+  test('mutations : boyau qui ne touche pas sa salle', () => {
+    expect(mutateCave((l) => { tunnel(l).cells = block(14, 16, 7, 8); }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/boyau 2 ne touche pas salle 3/)]));
+  });
+  test('mutations : boyau discontinu', () => {
+    expect(mutateCave((l) => { tunnel(l).cells.push({ x: 14, y: 3 }); }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/boyau 2 discontinu/)]));
+  });
+  test('mutations : galerie qui ne touche pas sa grotte', () => {
+    expect(mutateCave((l) => { l.rooms[1]!.shape = translateShape(l.rooms[1]!.shape, 0, -1); }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/galerie 1 ne touche pas salle 2/)]));
+  });
+  test('mutations : style de couloir incohérent avec la connexion', () => {
+    expect(mutateCave((l) => { delete tunnel(l).style; }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/connexion 3 : couloir 2 n'est pas un boyau/)]));
+    expect(mutateCave((l) => { l.corridors[0]!.style = 'cave'; }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/connexion 1 : couloir 1 est un boyau/)]));
+  });
+  test('mutations : boyau qui touche une salle étrangère', () => {
+    // Le boyau relie désormais 2 et 4 : il touche toujours la salle 3, qui lui est étrangère.
+    expect(mutateCave((l) => { l.connections[2]!.a = 2; }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/couloir 2 et salle 3 8-voisins|salle 3 et couloir 2 8-voisins/)]));
   });
 });

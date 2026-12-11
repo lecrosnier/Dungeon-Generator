@@ -1,8 +1,8 @@
 import type { Point, Rect, Side } from '../core/geometry';
-import type { EntrancePosition, GenerationParams, RoomShape } from '../core/model';
+import type { CarvedShapeKind, EntrancePosition, GenerationParams, RoomShape } from '../core/model';
 import { makeShape, shapeCells, shapeDoorSlots, translateShape } from '../core/shapes';
 import type { Rng } from '../core/rng';
-import type { ConnectionKind, KindChooser } from './connectionKind';
+import type { ConnectionKind, DraftLinkKind, KindChooser } from './connectionKind';
 import { FloorMap } from './floormap';
 import { CORRIDOR_LENGTH } from './constants';
 
@@ -23,11 +23,16 @@ export interface DraftDoor {
 export interface DraftConnection {
   a: number;
   b: number;
-  kind: ConnectionKind;
-  /** Direct : la porte commune ; couloir : porte côté `a` puis porte côté `b`. */
+  kind: DraftLinkKind;
+  /**
+   * Direct : la porte commune ; couloir : porte côté `a` puis porte côté `b` ; galerie : la porte côté
+   * salle taillée ; boyau et open : aucune.
+   */
   doors: DraftDoor[];
-  /** Cases du couloir dans l'ordre du chemin, portes exclues. */
+  /** Cases du couloir (ou du boyau) dans l'ordre du chemin, portes exclues. */
   corridor?: Point[];
+  /** `cave` : le couloir est un boyau (3b §5.1). */
+  corridorStyle?: 'cave';
   isLoop: boolean;
 }
 
@@ -46,7 +51,7 @@ const CENTER_JITTER = 2;
 const TRIES_PER_ROOM = 60;
 const TRIES_PER_PARENT = 20;
 
-type ShapeKind = RoomShape['kind'];
+type ShapeKind = CarvedShapeKind;
 /** Proportions du mode Variées (§5.1) : rectangle 50 %, ronde 15 %, octogonale 15 %, L 10 %, croix 10 %. */
 const VARIED_KINDS: readonly ShapeKind[] = ['rect', 'round', 'octagon', 'ell', 'cross'];
 const VARIED_WEIGHTS: readonly number[] = [50, 15, 15, 10, 10];

@@ -22,5 +22,7 @@ export function warningMessage(w: GenerationWarning): string {
       return t('warning.roundShort', { placed: w.placed, requested: w.requested });
     case 'secret-short':
       return t('warning.secretShort', { placed: w.placed, requested: w.requested });
+    case 'big-short':
+      return t('warning.bigShort', { placed: w.placed, requested: w.requested });
   }
 }

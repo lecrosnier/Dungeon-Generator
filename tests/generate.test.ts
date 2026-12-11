@@ -15,12 +15,14 @@ test('changer un paramètre de boucles ne change pas la croissance (sous-flux)',
   const a = generate(normalizeParams({ seed: 'sf', loopRate: 0 })), b = generate(normalizeParams({ seed: 'sf', loopRate: 0.3 }));
   expect(b.levels[0]!.rooms.map(r => r.shape)).toEqual(expect.arrayContaining(a.levels[0]!.rooms.map(r => r.shape)));
 });
+// 3b (tâche 1) : empreintes mises à jour pour les seuls nouveaux paramètres (passageDoors, bigRooms, bigRoomSize)
+// présents dans `Dungeon.params` ; niveaux inchangés (sans ces trois champs, on retrouve ac50e4ba…, 1a331dfd…, 3ec342fb…).
 test('empreintes de référence (à mettre à jour avec GENERATOR_VERSION)', () => {
   expect(['alpha', 'beta', 'gamma'].map(seed => hashDungeon(generate(normalizeParams({ seed }))))).toMatchInlineSnapshot(`
     [
-      "ac50e4bad632ddd55bf977e453bca556",
-      "1a331dfd8b394524f77a60d7fee1dd88",
-      "3ec342fbb85a7714c8820a45598156dd",
+      "32d44bb068180aa52944a5eac3c7a096",
+      "8d699fdc4d87d7113381549e7445b54f",
+      "66cf6fdfba816a2cf491d1f0769cba73",
     ]
   `);
 });

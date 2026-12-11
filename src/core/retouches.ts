@@ -17,7 +17,8 @@ export const NO_RETOUCHES: Retouches = { pillars: [], doors: new Map() };
 /** Ordre de rotation au clic : normale → verrouillée → secrète → herse → arche → normale. */
 export const DOOR_CYCLE: readonly DoorKind[] = ['normal', 'locked', 'secret', 'portcullis', 'arch'];
 
-const LETTERS: Record<DoorKind, string> = { normal: 'n', locked: 'l', secret: 's', portcullis: 'p', arch: 'a' };
+// `x` (aucune) et `b` (barricade) : emplacements de passage (3b §7.4) ; lus seulement avec leur cycle.
+const LETTERS: Record<DoorKind, string> = { normal: 'n', locked: 'l', secret: 's', portcullis: 'p', arch: 'a', none: 'x', barricade: 'b' };
 const BY_LETTER: ReadonlyMap<string, DoorKind> = new Map(DOOR_CYCLE.map((k) => [LETTERS[k], k]));
 
 export function nextDoorKind(k: DoorKind): DoorKind {

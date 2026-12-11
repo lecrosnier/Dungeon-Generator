@@ -11,7 +11,11 @@ const fmt = (p: Point) => `(${p.x},${p.y})`;
 interface Owner { kind: 'room' | 'corridor'; id: number; index: number }
 const ownerName = (o: Owner) => `${o.kind === 'room' ? 'salle' : 'couloir'} ${o.id}`;
 
-/** Liste des violations des invariants du §5.9 (vide si le donjon est valide). */
+/**
+ * Liste des violations des invariants du §5.9, étendus aux grottes (3b §5.6) : vide si le donjon est valide.
+ * Contacts permis entre éléments distincts : deux salles reliées `open`, un boyau et ses deux salles, une
+ * galerie et sa grotte. Tout autre contact (même 8-voisin) est une violation.
+ */
 export function checkInvariants(d: Dungeon, p: GenerationParams): string[] {
   const errors: string[] = [];
   d.levels.forEach((level) => checkLevel(level, p, errors));
@@ -33,6 +37,31 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
   for (const r of level.rooms) for (const c of shapeCells(r.shape)) claim(c, { kind: 'room', id: r.id, index: 0 });
   for (const co of level.corridors) co.cells.forEach((c, index) => claim(c, { kind: 'corridor', id: co.id, index }));
   const at = (c: Point) => floor.get(pointKey(c));
+  const roomById = new Map(level.rooms.map((r) => [r.id, r]));
+  const corridorById = new Map(level.corridors.map((c) => [c.id, c]));
+  const isTunnel = (id: number) => corridorById.get(id)?.style === 'cave';
+
+  // Contacts permis (clé ordonnée des deux propriétaires) : salles open, boyau–salles, galerie–grotte.
+  const ownerKey = (o: { kind: Owner['kind']; id: number }) => `${o.kind}:${o.id}`;
+  const pairKey = (o: { kind: Owner['kind']; id: number }, q: { kind: Owner['kind']; id: number }) =>
+    [ownerKey(o), ownerKey(q)].sort().join('|');
+  const allowedContact = new Set<string>();
+  for (const c of level.connections) {
+    const ra = { kind: 'room' as const, id: c.a }, rb = { kind: 'room' as const, id: c.b };
+    if (c.via.kind === 'open') allowedContact.add(pairKey(ra, rb));
+    if (c.via.kind === 'tunnel') {
+      const co = { kind: 'corridor' as const, id: c.via.corridor };
+      allowedContact.add(pairKey(co, ra));
+      allowedContact.add(pairKey(co, rb));
+    }
+    if (c.via.kind === 'gallery') {
+      const co = { kind: 'corridor' as const, id: c.via.corridor };
+      for (const r of [ra, rb]) if (roomById.get(r.id)?.shape.kind === 'cave') allowedContact.add(pairKey(co, r));
+    }
+  }
+  /** Un élément (cases) touche-t-il une salle (4-voisinage) ? */
+  const touches = (cells: readonly Point[], roomId: number) =>
+    cells.some((c) => N4.some((n) => { const q = at(add(c, n)); return q?.kind === 'room' && q.id === roomId; }));
 
   // Numérotation : 1..n dans l'ordre, l'entrée est la salle 1, profondeur croissante.
   level.rooms.forEach((r, i) => {
@@ -42,12 +71,13 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
     if (prev && r.depth < prev.depth) errors.push(`profondeur décroissante à la salle ${r.id}`);
   });
 
-  // Règle d'écart : deux éléments distincts (même reliés, la porte les sépare) ne sont jamais 8-voisins.
+  // Règle d'écart : deux éléments distincts (même reliés, la porte les sépare) ne sont jamais 8-voisins,
+  // sauf les contacts permis des grottes (zones open, boyau et ses salles, galerie et sa grotte).
   for (const [k, o] of floor) {
     const [x, y] = k.split(',').map(Number) as [number, number];
     for (const n of N8) {
       const q = at(add({ x, y }, n));
-      if (q && (q.kind !== o.kind || q.id !== o.id)) {
+      if (q && (q.kind !== o.kind || q.id !== o.id) && !allowedContact.has(pairKey(o, q))) {
         if (q.kind < o.kind || (q.kind === o.kind && q.id < o.id)) {
           errors.push(`${ownerName(o)} et ${ownerName(q)} 8-voisins en ${x},${y}`);
         }
@@ -56,7 +86,12 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
   }
 
   // Couloirs : 2 à 8 cases contiguës, largeur 1 (seuls voisins : cases précédente/suivante, coude excepté).
+  // Boyaux : cases 4-connexes, 1 à 2 cases de large (aucun bloc 3×3), longueur libre.
   for (const co of level.corridors) {
+    if (co.style === 'cave') {
+      checkTunnelShape(co.id, co.cells, errors);
+      continue;
+    }
     if (co.cells.length < 2 || co.cells.length > 8) errors.push(`couloir ${co.id} de longueur ${co.cells.length}`);
     co.cells.forEach((c, i) => {
       const prev = co.cells[i - 1];
@@ -90,8 +125,6 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
       if (o && o.id !== dr.id) errors.push(`portes ${dr.id} et ${o.id} collées en ${fmt(dr.at)}`);
     }
   }
-  const corridorById = new Map(level.corridors.map((c) => [c.id, c]));
-  const roomById = new Map(level.rooms.map((r) => [r.id, r]));
   // Emplacements de porte de chaque salle (§5.3) : une porte de salle n'est posée que sur un mur droit.
   const slotsOf = new Map(level.rooms.map((r) => [r.id, new Set(shapeDoorSlots(r.shape).map((s) => pointKey(s.at)))]));
   const usedDoors = new Set<number>();
@@ -129,6 +162,11 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
       checkDoor(c.via.door, [room(c.a), room(c.b)], label);
       continue;
     }
+    if (c.via.kind === 'open') {
+      const ra = roomById.get(c.a);
+      if (ra && roomById.has(c.b) && !touches(shapeCells(ra.shape), c.b)) errors.push(`${label} : salles ${c.a} et ${c.b} non contiguës`);
+      continue;
+    }
     const co = corridorById.get(c.via.corridor);
     if (!co) {
       errors.push(`${label} : couloir ${c.via.corridor} inconnu`);
@@ -137,6 +175,33 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
     if (usedCorridors.has(co.id)) errors.push(`couloir ${co.id} utilisé deux fois`);
     usedCorridors.add(co.id);
     const corr: Owner = { kind: 'corridor', id: co.id, index: 0 };
+    if (c.via.kind === 'tunnel') {
+      if (!isTunnel(co.id)) errors.push(`${label} : couloir ${co.id} n'est pas un boyau`);
+      for (const r of [c.a, c.b]) if (!touches(co.cells, r)) errors.push(`boyau ${co.id} ne touche pas salle ${r}`);
+      continue;
+    }
+    if (isTunnel(co.id)) errors.push(`${label} : couloir ${co.id} est un boyau`);
+    if (c.via.kind === 'gallery') {
+      // Galerie : porte de salle côté salle taillée, débouche directement dans la grotte à l'autre bout.
+      const caves = [c.a, c.b].filter((id) => roomById.get(id)?.shape.kind === 'cave');
+      const carved = [c.a, c.b].filter((id) => !caves.includes(id));
+      if (caves.length !== 1 || carved.length !== 1) {
+        errors.push(`${label} : galerie ${co.id} sans une salle taillée et une grotte`);
+        continue;
+      }
+      const dr = checkDoor(c.via.door, [room(carved[0]!), corr], label);
+      if (!dr) continue;
+      const near = (p?: Point) => !!p && Math.abs(dr.at.x - p.x) + Math.abs(dr.at.y - p.y) === 1;
+      const cells = near(co.cells[0]) ? co.cells : near(co.cells[co.cells.length - 1]) ? [...co.cells].reverse() : null;
+      if (!cells) {
+        errors.push(`${label} : porte ${dr.id} hors des bouts de la galerie ${co.id}`);
+        continue;
+      }
+      if (!touches(cells.slice(-1), caves[0]!)) errors.push(`galerie ${co.id} ne touche pas salle ${caves[0]}`);
+      const bends = countBends([dr.at, ...cells]);
+      if (bends > 1) errors.push(`${label} : couloir ${co.id} à ${bends} coudes`);
+      continue;
+    }
     const da = checkDoor(c.via.doors[0], [room(c.a), corr], label);
     const db = checkDoor(c.via.doors[1], [room(c.b), corr], label);
     const first = co.cells[0];
@@ -145,12 +210,7 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
     if (db && last && Math.abs(db.at.x - last.x) + Math.abs(db.at.y - last.y) !== 1) errors.push(`${label} : porte b hors de la fin du couloir`);
     // Au plus un coude, portes comprises.
     if (da && db) {
-      const path = [da.at, ...co.cells, db.at];
-      let bends = 0;
-      for (let i = 2; i < path.length; i++) {
-        const [u, v, w] = [path[i - 2]!, path[i - 1]!, path[i]!];
-        if (v.x - u.x !== w.x - v.x || v.y - u.y !== w.y - v.y) bends++;
-      }
+      const bends = countBends([da.at, ...co.cells, db.at]);
       if (bends > 1) errors.push(`${label} : couloir ${co.id} à ${bends} coudes`);
     }
   }
@@ -214,6 +274,33 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
     if (dd === undefined) errors.push(`salle ${r.id} inaccessible`);
     else if (dd !== r.depth) errors.push(`salle ${r.id} : profondeur ${r.depth} au lieu de ${dd}`);
   }
+}
+
+function countBends(path: readonly Point[]): number {
+  let bends = 0;
+  for (let i = 2; i < path.length; i++) {
+    const [u, v, w] = [path[i - 2]!, path[i - 1]!, path[i]!];
+    if (v.x - u.x !== w.x - v.x || v.y - u.y !== w.y - v.y) bends++;
+  }
+  return bends;
+}
+
+/** Boyau : au moins une case, cases 4-connexes, 1 à 2 cases de large (aucun bloc 3×3 de ses cases). */
+function checkTunnelShape(id: number, cells: readonly Point[], errors: string[]): void {
+  if (cells.length === 0) return void errors.push(`boyau ${id} vide`);
+  const set = new Set(cells.map(pointKey));
+  const seen = new Set([pointKey(cells[0]!)]);
+  const queue = [cells[0]!];
+  for (let h = 0; h < queue.length; h++) {
+    for (const n of N4) {
+      const q = add(queue[h]!, n);
+      const k = pointKey(q);
+      if (set.has(k) && !seen.has(k)) { seen.add(k); queue.push(q); }
+    }
+  }
+  if (seen.size !== set.size) errors.push(`boyau ${id} discontinu`);
+  const wide = cells.find((c) => [0, 1, 2].every((dy) => [0, 1, 2].every((dx) => set.has(pointKey({ x: c.x + dx, y: c.y + dy })))));
+  if (wide) errors.push(`boyau ${id} plus large que deux cases en ${fmt(wide)}`);
 }
 
 function containsWithin(r: Rect, c: Point, margin: number): boolean {
