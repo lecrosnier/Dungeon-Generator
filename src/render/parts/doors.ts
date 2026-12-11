@@ -24,15 +24,26 @@ export interface DoorWall { width: number; jitter: number }
 
 /**
  * Dessin d'une porte dans le repère d'un mur horizontal (`rotated`, tourné de 90° pour un mur vertical) et
- * marque gardée droite par-dessus (`upright` : serrure, « S »), selon son type (§7.1).
+ * marque gardée droite par-dessus (`upright` : serrure, « S ») ; `under`, droit, passe sous le dessin du mur
+ * (halo du « S » en murs fins). Selon son type (§7.1).
  */
-function doorParts(kind: DoorKind, palette: StylePalette, wall: DoorWall): { rotated: string; upright: string } {
+function doorParts(
+  kind: DoorKind,
+  palette: StylePalette,
+  wall: DoorWall,
+): { under: string; rotated: string; upright: string } {
   const { ink, paper } = palette;
   // Bord intérieur du mur (épaisseur / 2 + décalage maximal) : ce qui est en deçà disparaît sous les murs épais.
   const inner = wall.width / 2 + wall.jitter;
-  // Montants des arches : dépassent du bord intérieur du mur de 0,1 case.
-  const posts = `<rect x="0" y="0.25" width="${f(inner + 0.1)}" height="0.5" fill="${ink}"/>`
-    + `<rect x="${f(1 - inner - 0.1)}" y="0.25" width="${f(inner + 0.1)}" height="0.5" fill="${ink}"/>`;
+  // Murs fins (Sobre, Plan bleu) : le mur ne masque presque rien, les symboles doivent porter seuls.
+  const thin = wall.width < 0.25;
+  // Montants des arches : murs épais, dépassent du bord intérieur du mur de 0,1 case ; murs fins, montants
+  // d'une épaisseur de mur au-delà du bord et plus longs que l'ouverture n'est large de mur (0,8 case).
+  const postW = thin ? inner + wall.width : inner + 0.1;
+  const postH = thin ? 0.5 + 2 * wall.width : 0.5;
+  const postY = (1 - postH) / 2;
+  const posts = `<rect x="0" y="${f(postY)}" width="${f(postW)}" height="${f(postH)}" fill="${ink}"/>`
+    + `<rect x="${f(1 - postW)}" y="${f(postY)}" width="${f(postW)}" height="${f(postH)}" fill="${ink}"/>`;
   // Barreaux des herses : quatre, répartis sur la partie visible de l'ouverture.
   const bars = [0, 1, 2, 3].map((k) => inner + ((k + 0.5) * (1 - 2 * inner)) / 4);
   const jambs = `<rect x="0.02" y="0.14" width="0.17" height="0.72" fill="${ink}"/>`
@@ -41,31 +52,44 @@ function doorParts(kind: DoorKind, palette: StylePalette, wall: DoorWall): { rot
     + `<path d="M0.2 0.5H0.8" stroke="${ink}" stroke-width="0.05"/>`;
   switch (kind) {
     case 'normal':
-      return { rotated: jambs + leaf, upright: '' };
+      return { under: '', rotated: jambs + leaf, upright: '' };
     case 'locked':
       // trou de serrure plein, cerné de papier pour se détacher du trait médian du battant
       return {
+        under: '',
         rotated: jambs + leaf,
         upright: `<g class="keyhole" fill="${ink}" stroke="${paper}" stroke-width="0.04">`
           + `<path d="M0.45 0.47A0.11 0.11 0 1 1 0.55 0.47L0.6 0.71H0.4z"/></g>`,
       };
-    case 'secret':
+    case 'secret': {
       // le mur continue à travers l'ouverture ; « S » à cheval, cerné de papier
+      const band = `<rect x="0" y="${f(0.5 - wall.width / 2)}" width="1" height="${f(wall.width)}" fill="${ink}"/>`;
+      const halo = (w: number) => `<path d="${S_PATH}" stroke="${paper}" stroke-width="${w}"/>`;
+      const stroke = `<path d="${S_PATH}" stroke="${ink}" stroke-width="0.1"/>`;
+      // murs fins : halo réduit, posé sous le mur, qu'il n'entame donc jamais ; le trait du S passe par-dessus
+      if (thin) {
+        return {
+          under: `<g class="secret-s-halo" fill="none" stroke-linecap="round">${halo(0.18)}</g>`,
+          rotated: band,
+          upright: `<g class="secret-s" fill="none" stroke-linecap="round">${stroke}</g>`,
+        };
+      }
       return {
-        rotated: `<rect x="0" y="${f(0.5 - wall.width / 2)}" width="1" height="${f(wall.width)}" fill="${ink}"/>`,
-        upright: `<g class="secret-s" fill="none" stroke-linecap="round">`
-          + `<path d="${S_PATH}" stroke="${paper}" stroke-width="0.22"/>`
-          + `<path d="${S_PATH}" stroke="${ink}" stroke-width="0.1"/></g>`,
+        under: '',
+        rotated: band,
+        upright: `<g class="secret-s" fill="none" stroke-linecap="round">${halo(0.22)}${stroke}</g>`,
       };
+    }
     case 'portcullis':
       return {
         // barreaux serrés en travers de l'ouverture, sur une traverse d'un mur à l'autre
+        under: '',
         rotated: `<g class="bars" fill="${ink}"><path d="M0 0.5H1" stroke="${ink}" stroke-width="0.06"/>`
           + bars.map((x) => `<rect x="${f(x - 0.035)}" y="0.29" width="0.07" height="0.42"/>`).join('') + `</g>`,
         upright: '',
       };
     case 'arch':
-      return { rotated: posts, upright: '' };
+      return { under: '', rotated: posts, upright: '' };
   }
 }
 
@@ -84,10 +108,10 @@ export function doorsSvg(
   for (const d of level.doors) {
     if (filter && !filter.has(pointKey(d.at))) continue;
     const kind: DoorKind = d.outside ? 'normal' : d.kind;
-    const { rotated, upright } = doorParts(kind, palette, wall);
+    const { under, rotated, upright } = doorParts(kind, palette, wall);
     // porte dessinée dans le repère d'un mur horizontal, tournée de 90° pour un mur vertical
     const rot = d.orientation === 'h' ? '' : ' transform="rotate(90 0.5 0.5)"';
-    let body = `<g${rot}>${rotated}</g>${upright}`;
+    let body = `${under}<g${rot}>${rotated}</g>${upright}`;
     if (d.outside) {
       if (!inside) {
         inside = new Set<string>();

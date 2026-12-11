@@ -92,3 +92,41 @@ test('symboles : une classe door-<kind> par porte selon son type', () => {
     expect(svg.match(/class="door door-outside"/g)).toHaveLength(1);
   }
 });
+
+/** Contenu du premier groupe `door door-<kind>` du SVG. */
+function doorGroup(svg: string, kind: DoorKind): string {
+  const start = svg.indexOf(`class="door door-${kind}"`);
+  expect(start).toBeGreaterThan(-1);
+  const end = svg.indexOf('<g class="door', start + 10);
+  return svg.slice(start, end === -1 ? undefined : end);
+}
+
+test('murs fins (Sobre, Plan bleu) : secrète = mur continu par-dessus le halo du S, arche à montants épais', () => {
+  const lv = gen({ roomCount: 20, loopRate: 0.5, doorMix: mix(0, 20, 0, 20) }).levels[0]!;
+  for (const style of ['plain', 'blueprint'] as const) {
+    const svg = renderLevel(lv, 'portes', normalizeRender({ style }));
+    const s = doorGroup(svg, 'secret');
+    const halo = s.indexOf('class="secret-s-halo"');
+    const wallBand = s.indexOf('<rect x="0" y="0.43" width="1" height="0.15"');
+    const ink = s.indexOf('class="secret-s"');
+    // ordre : halo du S, puis mur (jamais entamé par le halo), puis trait du S
+    expect(halo).toBeGreaterThan(-1);
+    expect(wallBand).toBeGreaterThan(halo);
+    expect(ink).toBeGreaterThan(wallBand);
+    const posts = [...doorGroup(svg, 'arch').matchAll(/<rect [^>]*width="([\d.]+)" height="([\d.]+)"/g)];
+    expect(posts).toHaveLength(2);
+    for (const [, w, h] of posts) {
+      expect(Number(w)).toBeGreaterThanOrEqual(0.2);
+      expect(Number(h)).toBeGreaterThanOrEqual(0.7);
+    }
+  }
+});
+
+test('styles encre : secrète et arche inchangées', () => {
+  const lv = gen({ roomCount: 20, loopRate: 0.5, doorMix: mix(0, 20, 0, 20) }).levels[0]!;
+  const svg = renderLevel(lv, 'portes', normalizeRender({ style: 'ink-woven' }));
+  expect(doorGroup(svg, 'secret')).toContain('<rect x="0" y="0.35" width="1" height="0.3" fill="#000000"/></g>'
+    + '<g class="secret-s" fill="none" stroke-linecap="round"><path d="M0.66 0.3C0.6 0.2 0.35 0.2 0.35 0.36C0.35 0.52 0.65 0.47 0.65 0.64C0.65 0.81 0.39 0.81 0.33 0.7" stroke="#ffffff" stroke-width="0.22"/>');
+  expect(doorGroup(svg, 'arch')).toContain('<rect x="0" y="0.25" width="0.34" height="0.5" fill="#000000"/>');
+  expect(doorGroup(svg, 'secret')).not.toContain('secret-s-halo');
+});
