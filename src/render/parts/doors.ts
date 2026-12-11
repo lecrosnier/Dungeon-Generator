@@ -91,22 +91,19 @@ function doorParts(
       };
     case 'arch':
       return { under: '', rotated: posts, upright: '' };
-    case 'barricade':
-      // provisoire (3b) : trois planches en travers de l'ouverture, d'un mur à l'autre
-      return {
-        under: '',
-        rotated: `<g class="planks" stroke="${ink}" stroke-width="0.09" stroke-linecap="round">`
-          + `<path d="M0.1 0.36L0.9 0.32M0.1 0.52L0.9 0.5M0.1 0.68L0.9 0.66"/></g>`,
-        upright: '',
-      };
     case 'none':
+    case 'barricade':
+      // barricade : planches dessinées sous les murs par `barricadesSvg` ; ici, rien (zone de clic seulement)
       return { under: '', rotated: '', upright: '' };
   }
 }
 
 /**
- * Portes, selon leur type (§7.1) ; la porte extérieure (toujours normale) ajoute une flèche pointant vers
- * l'intérieur du donjon. `wall` : murs du style (mur continu des secrètes, montants des herses et arches).
+ * Portes, selon leur type (§7.1) ; la porte extérieure ajoute une flèche pointant vers l'intérieur du donjon
+ * (toujours normale dans un donjon taillé ; dans un mode de grotte, emplacement de passage dessiné selon son
+ * type, ouvert par défaut : flèche seule). Emplacement de passage (3b §7.2) : `none` ⇒ rien ; porte sur la
+ * première case, les autres cases étant barricadées par `barricadesSvg` (sous les murs). `wall` : murs du
+ * style (mur continu des secrètes, montants des herses et arches).
  * `interactive` (aperçu seulement) : `data-door`, zone de clic et info-bulle sur chaque porte intérieure.
  */
 export function doorsSvg(
@@ -120,9 +117,9 @@ export function doorsSvg(
   let out = '';
   for (const d of level.doors) {
     if (filter && !filter.has(pointKey(d.at))) continue;
-    // emplacement de passage vide : rien n'est dessiné (3b §7.2) ; la porte extérieure garde son dessin
+    // emplacement de passage vide : rien n'est dessiné (3b §7.2) ; la porte extérieure garde sa flèche
     if (d.kind === 'none' && !d.outside) continue;
-    const kind: DoorKind = d.outside ? 'normal' : d.kind;
+    const kind: DoorKind = d.outside && !d.passage ? 'normal' : d.kind;
     const { under, rotated, upright } = doorParts(kind, palette, wall);
     // porte dessinée dans le repère d'un mur horizontal, tournée de 90° pour un mur vertical
     const rot = d.orientation === 'h' ? '' : ' transform="rotate(90 0.5 0.5)"';
@@ -143,9 +140,11 @@ export function doorsSvg(
         + `<path d="M-0.4 -0.08H0.05V-0.28L0.42 0L0.05 0.28V0.08H-0.4z"/></g>`;
     }
     const cls = d.outside ? 'door door-outside' : kind === 'normal' ? 'door' : `door door-${kind}`;
-    // aperçu : porte intérieure cliquable sur toute sa case (zone transparente), info-bulle avec son type
+    // aperçu : porte intérieure cliquable sur toutes ses cases (zone transparente), info-bulle avec son type
+    const span = d.passage?.width ?? 1;
+    const size = d.orientation === 'h' ? `width="${span}" height="1"` : `width="1" height="${span}"`;
     const hit = interactive && !d.outside
-      ? { attr: ` data-door="${d.id}"`, zone: `<rect width="1" height="1" fill="transparent"/><title>${t('tooltip.door', { kind: t(`doorKind.${kind}`) })}</title>` }
+      ? { attr: ` data-door="${d.id}"`, zone: `<rect ${size} fill="transparent"/><title>${t('tooltip.door', { kind: t(`doorKind.${kind}`) })}</title>` }
       : { attr: '', zone: '' };
     out += `<g class="${cls}"${hit.attr} transform="translate(${d.at.x} ${d.at.y})">${hit.zone}${body}</g>`;
   }

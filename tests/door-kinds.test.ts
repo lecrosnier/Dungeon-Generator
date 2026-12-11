@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { DoorKind, GenerationParams, Level } from '../src/core/model';
+import type { Door, DoorKind, GenerationParams, Level } from '../src/core/model';
 import { normalizeDoorMix, normalizeParams } from '../src/core/params';
 import { generate } from '../src/gen/generate';
 import { normalizeRender } from '../src/render/options';
@@ -165,4 +165,82 @@ test('murs fins : en mur vertical, halo et trait du S tournés de 90°, en mur h
       expect(g.includes(turnedInk)).toBe(d.orientation === 'v');
     });
   }
+});
+
+/** Niveau dont la porte `id` reçoit le type `kind` (comme une retouche). */
+const withKind = (lv: Level, id: number, kind: DoorKind): Level =>
+  ({ ...lv, doors: lv.doors.map((d) => (d.id === id ? { ...d, kind } : d)) });
+const passageSlots = (lv: Level) => lv.doors.filter((d) => d.passage && !d.outside);
+/** Premier niveau Grottes avec un emplacement de largeur 2. */
+function caveWithWide(): { lv: Level; seed: string; wide: Door; narrow: Door } {
+  for (let i = 0; i < 50; i++) {
+    const seed = `passage${i}`;
+    const lv = generate(normalizeParams({ seed, roomShapes: 'caves', roomCount: 14 })).levels[0]!;
+    const wide = passageSlots(lv).find((d) => d.passage!.width === 2);
+    const narrow = passageSlots(lv).find((d) => d.passage!.width === 1);
+    if (wide && narrow) return { lv, seed, wide, narrow };
+  }
+  throw new Error('aucun emplacement de largeur 2');
+}
+
+test('kind none : aucun élément dessiné ; barricade : planches sur toute la largeur', () => {
+  // emplacements vides (défaut) : ni porte ni planches, dans un plan classique comme dans les grottes
+  const rect = gen({ roomCount: 20 }).levels[0]!;
+  expect(passageSlots(rect).length).toBeGreaterThan(0);
+  const { lv, seed, wide, narrow } = caveWithWide();
+  for (const [level, s] of [[rect, 'portes'], [lv, seed]] as const) {
+    const svg = renderLevel(level, s, normalizeRender({}), { interactive: true });
+    for (const d of passageSlots(level)) expect(svg).not.toContain(`data-door="${d.id}"`);
+    expect(svg).not.toContain('class="barricade"');
+    // seules les portes de salle et la porte extérieure (flèche d'entrée) ont un groupe
+    expect(svg.match(/<g class="door/g)).toHaveLength(level.doors.filter((d) => !d.passage || d.outside).length);
+  }
+  // barricade seule : planches sur toutes les cases, aucune porte (ni montants ni battant)
+  for (const d of [wide, narrow]) {
+    const svg = renderLevel(withKind(lv, d.id, 'barricade'), seed, normalizeRender({}), { interactive: true });
+    const group = svg.slice(svg.indexOf(`data-door="${d.id}"`), svg.indexOf('</g>', svg.indexOf(`data-door="${d.id}"`)));
+    expect(svg).toContain(`<g class="door door-barricade" data-door="${d.id}"`);
+    expect(group).not.toContain('0.82');
+    // zone de clic sur tout le passage
+    const zone = d.orientation === 'h' ? `width="${d.passage!.width}" height="1"` : `width="1" height="${d.passage!.width}"`;
+    expect(group).toContain(`<rect ${zone} fill="transparent"/>`);
+    const bars = [...svg.matchAll(/<g class="barricade" data-cells="(\d+)" transform="translate\((-?\d+) (-?\d+)\)/g)];
+    expect(bars.map((m) => [Number(m[1]), Number(m[2]), Number(m[3])])).toEqual([[d.passage!.width, d.at.x, d.at.y]]);
+  }
+  // largeur 1 : la porte seule, sans planches
+  const one = renderLevel(withKind(lv, narrow.id, 'portcullis'), seed, normalizeRender({}));
+  expect(one).toContain('class="door door-portcullis"');
+  expect(one).not.toContain('class="barricade"');
+});
+
+test('modes de grotte : entrée ouverte par défaut (flèche seule), dessinée selon son type une fois retouchée', () => {
+  const { lv, seed } = caveWithWide();
+  const out = lv.doors.find((d) => d.outside)!;
+  expect(out.kind).toBe('none');
+  const groupOf = (svg: string) => svg.slice(svg.indexOf('class="door door-outside"'), svg.indexOf('</g></g>', svg.indexOf('class="door door-outside"')));
+  const open = groupOf(renderLevel(lv, seed, normalizeRender({})));
+  expect(open).toContain('entry-arrow');
+  expect(open).not.toContain('<rect x="0.02"');
+  const closed = groupOf(renderLevel(withKind(lv, out.id, 'normal'), seed, normalizeRender({})));
+  expect(closed).toContain('entry-arrow');
+  expect(closed).toContain('<rect x="0.02"');
+});
+
+test.each(['ink-woven', 'ink-chaotic', 'plain', 'blueprint'] as const)('%s : porte de passage et barricade présentes, déterministes', (style) => {
+  const { lv, seed, wide, narrow } = caveWithWide();
+  const level = withKind(withKind(lv, wide.id, 'normal'), narrow.id, 'barricade');
+  const o = normalizeRender({ style });
+  const svg = renderLevel(level, seed, o);
+  expect(renderLevel(level, seed, o)).toBe(svg);
+  expect(svg).toContain('class="door door-barricade"');
+  // porte normale de largeur 2 : la porte, plus une barricade d'une case ; barricade seule d'une case
+  expect(svg.match(/<g class="barricade"/g)).toHaveLength(2);
+  for (const m of svg.matchAll(/<g class="barricade"[^>]*>(.*?)<\/g>/g)) {
+    expect(m[1]).toMatch(/<path /);
+    for (const n of m[0].matchAll(/ d="([^"]*)"/g)) expect(n[1]).not.toMatch(/\d\.\d{3,}/);
+  }
+  // les planches ne sont pas dessinées comme le mur (contour encré de planches, pas un aplat de mur)
+  const wallW = svg.match(/class="walls"[^>]* stroke-width="([\d.]+)"/)![1];
+  const plankG = svg.match(/<g class="barricade"[^>]*>/)![0];
+  expect(plankG).not.toContain(`stroke-width="${wallW}"`);
 });

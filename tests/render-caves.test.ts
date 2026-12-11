@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { pointKey, type Point } from '../src/core/geometry';
-import type { GenerationParams, Level } from '../src/core/model';
+import type { Door, DoorKind, GenerationParams, Level } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { hashString } from '../src/core/rng';
 import { caveShape, shapeCells, shapeLabelCell } from '../src/core/shapes';
@@ -26,10 +26,19 @@ function organicSet(level: Level): Set<string> {
 
 /**
  * Suites de segments de mur alignés sur une ligne de grille (x ou y entier), d'au moins `min` de long, qui ne
- * bordent aucune case de sol taillée (salle non grotte, galerie, porte de salle).
+ * bordent aucune case de sol taillée (salle non grotte, galerie, porte de salle), hors des jambages droits des
+ * emplacements de passage (passage et une case de part et d'autre, fondu d'une demi-case compris) : un segment
+ * qui y entre peut se prolonger dans un boyau droit.
  */
 function gridAlignedCaveRuns(level: Level, g: RenderGeometry, min: number): string[] {
   const organic = organicSet(level);
+  const jambs = level.doors.filter((d) => d.passage).map((d) => {
+    const w = d.passage!.width;
+    return d.orientation === 'h'
+      ? { x0: d.at.x - 1.5, x1: d.at.x + w + 1.5, y0: d.at.y - 1.5, y1: d.at.y + 2.5 }
+      : { x0: d.at.x - 1.5, x1: d.at.x + 2.5, y0: d.at.y - 1.5, y1: d.at.y + w + 1.5 };
+  });
+  const inJamb = (a: Point, b: Point) => jambs.some((r) => [a, b].some((p) => p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1));
   const carved = (x: number, y: number) => g.isFloor(x, y) && !organic.has(`${x},${y}`);
   const bad: string[] = [];
   for (const lp of g.contours) {
@@ -40,7 +49,7 @@ function gridAlignedCaveRuns(level: Level, g: RenderGeometry, min: number): stri
       const horizontal = a.y === b.y && Number.isInteger(a.y);
       if (!vertical && !horizontal) continue;
       const len = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
-      if (len < min) continue;
+      if (len < min || inJamb(a, b)) continue;
       let touchesCarved = false;
       if (vertical) {
         for (let y = Math.floor(Math.min(a.y, b.y)); y < Math.max(a.y, b.y); y++) if (carved(a.x - 1, y) || carved(a.x, y)) touchesCarved = true;
@@ -311,4 +320,101 @@ test('performance : Caverne rooms=46, renderLevel < 300 ms en Node', () => {
     expect(performance.now() - t0).toBeLessThan(300);
   }
   expect(best).toBeLessThan(300);
+});
+
+/** Premier niveau Grottes (graines passage0…) qui a un emplacement de boyau de largeur 2. */
+function wideSlotLevel(): { level: Level; seed: string; door: Door } {
+  for (let i = 0; i < 50; i++) {
+    const seed = `passage${i}`;
+    const level = levelOf(seed, { roomShapes: 'caves', roomCount: 14 });
+    const door = level.doors.find((d) => d.passage && !d.outside && d.passage.width === 2);
+    if (door) return { level, seed, door };
+  }
+  throw new Error('aucun emplacement de largeur 2');
+}
+const withKind = (level: Level, id: number, kind: DoorKind): Level =>
+  ({ ...level, doors: level.doors.map((d) => (d.id === id ? { ...d, kind } : d)) });
+
+/** Abscisses (le long de la ligne de porte) où les murs coupent la droite médiane d'une rangée de l'emplacement. */
+function wallCrossings(g: RenderGeometry, d: Door, row: number): number[] {
+  const h = d.orientation === 'h';
+  const along = (p: Point) => (h ? p.x : p.y), across = (p: Point) => (h ? p.y : p.x);
+  const line = across(d.at) + row + 0.5;
+  const lo = along(d.at) - 0.5, hi = along(d.at) + d.passage!.width + 0.5;
+  const out: number[] = [];
+  for (const lp of g.contours) {
+    for (let i = 0; i < lp.length; i++) {
+      const a = lp[i]!, b = lp[(i + 1) % lp.length]!;
+      if ((across(a) - line) * (across(b) - line) >= 0) continue;
+      const t = (line - across(a)) / (across(b) - across(a));
+      const x = along(a) + t * (along(b) - along(a));
+      if (x > lo && x < hi) out.push(Math.round(x * 100) / 100);
+    }
+  }
+  return out.sort((u, v) => u - v);
+}
+
+/** Nombres du premier groupe `<g class="<cls>" transform="translate(x y)…">` : translation et abscisses locales du tracé. */
+function groupAt(svg: string, cls: string, at: Point): string | null {
+  const re = new RegExp(`<g class="${cls}"[^>]* transform="translate\\(${at.x} ${at.y}\\)[^"]*"[^>]*>`);
+  const m = re.exec(svg);
+  if (!m) return null;
+  const end = svg.indexOf('</g>', m.index);
+  return svg.slice(m.index, end);
+}
+function plankXs(group: string): number[] {
+  const xs: number[] = [];
+  for (const m of group.matchAll(/ d="([^"]*)"/g)) {
+    const nums = m[1]!.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+    for (let i = 0; i < nums.length; i += 2) xs.push(nums[i]!);
+  }
+  return xs;
+}
+
+test('passage largeur 2 : porte + barricade couvrent exactement les 2 cases ; les deux bords touchent le contour', () => {
+  const { level, seed, door } = wideSlotLevel();
+  const ax = door.orientation === 'h' ? { x: 1, y: 0 } : { x: 0, y: 1 };
+  const g = buildGeometry(level);
+  const start = door.orientation === 'h' ? door.at.x : door.at.y;
+  // jambages : les murs coupent la rangée de l'emplacement exactement aux deux bords du passage
+  expect(wallCrossings(g, door, 0)).toEqual([start, start + 2]);
+  for (const style of STYLE_IDS) {
+    const wall = { ink: 0.3, plain: 0.15 }[style.startsWith('ink') ? 'ink' : 'plain'];
+    const svg = renderLevel(withKind(level, door.id, 'locked'), seed, normalizeRender({ style }));
+    // porte sur la première case, barricade sur la seconde
+    expect(svg).toMatch(new RegExp(`<g class="door door-locked" transform="translate\\(${door.at.x} ${door.at.y}\\)"`));
+    const bar = groupAt(svg, 'barricade', { x: door.at.x + ax.x, y: door.at.y + ax.y });
+    expect(bar, style).not.toBeNull();
+    // planches d'une paroi à l'autre : bouts cachés sous le montant de la porte et sous le mur d'en face
+    const xs = plankXs(bar!);
+    expect(Math.min(...xs)).toBeLessThan(0);
+    expect(Math.min(...xs)).toBeGreaterThan(-wall / 2);
+    expect(Math.max(...xs)).toBeGreaterThan(1);
+    expect(Math.max(...xs)).toBeLessThan(1 + wall / 2);
+    // barricade sous les murs (ses bouts y disparaissent), porte par-dessus
+    expect(svg.indexOf('class="barricade"')).toBeLessThan(svg.indexOf('class="walls"'));
+  }
+});
+
+test('jambages : autour d’un emplacement de grotte, les sommets du contour sont sur les bords de case', () => {
+  let checked = 0;
+  for (const seed of ['passage0', 'passage1', 'passage2']) {
+    for (const mode of ['caves', 'cavern'] as const) {
+      const level = levelOf(seed, { roomShapes: mode, roomCount: 14 });
+      const g = buildGeometry(level);
+      for (const d of level.doors) {
+        if (!d.passage || !g.organic.has(pointKey(d.at))) continue;
+        const start = d.orientation === 'h' ? d.at.x : d.at.y;
+        // rangée de la porte : exactement les deux parois du passage
+        if (!d.outside) expect(wallCrossings(g, d, 0), `${seed} ${mode} ${d.id}`).toEqual([start, start + d.passage.width]);
+        // rangées voisines (jambages sur une case de part et d'autre) : murs sur des bords de case, à la
+        // simplification du tracé près (un sommet de début de jambage peut être fondu, écart ≤ 0,03)
+        for (const row of [-1, 1]) {
+          for (const x of wallCrossings(g, d, row)) expect(Math.abs(x - Math.round(x)), `${seed} ${mode} ${d.id} rangée ${row}`).toBeLessThanOrEqual(0.03);
+        }
+        checked++;
+      }
+    }
+  }
+  expect(checked).toBeGreaterThan(10);
 });

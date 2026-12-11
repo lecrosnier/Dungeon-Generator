@@ -260,20 +260,31 @@ export function organicGeometry(
     }
   }
 
-  const loops = march(field, NX, NY, X0, Y0).map((lp) => roundLoop(simplify(lp)));
+  // Coins des jambages gardés tels quels : la simplification ne doit pas fondre un jambage dans la paroi voisine.
+  const rects = pins.map(pinRect);
+  const pinned = (p: Point) => rects.some((r) => p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1);
+  const loops = march(field, NX, NY, X0, Y0).map((lp) => roundLoop(simplify(lp, pinned)));
   return { loops: loops.filter((lp) => lp.length >= 3), partial };
+}
+
+/**
+ * Rectangle (en cases, repère du plan) : le passage et une case de part et d'autre dans son sens ; le long de la
+ * porte, une demi-case de roche au-delà de chaque paroi (assez pour les jambages, sans redresser une bouche de
+ * galerie ou une paroi voisine).
+ */
+function pinRect(pin: OrganicPin): { x0: number; x1: number; y0: number; y1: number } {
+  const { x, y } = pin.at;
+  return pin.orientation === 'h' // porte le long de x : passage vertical
+    ? { x0: x - 0.5, x1: x + pin.width + 0.5, y0: y - 1, y1: y + 2 }
+    : { x0: x - 1, x1: x + 2, y0: y - 0.5, y1: y + pin.width + 0.5 };
 }
 
 function applyPin(
   pin: OrganicPin, field: Float64Array, NX: number, NY: number, X0: number, Y0: number,
   cell: (x: number, y: number) => number,
 ): void {
-  // Rectangle (en cases) : le passage et une case de part et d'autre dans son sens, parois comprises.
-  const ax = pin.at.x - X0, ay = pin.at.y - Y0;
-  const along = pin.orientation === 'h'; // porte le long de x : passage vertical
-  const r = along
-    ? { x0: ax - 1, x1: ax + pin.width + 1, y0: ay - 1, y1: ay + 2 }
-    : { x0: ax - 1, x1: ax + 2, y0: ay - 1, y1: ay + pin.width + 1 };
+  const a = pinRect(pin);
+  const r = { x0: a.x0 - X0, x1: a.x1 - X0, y0: a.y0 - Y0, y1: a.y1 - Y0 };
   const i0 = Math.max(0, Math.floor((r.x0 - PIN_FADE) * SUB)), i1 = Math.min(NX - 1, Math.ceil((r.x1 + PIN_FADE) * SUB));
   const j0 = Math.max(0, Math.floor((r.y0 - PIN_FADE) * SUB)), j1 = Math.min(NY - 1, Math.ceil((r.y1 + PIN_FADE) * SUB));
   for (let j = j0; j <= j1; j++) {
@@ -368,8 +379,11 @@ function march(field: Float64Array, NX: number, NY: number, X0: number, Y0: numb
   return loops;
 }
 
-/** Douglas-Peucker sur une boucle fermée (pile explicite). */
-function simplify(lp: readonly Point[]): Point[] {
+/**
+ * Douglas-Peucker sur une boucle fermée (pile explicite), à SIMPLIFY près ; les sommets `pinned` qui ne sont pas alignés avec leurs deux voisins (coins
+ * des jambages) sont toujours gardés.
+ */
+function simplify(lp: readonly Point[], pinned: (p: Point) => boolean): Point[] {
   const n = lp.length;
   if (n < 4) return [...lp];
   // coupe : premier point et le plus éloigné de lui
@@ -381,6 +395,12 @@ function simplify(lp: readonly Point[]): Point[] {
   const keep = new Uint8Array(n);
   keep[0] = 1;
   keep[far] = 1;
+  for (let i = 0; i < n; i++) {
+    const p = lp[i]!;
+    if (!pinned(p)) continue;
+    const a = lp[(i - 1 + n) % n]!, b = lp[(i + 1) % n]!;
+    if (Math.abs((p.x - a.x) * (b.y - p.y) - (p.y - a.y) * (b.x - p.x)) > 1e-6) keep[i] = 1;
+  }
   const stack: [number, number][] = [[0, far], [far, n]];
   while (stack.length) {
     const [s, e] = stack.pop()!;

@@ -6,6 +6,7 @@ import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from './fontData';
 import { f } from './fmt';
 import { buildGeometry } from './geometry';
 import type { RenderOptions } from './options';
+import { barricadesSvg } from './parts/barricade';
 import { doorsSvg } from './parts/doors';
 import { floorPathD } from './parts/floor';
 import { gridSvg } from './parts/grid';
@@ -61,6 +62,8 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     zoneBoundariesSvg(level, geom, palette.grid, req.floorFilter),
     style.overlay?.(ctx) ?? '',
     req.retouches ? pillarsSvg(level, req.retouches.pillars, palette, req.floorFilter) : '',
+    // planches des passages sous les murs, qui en cachent les bouts (3b §7.2)
+    barricadesSvg(level, palette, req.floorFilter, style.wall),
     wallsPath(geom, base.fork('walls'), { ...style.wall, color: palette.ink }),
     req.interactive ? roomZonesSvg(level, req.retouches?.pillars ?? []) : '',
     doorsSvg(level, palette, req.floorFilter, style.wall, req.interactive),
