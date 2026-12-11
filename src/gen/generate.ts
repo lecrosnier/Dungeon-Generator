@@ -1,4 +1,4 @@
-import type { Dungeon, GenerationParams, GenerationWarning } from '../core/model';
+import { CAVE_MODES, type Dungeon, type GenerationParams, type GenerationWarning } from '../core/model';
 import { normalizeParams } from '../core/params';
 import { hashString, Rng } from '../core/rng';
 import { KindChooser } from './connectionKind';
@@ -6,6 +6,7 @@ import { assignDoorKinds } from './doorKinds';
 import { finalize } from './finalize';
 import { growLayout, workAreaSide, type Draft } from './layout';
 import { addLoops } from './loops';
+import { caveWorkAreaSide, growCaves } from './caves/chain';
 
 /** Tentatives de croissance : la zone est agrandie de 25 % à chaque nouvelle tentative (§5.5, étape 3). */
 const ATTEMPTS = 4;
@@ -20,6 +21,8 @@ export function generate(input: GenerationParams): Dungeon {
   const planned = Math.round(params.loopRate * params.roomCount);
   const target = params.corridorCount === 'auto' ? null : params.corridorCount;
 
+  if (CAVE_MODES.has(params.roomShapes)) return finish(params, root, growCaveAttempts(params, root), null);
+
   let best: { draft: Draft; kinds: KindChooser } | null = null;
   for (let k = 0; k < ATTEMPTS; k++) {
     const side = Math.round(base * GROWTH_FACTOR ** k);
@@ -32,7 +35,32 @@ export function generate(input: GenerationParams): Dungeon {
   if (!best) throw new Error('unreachable');
   const { draft, kinds } = best;
   addLoops(root.fork('loops'), draft, planned, kinds);
+  return finish(params, root, draft, target);
+}
 
+/**
+ * Modes de grotte (3b §5) : le flux `caves` remplace `layout` ; mêmes tentatives, zone agrandie de 25 %
+ * à chaque nouvelle tentative. Les boucles sont posées par la croissance des grottes elle-même.
+ */
+function growCaveAttempts(params: GenerationParams, root: Rng): Draft {
+  const base = caveWorkAreaSide(params.roomCount, params.bigRooms, params.bigRoomSize);
+  let best: Draft | null = null;
+  for (let k = 0; k < ATTEMPTS; k++) {
+    const side = Math.round(base * GROWTH_FACTOR ** k);
+    // Mixte et Caverne : croissance du chapelet en attendant leurs générateurs (tâches 4 et 5).
+    const draft = growCaves(root.fork(k === 0 ? 'caves' : `caves#${k + 1}`), params, side, { carvedRatio: 0 });
+    if (!best || draft.rooms.length > best.rooms.length) best = draft;
+    if (draft.rooms.length >= params.roomCount) break;
+  }
+  if (!best) throw new Error('unreachable');
+  return best;
+}
+
+/**
+ * Avertissements, finalisation et types de portes. `target` : nombre de couloirs visé (null : auto, ou
+ * modes de grotte, où « Nombre de couloirs » est ignoré et `corridors-off` jamais émis).
+ */
+function finish(params: GenerationParams, root: Rng, draft: Draft, target: number | null): Dungeon {
   const warnings: GenerationWarning[] = [];
   if (draft.rooms.length < params.roomCount) {
     warnings.push({ code: 'rooms-short', placed: draft.rooms.length, requested: params.roomCount });
@@ -41,7 +69,7 @@ export function generate(input: GenerationParams): Dungeon {
   if (target !== null && Math.abs(corridors - target) > 1) {
     warnings.push({ code: 'corridors-off', actual: corridors, target });
   }
-  if (params.roundRooms !== 'auto') {
+  if (params.roundRooms !== 'auto' && !CAVE_MODES.has(params.roomShapes)) {
     const rounds = draft.rooms.filter((r) => r.shape.kind === 'round').length;
     if (rounds < params.roundRooms) warnings.push({ code: 'round-short', placed: rounds, requested: params.roundRooms });
   }

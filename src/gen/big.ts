@@ -5,6 +5,9 @@ import type { DraftRoom } from './layout';
 
 /** Genres des grandes salles taillées du mode Variées (et du Mixte), équiprobables (3b §5.7). */
 const BIG_VARIED_KINDS = ['rect', 'round', 'octagon', 'cross'] as const;
+/** Grande grotte des modes de grotte (3b §5.7, forme 5.1 à l'échelle) : rayon moyen et nombre de cases minimal. */
+const BIG_CAVE_RADIUS = { large: [6, 7], xlarge: [8, 10] } as const;
+export const BIG_CAVE_MIN_CELLS = { large: 100, xlarge: 170 } as const;
 /** Part finale de la croissance sur laquelle les grandes salles sont tentées. */
 const BIG_SPAN = 1 / 3;
 
@@ -55,6 +58,17 @@ export class BigRoomPlanner {
   shape(mode: 'rect' | 'varied'): RoomShape {
     const kind = mode === 'rect' ? 'rect' : this.rng.pick(BIG_VARIED_KINDS);
     return makeBigShape(kind, this.rng, this.size);
+  }
+
+  /** Rayon moyen d'une grande grotte (un tirage) : 6–7 cases (grande), 8–10 (très grande). */
+  caveRadius(): number {
+    const [lo, hi] = BIG_CAVE_RADIUS[this.size];
+    return lo + (hi - lo) * this.rng.next();
+  }
+
+  /** Nombre de cases minimal d'une grande grotte de la taille demandée. */
+  get caveMinCells(): number {
+    return BIG_CAVE_MIN_CELLS[this.size];
   }
 
   /** Enregistre une grande salle posée. */

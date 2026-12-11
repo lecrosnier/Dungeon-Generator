@@ -1,5 +1,5 @@
 import { pointKey, type Point, type Rect } from '../src/core/geometry';
-import type { Dungeon, GenerationParams, Level } from '../src/core/model';
+import type { Door, Dungeon, GenerationParams, Level } from '../src/core/model';
 import { shapeBounds, shapeCells, shapeDoorSlots } from '../src/core/shapes';
 
 const N4: readonly Point[] = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }];
@@ -142,7 +142,8 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
       const hit = neighbours.find((x) => x.o!.kind === want.kind && x.o!.id === want.id);
       if (!hit) errors.push(`${label} : porte ${doorId} non voisine de ${ownerName(want)}`);
       else if (!across.includes(hit.n)) errors.push(`${label} : porte ${doorId} d'orientation incohérente`);
-      if (want.kind === 'room' && !slotsOf.get(want.id)?.has(pointKey(dr.at))) {
+      // Une grotte n'a pas d'emplacement de porte : seule la porte extérieure la touche (contrôlée plus bas).
+      if (want.kind === 'room' && roomById.get(want.id)?.shape.kind !== 'cave' && !slotsOf.get(want.id)?.has(pointKey(dr.at))) {
         errors.push(`${label} : porte ${doorId} hors des emplacements de porte de la salle ${want.id}`);
       }
     }
@@ -225,6 +226,7 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
   if (entrance && out) {
     const r = shapeBounds(entrance.shape);
     checkDoor(out.id, [room(entrance.id)], 'porte extérieure');
+    if (entrance.shape.kind === 'cave') checkCaveEntrance(entrance.id, out, at, errors);
     const touches = {
       n: r.y === b.y + 1,
       s: r.y + r.h === b.y + b.h - 1,
@@ -285,7 +287,30 @@ function countBends(path: readonly Point[]): number {
   return bends;
 }
 
-/** Boyau : au moins une case, cases 4-connexes, 1 à 2 cases de large (aucun bloc 3×3 de ses cases). */
+/**
+ * Entrée d'un mode de grotte (3b §5.4) : la porte extérieure ferme le bout d'un court boyau d'une case de
+ * large, creusé dans la grotte d'entrée : la case de sol derrière la porte et la suivante vers l'intérieur
+ * appartiennent à la grotte d'entrée et n'ont, de part et d'autre (perpendiculairement), que de la roche.
+ */
+function checkCaveEntrance(entranceId: number, out: Door, at: (c: Point) => Owner | undefined, errors: string[]): void {
+  const inward = N4.find((n) => { const o = at(add(out.at, n)); return o?.kind === 'room' && o.id === entranceId; });
+  if (!inward) return; // déjà signalé par checkDoor
+  const side: Point = { x: inward.y, y: inward.x };
+  const back: Point = { x: -side.x, y: -side.y };
+  let c = add(out.at, inward);
+  for (let i = 0; i < 2; i++) {
+    const o = at(c);
+    if (o?.kind !== 'room' || o.id !== entranceId) return void errors.push(`porte extérieure : boyau d'entrée trop court en ${fmt(c)}`);
+    if (at(add(c, side)) || at(add(c, back))) errors.push(`porte extérieure : boyau d'entrée plus large qu'une case en ${fmt(c)}`);
+    c = add(c, inward);
+  }
+}
+
+/**
+ * Boyau : au moins une case, cases 4-connexes, 1 à 2 cases de large. Largeur : chaque case du boyau a au
+ * moins un côté hors du boyau (roche ou salle) ; un boyau droit fait donc au plus 2 cases de large, un
+ * boyau en biais au plus deux diagonales (escalier simple), et aucune case n'est « intérieure ».
+ */
 function checkTunnelShape(id: number, cells: readonly Point[], errors: string[]): void {
   if (cells.length === 0) return void errors.push(`boyau ${id} vide`);
   const set = new Set(cells.map(pointKey));
@@ -299,7 +324,7 @@ function checkTunnelShape(id: number, cells: readonly Point[], errors: string[])
     }
   }
   if (seen.size !== set.size) errors.push(`boyau ${id} discontinu`);
-  const wide = cells.find((c) => [0, 1, 2].every((dy) => [0, 1, 2].every((dx) => set.has(pointKey({ x: c.x + dx, y: c.y + dy })))));
+  const wide = cells.find((c) => N4.every((n) => set.has(pointKey(add(c, n)))));
   if (wide) errors.push(`boyau ${id} plus large que deux cases en ${fmt(wide)}`);
 }
 

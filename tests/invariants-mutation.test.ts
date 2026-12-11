@@ -293,3 +293,44 @@ describe('grottes : invariants étendus', () => {
       .toEqual(expect.arrayContaining([expect.stringMatching(/couloir 2 et salle 3 8-voisins|salle 3 et couloir 2 8-voisins/)]));
   });
 });
+
+describe('grottes : largeur des boyaux et entrée (tâche 3)', () => {
+  test('mutations : boyau en biais de trois diagonales (aucun bloc 3×3) ⇒ plus large que deux cases', () => {
+    // Escalier de trois cases d'épaisseur entre la grotte 3 (x 8–12) et la grotte 4 (x 17–21).
+    const band = [13, 14, 15, 16].flatMap((x) => [0, 1, 2].map((k) => ({ x, y: 7 + (x - 13) + k })));
+    expect(mutateCave((l) => { tunnel(l).cells = band; }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/boyau 2 plus large que deux cases/)]));
+    // Escalier simple (deux diagonales) : accepté.
+    const stair = [13, 14, 15, 16].flatMap((x) => [0, 1].map((k) => ({ x, y: 7 + (x - 13) + k })));
+    expect(mutateCave((l) => { tunnel(l).cells = stair; })).toEqual([]);
+  });
+
+  const entryParams = normalizeParams({ seed: 'entree', roomShapes: 'caves', entrance: 'edge-s' });
+  /** Grotte d'entrée seule : corps 6×5 et boyau d'entrée d'une case de large jusqu'au bord sud. */
+  const entryDungeon = (extra: { x: number; y: number }[] = [], tail = [15, 16, 17, 18]): Dungeon => ({
+    generatorVersion: 2,
+    params: entryParams,
+    warnings: [],
+    levels: [{
+      index: 0,
+      bounds: { x: 0, y: 0, w: 20, h: 20 },
+      rooms: [{ id: 1, shape: caveShape([...block(4, 9, 10, 14), ...tail.map((y) => ({ x: 6, y })), ...extra]), role: 'entrance', depth: 0 }],
+      corridors: [],
+      doors: [{ id: 1, at: { x: 6, y: 19 }, orientation: 'h', kind: 'normal', outside: true }],
+      connections: [],
+    }],
+  });
+  test('entrée de grotte : boyau d’une case jusqu’au bord, porte au bout (valide)', () => {
+    expect(checkInvariants(entryDungeon(), entryParams)).toEqual([]);
+  });
+  test('mutations : boyau d’entrée élargi ou trop court', () => {
+    expect(checkInvariants(entryDungeon([{ x: 7, y: 18 }]), entryParams))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/boyau d'entrée plus large qu'une case/)]));
+    expect(checkInvariants(entryDungeon([], [15]), entryParams))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/porte extérieure : porte 1 non voisine de salle 1/)]));
+    // Grotte collée au bord (pas de boyau) : le corps touche la porte.
+    const flat: Dungeon = entryDungeon([...block(4, 9, 15, 18)], []);
+    expect(checkInvariants(flat, entryParams))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/boyau d'entrée plus large qu'une case/)]));
+  });
+});
