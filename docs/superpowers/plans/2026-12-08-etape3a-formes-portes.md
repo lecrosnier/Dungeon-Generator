@@ -18,6 +18,7 @@
 - Même `(params, retouches, options de rendu, requête)` ⇒ SVG identique octet pour octet ; nombres à 2 décimales au plus (`f()` de `src/render/fmt.ts`).
 - Tout texte visible via `t()` ; identifiants en anglais, textes en français.
 - Valeurs de la spec : formes Variées rectangle 50 %, ronde 15 %, octogonale 15 %, L 10 %, croix 10 % ; ronde diamètre 5, 7 ou 9 ; octogone carré 5–9, coupe k = round(côté / 3) ; L englobant 5–8, bras ≥ 2 ; croix englobant 5–9, bras ≥ 3 ; piliers dès 5×5, ~0,5 case, un toutes les 2 cases, à 1 case des murs ; cycle de porte normale → verrouillée → secrète → herse → arche ; lettres `n l s p a` ; défauts : `shapes=rect`, `round=auto`, `dl=ds=dp=da=0`.
+- Erratum (revue finale) : ronde diamètre 7 ou 9 (décision au point d'arrêt) et coupe k = max(1, round(côté·0,29) − 1) (ruling R3) ; disposition des piliers : voir la spec §6.
 - Performance : 60 salles Variées + piliers dans 10 salles : `renderLevel` < 150 ms dans le navigateur (< 300 ms en Node), page PDF < 1 s.
 - Commits en français, terminés par `Co-Authored-By: <modèle qui a écrit le commit> <noreply@anthropic.com>`.
 

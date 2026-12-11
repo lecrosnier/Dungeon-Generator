@@ -63,7 +63,7 @@ Toutes les formes s'inscrivent dans un rectangle englobant de cases ; une case e
 
 - **Rectangle** : 3 à 8 de côté (actuel).
 - **Ronde** : diamètre impair d = 7 ou 9 cases (décision au point d'arrêt : plus de 5 ; impair pour qu'une porte tombe au milieu de chaque côté). Contour exact : cercle de rayon d/2 centré sur le rectangle englobant d×d, donc tangent au bord extérieur des cases du milieu de chaque côté. Cases de la salle (occupation, collisions) : celles dont le centre est dans ce cercle. Les morceaux de ces cases qui dépassent du cercle sont dessinés comme de la roche ; le sol et la grille sont découpés au cercle.
-- **Octogonale** : carré de 5 à 9 ; les coins sont retirés en escalier (triangles de k cases, k ≈ un tiers du côté) pour l'occupation ; le contour exact est la diagonale qui passe par les coins extérieurs des marches, et la moitié de case coupée est dessinée comme de la roche.
+- **Octogonale** : carré de 5 à 9 ; les coins sont retirés en escalier (triangles de k cases, k = max(1, round(côté × 0,29) − 1), soit 1 pour 5 à 8 et 2 pour 9 : ruling R3, qui approche un octogone régulier) pour l'occupation ; le contour exact est la diagonale qui passe par les coins extérieurs des marches, et la moitié de case coupée est dessinée comme de la roche.
 - **En L** : rectangle englobant de 5 à 8 ; une encoche rectangulaire retirée dans un coin (chaque bras ≥ 2 cases de large).
 - **En croix** : rectangle englobant de 5 à 9 ; quatre encoches retirées aux coins (bras ≥ 3 cases de large).
 
@@ -76,7 +76,7 @@ Les règles du générateur restent celles de l'étape 1 sur les cases : une cas
 Chaque forme fournit ses **emplacements de porte** : cases de mur adjacentes (4-voisinage) à une case de la salle, avec la direction sortante sur un axe. Une porte n'est posée que sur un mur droit :
 - rectangle : tout le long des côtés, hors coins (actuel) ;
 - ronde : les cases du milieu de chaque côté du rectangle englobant, là où le cercle touche la grille ;
-- octogonale : les côtés droits (pas les pans coupés) ;
+- octogonale : la partie entièrement droite de chaque côté seulement, positions k + 1 à côté − k − 2 (jamais sur un pan coupé ni contre une case à demi coupée) ;
 - L et croix : les côtés droits extérieurs des bras.
 
 ### 5.4 Salles rondes en nombre imposé
@@ -97,9 +97,10 @@ Paramètre « Salles rondes » : **Auto** ou un **nombre N** (0 à nombre de sal
 ## 6. Piliers
 
 - **Sélection** : un clic sur une salle dans l'aperçu ajoute des piliers, un second clic les retire. Plusieurs salles possibles. Curseur « main » et info-bulle au survol (« Ajouter des piliers » / « Retirer les piliers »).
-- **Salle trop petite** : en dessous de 5×5 (rectangle englobant), le clic ne fait rien et l'info-bulle dit « Salle trop petite pour des piliers ».
+- **Salle trop petite** : quand la disposition ci-dessous ne donne aucun pilier (rectangle englobant de moins de 5×5, L dont les bras font 2 cases, ou piliers tous retirés par les portes et le cartouche), le clic ne fait rien et l'info-bulle dit « Salle trop petite pour des piliers ». Ce qui est proposé au survol correspond donc toujours à ce qui est dessiné.
 - **Disposition automatique** (déterministe, sans aléa) :
-  - rectangle et formes à angles droits : une rangée de piliers le long du grand axe si le petit côté vaut 5 ou 6, deux rangées au-delà ; piliers sur les centres de cases, un toutes les 2 cases, à 1 case des murs ;
+  - rectangle : piliers sur les centres de cases, à 1 case des murs (les 8 voisines de la case du pilier sont dans la salle). Une seule rangée au milieu si le petit côté vaut 5 ; à partir de 6, deux rangées aux cases 1 et petit côté − 2 (sur des centres de cases, une rangée unique ne serait pas symétrique pour 6). Le long du grand axe de n cases (ruling R7) : parmi les cases 1 à n − 2, l'ensemble symétrique dont les écarts entre voisins valent tous 2 ou 3, avec le plus de piliers ; à égalité, les piliers au plus près des murs (5 ⇒ 1, 3 ; 6 ⇒ 1, 4 ; 7 ⇒ 1, 3, 5 ; 8 ⇒ 2, 5 ; 9 ⇒ 1, 3, 5, 7) ;
+  - L et croix : la même grille posée sur chaque partie rectangulaire de la forme (pour un L, ses deux bandes pleines : toute la largeur hors des rangées de l'encoche, toute la hauteur hors de ses colonnes ; pour une croix, sa barre horizontale et sa barre verticale), une partie de 3 cases de large recevant une rangée au milieu ; seuls les piliers à 1 case des murs de la salle sont gardés. La partie qui donne le plus de piliers passe d'abord ; une partie suivante n'ajoute que ses piliers distincts et non collés (moins de 2 cases d'écart sur les deux axes) à ceux déjà posés, pour que les grilles ne s'entassent pas au croisement des bras. Deux parties à égalité (forme symétrique selon la diagonale) sont traitées symétriquement. La disposition suit ainsi les symétries de la forme (les deux axes pour une croix) ; seul un L à bras de 2 cases n'a aucun pilier ;
   - ronde et octogonale : un cercle de piliers à mi-chemin entre le centre et le mur, 6 ou 8 selon la taille ;
   - jamais sur une case de cartouche, ni sur une case adjacente à une porte.
 - **Dessin** : petit carré ou disque plein (environ 0,5 case), couleur d'encre du style (bleu foncé pour le Plan bleu), dans tous les styles et tous les exports.
@@ -112,7 +113,7 @@ Paramètre « Salles rondes » : **Auto** ou un **nombre N** (0 à nombre de sal
 
 Normale (actuel), **verrouillée**, **secrète**, **herse**, **arche** (passage ouvert sans battant). Symboles dans la convention des plans OSR (choix du concepteur, validés au point d'arrêt) :
 - verrouillée : la porte normale avec une petite marque de serrure (trou de serrure ou cadenas stylisé) ;
-- secrète : le mur dessiné continu à travers l'ouverture, avec une lettre « S » à cheval sur le mur ;
+- secrète : le mur dessiné continu à travers l'ouverture, avec une lettre « S » à cheval sur le mur (tournée de 90° sur un mur vertical, ruling R5) ;
 - herse : barreaux (rangée de points ou traits serrés) en travers de l'ouverture ;
 - arche : ouverture sans battant, deux petits montants seulement.
 
@@ -141,7 +142,7 @@ L'unification des règles de portes (§4.1) change des plans : `GENERATOR_VERSIO
 Section génération, après « Taux de boucles » :
 - « Formes des salles » : liste Rectangulaires / Variées.
 - « Salles rondes » : case Auto + nombre (même présentation que « Nombre de couloirs »).
-- Sous-section « Portes » : quatre curseurs 0–100 % (Verrouillées, Secrètes, Herses, Arches) ; la valeur maximale d'un curseur est réduite pour que la somme reste ≤ 100 %.
+- Sous-section « Portes » : quatre curseurs 0–100 % (Verrouillées, Secrètes, Herses, Arches) ; la somme reste ≤ 100 % (réalisation : le curseur garde l'échelle 0–100 pour que les autres ne bougent pas à l'écran, et sa valeur s'arrête là où la somme atteindrait 100 %).
 
 Aperçu : salles et portes cliquables (§6, §7.3). Une ligne d'aide sous l'aperçu : « Cliquez une salle pour ajouter des piliers, une porte pour changer son type. »
 
