@@ -33,43 +33,62 @@ export function pillarStations(n: number): number[] {
   return best;
 }
 
+/** Partie rectangulaire d'une forme ; `outer` : côté du mur extérieur quand la partie est une bande de L. */
+interface Part {
+  rect: Rect;
+  outer?: 'start' | 'end';
+}
+
 /**
  * Parties rectangulaires d'une forme à angles droits, sur lesquelles on pose les piliers : l'englobant pour un
  * rectangle ; pour un L, ses deux bandes pleines (toute la largeur hors des rangées de l'encoche, toute la
  * hauteur hors de ses colonnes) ; pour une croix, sa barre horizontale et sa barre verticale.
  */
-function orthogonalParts(shape: RoomShape): Rect[] {
+function orthogonalParts(shape: RoomShape): Part[] {
   const { x, y, w, h } = shapeBounds(shape);
   switch (shape.kind) {
     case 'ell': {
       const n = shape.notch;
       const top = n.y === y, left = n.x === x;
       return [
-        { x, y: top ? y + n.h : y, w, h: h - n.h },
-        { x: left ? x + n.w : x, y, w: w - n.w, h },
+        { rect: { x, y: top ? y + n.h : y, w, h: h - n.h }, outer: top ? 'end' : 'start' },
+        { rect: { x: left ? x + n.w : x, y, w: w - n.w, h }, outer: left ? 'end' : 'start' },
       ];
     }
     case 'cross': {
       const { w: a, h: b } = shape.notch;
       return [
-        { x, y: y + b, w, h: h - 2 * b },
-        { x: x + a, y, w: w - 2 * a, h },
+        { rect: { x, y: y + b, w, h: h - 2 * b } },
+        { rect: { x: x + a, y, w: w - 2 * a, h } },
       ];
     }
     default:
-      return [{ x, y, w, h }];
+      return [{ rect: { x, y, w, h } }];
   }
+}
+
+/** La forme est-elle symétrique selon une diagonale (L ou croix carrés, encoches carrées) ? */
+function diagonalSymmetric(shape: RoomShape): boolean {
+  const { w, h } = shapeBounds(shape);
+  if (w !== h) return false;
+  if (shape.kind === 'ell' || shape.kind === 'cross') return shape.notch.w === shape.notch.h;
+  return false;
 }
 
 /**
  * Grille d'une partie rectangulaire, sur des centres de cases : une rangée au milieu si le petit côté vaut 5
  * (ou 3), sinon deux rangées à 1 case des murs (aux cases 1 et 4 pour 6 : une rangée unique ne serait pas
- * symétrique) ; le long du grand axe, `pillarStations`. Gardées : les cases à 1 case des murs de la salle.
+ * symétrique) ; le long du grand axe, `pillarStations`. Bande de L de 4 cases d'épaisseur : une seule rangée,
+ * à 1 case du mur extérieur (deux rangées y seraient collées) ; une barre de croix de 4 garde ses deux rangées
+ * collées, seule disposition symétrique. Gardées : les cases à 1 case des murs de la salle.
  */
-function partCandidates(part: Rect, clear: (cx: number, cy: number) => boolean): [number, number][] {
-  const { x, y, w, h } = part;
+function partCandidates({ rect, outer }: Part, clear: (cx: number, cy: number) => boolean): [number, number][] {
+  const { x, y, w, h } = rect;
   const long = Math.max(w, h), short = Math.min(w, h);
-  const rows = short === 5 ? [2] : [...new Set([1, short - 2])];
+  const rows =
+    short === 5 ? [2]
+    : short === 4 && outer ? [outer === 'end' ? 2 : 1]
+    : [...new Set([1, short - 2])];
   const along = pillarStations(long);
   const out: [number, number][] = [];
   for (const r of rows) {
@@ -83,12 +102,13 @@ function partCandidates(part: Rect, clear: (cx: number, cy: number) => boolean):
 
 /**
  * Candidats d'une forme à angles droits : la grille de chaque partie rectangulaire (`orthogonalParts`), la
- * partie qui en donne le plus d'abord (puis la plus grande). Un pilier d'une partie suivante n'est ajouté que
- * s'il n'est pas collé (écart < 2 cases sur les deux axes) à un pilier déjà posé : là où les bras se croisent,
- * leurs grilles ne s'entassent pas. Deux parties à égalité (L ou croix symétrique selon la diagonale : leurs
- * grilles sont transposées) sont traitées ensemble et symétriquement : un pilier de l'une est gardé s'il est
- * aussi dans l'autre ou s'il n'est collé à aucun pilier de l'autre ; si cela n'en laisse aucun, la première
- * l'emporte comme ci-dessus. Rectangle : une seule partie, l'englobant (disposition inchangée).
+ * partie qui en donne le plus d'abord (puis la plus grande, puis l'ordre des parties). Un pilier d'une partie
+ * suivante n'est ajouté que s'il n'est pas collé (écart < 2 cases sur les deux axes) à un pilier déjà posé :
+ * là où les bras se croisent, leurs grilles ne s'entassent pas. Forme symétrique selon une diagonale (les deux
+ * grilles sont transposées) : les deux parties sont traitées ensemble et symétriquement, un pilier de l'une
+ * étant gardé s'il est aussi dans l'autre ou s'il n'est collé à aucun pilier de l'autre ; si cela n'en laisse
+ * aucun, la première l'emporte comme ci-dessus. Rectangle : une seule partie, l'englobant (disposition
+ * inchangée).
  */
 function orthogonalCandidates(shape: RoomShape): [number, number][] {
   const cells = new Set(shapeCells(shape).map(pointKey));
@@ -100,24 +120,30 @@ function orthogonalCandidates(shape: RoomShape): [number, number][] {
   const same = (p: [number, number], q: [number, number]): boolean => p[0] === q[0] && p[1] === q[1];
   const near = (p: [number, number], q: [number, number]): boolean => Math.abs(p[0] - q[0]) < 2 && Math.abs(p[1] - q[1]) < 2;
   const grids = orthogonalParts(shape)
-    .map((part) => ({ area: part.w * part.h, ps: partCandidates(part, clear) }))
-    .sort((a, b) => b.ps.length - a.ps.length || b.area - a.area);
-  // piliers posés et indice de leur grille : une grille ne se rejette pas elle-même (rangées 1 et 2 d'un bras de 4)
+    .map((part, k) => ({ k, area: part.rect.w * part.rect.h, ps: partCandidates(part, clear) }))
+    .sort((a, b) => b.ps.length - a.ps.length || b.area - a.area || a.k - b.k)
+    .map((g) => g.ps);
+  // piliers posés et indice de leur grille : une grille ne se rejette pas elle-même (rangées 1 et 2 d'une barre de 4)
   const out: { p: [number, number]; g: number }[] = [];
-  const accept = (p: [number, number], g: number, symmetric: boolean, tied: number[]): boolean => {
-    if (out.some((o) => same(o.p, p))) return false;
-    if (out.some((o) => o.g !== g && (!symmetric || !tied.includes(o.g)) && near(o.p, p))) return false;
-    // symétrique : collé à un pilier d'une grille à égalité qui ne le contient pas ⇒ rejeté
-    return !symmetric || !tied.some((o) => o !== g && !grids[o]!.ps.some((q) => same(p, q)) && grids[o]!.ps.some((q) => near(p, q)));
+  const greedy = (): void => {
+    grids.forEach((ps, g) => {
+      for (const p of ps) {
+        if (out.some((o) => same(o.p, p) || (o.g !== g && near(o.p, p)))) continue;
+        out.push({ p, g });
+      }
+    });
   };
-  for (let i = 0; i < grids.length; ) {
-    const tied: number[] = [];
-    for (let k = i; k < grids.length && grids[k]!.ps.length === grids[i]!.ps.length && grids[k]!.area === grids[i]!.area; k++) tied.push(k);
-    const mark = out.length;
-    for (const g of tied) for (const p of grids[g]!.ps) if (accept(p, g, tied.length > 1, tied)) out.push({ p, g });
-    // le traitement symétrique n'a rien posé (grilles toutes collées) : grilles dans l'ordre, la première l'emporte
-    if (out.length === mark && tied.length > 1) for (const g of tied) for (const p of grids[g]!.ps) if (accept(p, g, false, tied)) out.push({ p, g });
-    i += tied.length;
+  if (!diagonalSymmetric(shape)) {
+    greedy();
+  } else {
+    grids.forEach((ps, g) => {
+      for (const p of ps) {
+        if (out.some((o) => same(o.p, p))) continue;
+        if (grids.some((qs, o) => o !== g && !qs.some((q) => same(p, q)) && qs.some((q) => near(p, q)))) continue;
+        out.push({ p, g });
+      }
+    });
+    if (out.length === 0) greedy();
   }
   return out.map((o) => o.p);
 }

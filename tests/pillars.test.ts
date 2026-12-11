@@ -245,3 +245,19 @@ test('piliers : croix et L générés (englobant ≥ 5×5, bras ≥ 3) ⇒ presq
   // seules les exclusions (porte, cartouche) peuvent encore tout retirer
   expect(none / n).toBeLessThan(0.03);
 });
+
+test('piliers : bande de L de 4 cases ⇒ une rangée le long du mur extérieur, jamais deux piliers collés', () => {
+  // L 7×7 à encoche 3×3 : bandes de 4 ; les piliers suivent le mur extérieur, symétriques selon la diagonale
+  const ell: RoomShape = { kind: 'ell', rect: { x: 10, y: 10, w: 7, h: 7 }, notch: { x: 10, y: 10, w: 3, h: 3 } };
+  expect(layout(ell)).toEqual([[11.5, 15.5], [13.5, 15.5], [15.5, 15.5], [15.5, 11.5], [15.5, 13.5]]);
+  for (let w = 5; w <= 8; w++) for (let h = 5; h <= 8; h++) for (let nw = 2; nw <= w - 2; nw++) for (let nh = 2; nh <= h - 2; nh++) {
+    for (let c = 0; c < 4; c++) {
+      const shape: RoomShape = { kind: 'ell', rect: { x: 0, y: 0, w, h }, notch: { x: c % 2 ? w - nw : 0, y: c < 2 ? 0 : h - nh, w: nw, h: nh } };
+      const ps = layout(shape);
+      expectInside(shape, ps);
+      for (const p of ps) for (const q of ps) {
+        if (p !== q) expect(Math.abs(p[0] - q[0]) >= 2 || Math.abs(p[1] - q[1]) >= 2, `${JSON.stringify(shape)} ${p} ${q}`).toBe(true);
+      }
+    }
+  }
+});
