@@ -14,7 +14,8 @@ const ownerName = (o: Owner) => `${o.kind === 'room' ? 'salle' : 'couloir'} ${o.
 /**
  * Liste des violations des invariants du §5.9, étendus aux grottes (3b §5.6) : vide si le donjon est valide.
  * Contacts permis entre éléments distincts : deux salles reliées `open`, un boyau et ses deux salles, une
- * galerie et sa grotte. Tout autre contact (même 8-voisin) est une violation.
+ * galerie et sa grotte (par la seule case de bout de la galerie). Tout autre contact (même 8-voisin) est une
+ * violation.
  */
 export function checkInvariants(d: Dungeon, p: GenerationParams): string[] {
   const errors: string[] = [];
@@ -46,6 +47,8 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
   const pairKey = (o: { kind: Owner['kind']; id: number }, q: { kind: Owner['kind']; id: number }) =>
     [ownerKey(o), ownerKey(q)].sort().join('|');
   const allowedContact = new Set<string>();
+  /** Galerie → sa grotte et le rang de sa case de bout côté grotte. */
+  const galleryMouth = new Map<number, { cave: number; end: number }>();
   for (const c of level.connections) {
     const ra = { kind: 'room' as const, id: c.a }, rb = { kind: 'room' as const, id: c.b };
     if (c.via.kind === 'open') allowedContact.add(pairKey(ra, rb));
@@ -56,7 +59,16 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
     }
     if (c.via.kind === 'gallery') {
       const co = { kind: 'corridor' as const, id: c.via.corridor };
-      for (const r of [ra, rb]) if (roomById.get(r.id)?.shape.kind === 'cave') allowedContact.add(pairKey(co, r));
+      for (const r of [ra, rb]) {
+        if (roomById.get(r.id)?.shape.kind !== 'cave') continue;
+        allowedContact.add(pairKey(co, r));
+        // Seul le bout côté grotte (l'extrémité opposée à la porte) peut la toucher.
+        const cells = corridorById.get(c.via.corridor)?.cells ?? [];
+        const door = level.doors.find((dr) => dr.id === (c.via as { door: number }).door);
+        const first = cells[0];
+        const doorAtFirst = !!door && !!first && Math.abs(door.at.x - first.x) + Math.abs(door.at.y - first.y) === 1;
+        galleryMouth.set(c.via.corridor, { cave: r.id, end: doorAtFirst ? cells.length - 1 : 0 });
+      }
     }
   }
   /** Un élément (cases) touche-t-il une salle (4-voisinage) ? */
@@ -81,6 +93,11 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
         if (q.kind < o.kind || (q.kind === o.kind && q.id < o.id)) {
           errors.push(`${ownerName(o)} et ${ownerName(q)} 8-voisins en ${x},${y}`);
         }
+      }
+      // Galerie : le contact avec sa grotte n'est permis qu'à sa case de bout.
+      const mouth = o.kind === 'corridor' ? galleryMouth.get(o.id) : undefined;
+      if (mouth && q?.kind === 'room' && q.id === mouth.cave && o.index !== mouth.end) {
+        errors.push(`galerie ${o.id} touche salle ${q.id} hors de son bout en ${x},${y}`);
       }
     }
   }

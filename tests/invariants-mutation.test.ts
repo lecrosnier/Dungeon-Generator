@@ -281,6 +281,11 @@ describe('grottes : invariants étendus', () => {
     expect(mutateCave((l) => { l.rooms[1]!.shape = translateShape(l.rooms[1]!.shape, 0, -1); }))
       .toEqual(expect.arrayContaining([expect.stringMatching(/galerie 1 ne touche pas salle 2/)]));
   });
+  test('mutations : galerie qui touche sa grotte ailleurs qu’à son bout', () => {
+    // La grotte 2 s'avance en (3,11) : l'avant-dernière case de la galerie (4,12) la touche en diagonale.
+    expect(mutateCave((l) => { l.rooms[1]!.shape = caveShape([...block(2, 7, 6, 10), { x: 3, y: 11 }]); }))
+      .toEqual(expect.arrayContaining([expect.stringMatching(/galerie 1 touche salle 2 hors de son bout en 4,12/)]));
+  });
   test('mutations : style de couloir incohérent avec la connexion', () => {
     expect(mutateCave((l) => { delete tunnel(l).style; }))
       .toEqual(expect.arrayContaining([expect.stringMatching(/connexion 3 : couloir 2 n'est pas un boyau/)]));

@@ -1,12 +1,15 @@
 import { pointKey, type Point, type Rect, type Side } from '../../core/geometry';
-import type { EntrancePosition, GenerationParams } from '../../core/model';
+import type { EntrancePosition, GenerationParams, RoomShape } from '../../core/model';
 import type { Rng } from '../../core/rng';
-import { caveShape } from '../../core/shapes';
+import { caveShape, makeShape, shapeCells, shapeDoorSlots } from '../../core/shapes';
 import { BigRoomPlanner } from '../big';
-import { N4 } from '../constants';
+import { CORRIDOR_LENGTH, N4 } from '../constants';
 import { FloorMap } from '../floormap';
 import { adjacency, bfsDistances } from '../graph';
-import { DIRS, SIDES, orientationOf, type Draft, type DraftConnection, type DraftDoor, type DraftRoom } from '../layout';
+import {
+  BEND_PROBABILITY, DIRS, SIDES, ShapePicker, orientationOf, shapeBeyond, sideOf, step, wallCell,
+  type Draft, type DraftConnection, type DraftDoor, type DraftRoom,
+} from '../layout';
 import { CAVE_RADIUS, caveBlob, fillHoles, largestComponent } from './blob';
 import { tunnelCells } from './tunnel';
 
@@ -50,14 +53,30 @@ const between = (rng: Rng, lo: number, hi: number) => lo + (hi - lo) * rng.next(
 const cheb = (p: Point, q: Point) => Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y));
 const dist2 = (p: Point, x: number, y: number) => (p.x + 0.5 - x) ** 2 + (p.y + 0.5 - y) ** 2;
 
-/** Grotte posée : cases, centre et rayon nominal de sa forme de base. */
+/**
+ * Grotte posée : cases, centre et rayon nominal de sa forme de base. En Mixte, une salle taillée est
+ * rangée dans la même liste (`carved` : sa forme ; centre et demi-côté de son rectangle englobant).
+ */
 export interface Cave {
   key: number;
   cells: Point[];
   cx: number;
   cy: number;
   r: number;
+  carved?: RoomShape;
 }
+
+/** Côtés des salles taillées du Mixte (comme la croissance des salles taillées : 3 à 8, réduits au fil des essais). */
+const CARVED_SIZE = [3, 8] as const;
+
+/** Liaison d'un enfant à son parent : boyau, zones ouvertes, galerie (une porte) ou couloir (deux portes). */
+type Link =
+  | { kind: 'tunnel'; corridor: Point[] }
+  | { kind: 'open' }
+  | { kind: 'gallery' | 'corridor'; corridor: Point[]; doors: DraftDoor[] };
+
+/** Enfant prêt à poser et sa liaison au parent. */
+interface Attachment { child: Omit<Cave, 'key'>; link: Link }
 
 /** Grille d'occupation des grottes : propriétaire de chaque case et cases réservées (abords du boyau d'entrée). */
 export class CaveGrid {
@@ -141,16 +160,25 @@ export function caveWorkAreaSide(roomCount: number, bigRooms = 0, bigRoomSize: '
  * Grottes en chapelet (3b §5.1) : croissance depuis la grotte d'entrée ; chaque enfant est relié à son parent
  * par un boyau sinueux, ou naît en chevauchant son parent (≈ 22 %) : deux salles reliées `open`, les cases
  * communes restant au parent. Puis quelques boyaux de boucle entre grottes proches, selon « Taux de boucles ».
- * « Connexion préférée » et « Nombre de couloirs » sont ignorés (§5.5). `carvedRatio` : part de salles
- * taillées du mode Mixte (tâche 5) ; 0 en Grottes.
+ * « Connexion préférée » et « Nombre de couloirs » sont ignorés (§5.5).
+ *
+ * `carvedRatio` : part de salles taillées (Mixte, §5.3 : 0,35 ; Grottes : 0, et aucun tirage nouveau). La salle
+ * d'indice i est taillée si le compte de salles taillées reste sous ⌊ratio × (i + 1) + u⌋ (u tiré) : la part
+ * suit le ratio à une salle près, sans motif régulier. Formes : celles de Variées (sous-flux `shapes`), avec
+ * « Nombre de salles rondes ». Liaisons : boyau entre deux grottes ; galerie (porte côté salle taillée) entre une
+ * grotte et une salle taillée ; couloir à deux portes entre deux salles taillées. Une salle taillée qui ne se
+ * loge pas cède la place à une grotte sur le même parent. Grandes salles du Mixte : taillées (formes de §5.7) ;
+ * à défaut de place, une grande grotte.
  */
 export function growCaves(rng: Rng, params: GenerationParams, side: number, opts: { carvedRatio: number }): Draft {
-  if (opts.carvedRatio !== 0) throw new Error('growCaves: salles taillées non prises en charge');
   const bounds: Rect = { x: 0, y: 0, w: side, h: side };
   const grid = new CaveGrid(side);
+  const mixed = opts.carvedRatio > 0;
   // Grandes grottes : sous-flux créé seulement si elles sont demandées.
   const big = params.bigRooms > 0 ? new BigRoomPlanner(rng.fork('big'), params) : null;
   const entrance = placeEntrance(rng, grid, params.entrance);
+  // Mixte : formes des salles taillées sur leur propre sous-flux (absent en Grottes).
+  const shapes = mixed ? new ShapePicker(rng.fork('shapes'), params) : null;
   const caves: Cave[] = [entrance.cave];
   const connections: DraftConnection[] = [];
   const degree: number[] = [0];
@@ -158,9 +186,11 @@ export function growCaves(rng: Rng, params: GenerationParams, side: number, opts
   const depth: number[] = [0];
   const bigKeys: number[] = [];
   let tunnels = 0;
+  let carvedCount = 0;
   let budget = params.roomCount * TRIES_PER_ROOM;
+  const nextOwner = () => tunnelOwner(tunnels++);
 
-  const commit = (parent: Cave, child: Omit<Cave, 'key'>, tunnel: Point[] | null): number => {
+  const commit = (parent: Cave, { child, link }: Attachment): number => {
     const key = caves.length;
     caves.push({ key, ...child });
     grid.put(child.cells, key);
@@ -168,13 +198,29 @@ export function growCaves(rng: Rng, params: GenerationParams, side: number, opts
     degree[key] = 1;
     exhausted[key] = false;
     depth[key] = (depth[parent.key] ?? 0) + 1;
-    if (tunnel) {
-      grid.put(tunnel, tunnelOwner(tunnels++));
-      connections.push({ a: parent.key, b: key, kind: 'tunnel', doors: [], corridor: tunnel, corridorStyle: 'cave', isLoop: false });
-    } else {
+    if (child.carved) {
+      carvedCount++;
+      if (shapes && child.carved.kind === 'round') shapes.rounds++;
+    }
+    if (link.kind === 'tunnel') {
+      grid.put(link.corridor, nextOwner());
+      connections.push({ a: parent.key, b: key, kind: 'tunnel', doors: [], corridor: link.corridor, corridorStyle: 'cave', isLoop: false });
+    } else if (link.kind === 'open') {
       connections.push({ a: parent.key, b: key, kind: 'open', doors: [], isLoop: false });
+    } else {
+      grid.put(link.corridor, nextOwner());
+      // Chaque porte a son propre propriétaire : aucun espace ne viendra la toucher.
+      for (const d of link.doors) grid.put([d.at], nextOwner());
+      connections.push({ a: parent.key, b: key, kind: link.kind, doors: link.doors, corridor: link.corridor, isLoop: false });
     }
     return key;
+  };
+
+  /** Enfant grotte : boyau depuis une grotte, galerie depuis une salle taillée. */
+  const caveChild = (r: Rng, parent: Cave, radius: number, minCells: number): Attachment | null => {
+    if (parent.carved) return tryCaveFromCarved(r, grid, parent, radius, minCells);
+    const placed = tryTunnelChild(r, grid, parent, radius, minCells);
+    return placed ? { child: placed.child, link: { kind: 'tunnel', corridor: placed.tunnel } } : null;
   };
 
   const placeBig = (planner: BigRoomPlanner): boolean => {
@@ -184,9 +230,9 @@ export function growCaves(rng: Rng, params: GenerationParams, side: number, opts
       const parent = planner.pickParent(candidates.map(asDraftRoom), (k) => depth[k] ?? 0);
       const p = caves[parent.key] as Cave;
       for (let i = 0; i < BIG_TRIES; i++) {
-        const placed = tryTunnelChild(brng, grid, p, planner.caveRadius(), planner.caveMinCells);
+        const placed = caveChild(brng, p, planner.caveRadius(), planner.caveMinCells);
         if (!placed) continue;
-        bigKeys.push(commit(p, placed.child, placed.tunnel));
+        bigKeys.push(commit(p, placed));
         planner.accept();
         return true;
       }
@@ -195,29 +241,72 @@ export function growCaves(rng: Rng, params: GenerationParams, side: number, opts
     return false;
   };
 
+  /** Mixte : grande salle taillée (rectangle, ronde, octogone ou croix), tirages sur le flux `big`. */
+  const placeBigCarved = (planner: BigRoomPlanner): boolean => {
+    const brng = planner.stream;
+    let candidates = caves.filter((c) => !exhausted[c.key]);
+    for (let n = 0; n < BIG_PARENTS && candidates.length > 0; n++) {
+      const parent = planner.pickParent(candidates.map(asDraftRoom), (k) => depth[k] ?? 0);
+      const p = caves[parent.key] as Cave;
+      for (let i = 0; i < BIG_TRIES; i++) {
+        const placed = tryCarvedChild(brng, brng, grid, p, planner.shape('varied'));
+        if (!placed) continue;
+        bigKeys.push(commit(p, placed));
+        planner.accept();
+        return true;
+      }
+      candidates = candidates.filter((c) => c.key !== parent.key);
+    }
+    return false;
+  };
+
+  /**
+   * Mixte : la salle d'indice `index` est-elle taillée ? (un tirage) Oui aussi quand une salle ronde imposée
+   * est due : seules les salles taillées peuvent être rondes.
+   */
+  const wantsCarved = (sp: ShapePicker, index: number): boolean => {
+    const quota = carvedCount < Math.floor(opts.carvedRatio * (index + 1) + rng.next());
+    return quota || sp.roundDue(index);
+  };
+
   while (caves.length < params.roomCount && budget > 0) {
-    if (big && big.wantsBig(caves.length) && placeBig(big)) continue;
+    if (big && big.wantsBig(caves.length) && ((mixed && placeBigCarved(big)) || placeBig(big))) continue;
     // Comme la croissance des salles taillées : les grottes peu reliées sont favorisées.
     const weights = caves.map((c) => (exhausted[c.key] ? 0 : 1 / (1 + (degree[c.key] ?? 0))));
     if (!weights.some((w) => w > 0)) break;
     const parent = rng.weighted(caves, weights);
+    const carved = shapes !== null && wantsCarved(shapes, caves.length);
     // Genre de l'enfant tiré une fois (une fusion se loge plus facilement qu'un boyau : la tirer à chaque
-    // essai la rendrait bien plus fréquente que 22 %). Une fusion ratée n'épuise pas le parent.
-    const fused = rng.chance(FUSION_PROBABILITY);
+    // essai la rendrait bien plus fréquente que 22 %). Une fusion ratée n'épuise pas le parent. Une fusion
+    // ne concerne que deux grottes.
+    const fused = !carved && !parent.carved && rng.chance(FUSION_PROBABILITY);
     let placed = false;
+    if (shapes && carved) {
+      for (let i = 0; i < TRIES_PER_PARENT && budget > 0 && !placed; i++) {
+        budget--;
+        // Taille maximale réduite au fil des essais, comme pour les salles taillées (3 à 8, formes jusqu'à 9).
+        const maxSize = CARVED_SIZE[1] - Math.floor((i * (CARVED_SIZE[1] - CARVED_SIZE[0])) / TRIES_PER_PARENT);
+        const model = makeShape(shapes.kindFor(caves.length, i), shapes.rng, maxSize + 1);
+        const result = tryCarvedChild(rng, shapes.rng, grid, parent, model);
+        if (result) {
+          commit(parent, result);
+          placed = true;
+        }
+      }
+    }
     for (let i = 0; i < TRIES_PER_PARENT && budget > 0 && !placed; i++) {
       budget--;
       const radius = between(rng, CAVE_RADIUS[0], CAVE_RADIUS[1]);
       if (fused) {
         const child = tryFusedChild(rng, grid, parent, radius);
         if (child) {
-          commit(parent, child, null);
+          commit(parent, { child, link: { kind: 'open' } });
           placed = true;
         }
       } else {
-        const result = tryTunnelChild(rng, grid, parent, radius, 1);
+        const result = caveChild(rng, parent, radius, 1);
         if (result) {
-          commit(parent, result.child, result.tunnel);
+          commit(parent, result);
           placed = true;
         }
       }
@@ -225,23 +314,31 @@ export function growCaves(rng: Rng, params: GenerationParams, side: number, opts
     if (!placed && !fused) exhausted[parent.key] = true;
   }
 
-  // Boucles : sur leur propre sous-flux (le taux de boucles ne change pas la croissance).
+  // Boucles : sur leur propre sous-flux (le taux de boucles ne change pas la croissance). En Mixte, une boucle
+  // entre une salle taillée et une grotte est une galerie ; deux salles taillées ne sont pas bouclées.
   const planned = Math.round(params.loopRate * params.roomCount);
+  const tunnelLink: LoopLinker = (r, a, b) => tunnelLoop(r, grid, a, b, nextOwner);
+  const link: LoopLinker = !mixed ? tunnelLink : (r, a, b) => {
+    if (!a.carved && !b.carved) return tunnelLink(r, a, b);
+    const [room, cave] = a.carved ? [a, b] : [b, a];
+    return galleryLoop(r, grid, room, cave, nextOwner);
+  };
   // Les grandes grottes restent en fin de parcours : aucune boucle ne les raccourcit.
-  addCaveLoops(rng.fork('loops'), grid, caves.filter((c) => !bigKeys.includes(c.key)), caves.length, connections, planned, () => tunnelOwner(tunnels++));
+  addCaveLoops(rng.fork('loops'), grid, caves.filter((c) => !bigKeys.includes(c.key)), caves.length, connections, planned, nextOwner,
+    (a, b) => !(a.carved && b.carved), link);
 
   const map = new FloorMap(bounds);
   for (const c of caves) map.place(c.cells, []);
   for (const c of connections) if (c.corridor) map.place(c.corridor, []);
-  map.place([], [entrance.door.at]);
-  const rooms: DraftRoom[] = caves.map((c) => ({ key: c.key, shape: caveShape(c.cells), isEntrance: c.key === 0 }));
+  map.place([], [entrance.door.at, ...connections.flatMap((c) => c.doors.map((d) => d.at))]);
+  const rooms: DraftRoom[] = caves.map(asDraftRoom);
   const draft: Draft = { bounds, map, rooms, connections, entranceDoor: entrance.door };
   if (big) draft.bigRooms = bigKeys;
   return draft;
 }
 
 function asDraftRoom(c: Cave): DraftRoom {
-  return { key: c.key, shape: caveShape(c.cells), isEntrance: c.key === 0 };
+  return { key: c.key, shape: c.carved ?? caveShape(c.cells), isEntrance: c.key === 0 };
 }
 
 /** Projection sur la direction sortante d'un côté (plus grand = plus près de ce bord). */
@@ -446,10 +543,23 @@ function tryFusedChild(rng: Rng, grid: CaveGrid, parent: Cave, radius: number): 
   return { cells, cx, cy, r: radius };
 }
 
+/** Liaison de boucle entre deux salles : posée sur la grille et renvoyée, ou null si elle ne se loge pas. */
+export type LoopLinker = (rng: Rng, a: Cave, b: Cave) => DraftConnection | null;
+
+/** Boyau de boucle entre deux grottes (au plus 2 × 10 cases). */
+export function tunnelLoop(rng: Rng, grid: CaveGrid, a: Cave, b: Cave, nextOwner: () => number): DraftConnection | null {
+  const target = nearest(b.cells, a.cx, a.cy) as Point;
+  const tunnel = connect(rng, grid, a, b, { x: target.x + 0.5, y: target.y + 0.5 }, false);
+  if (!tunnel || tunnel.length > LOOP_MAX_GAP * 2) return null;
+  grid.put(tunnel, nextOwner());
+  return { a: a.key, b: b.key, kind: 'tunnel', doors: [], corridor: tunnel, corridorStyle: 'cave', isLoop: true };
+}
+
 /**
- * Boucles (3b §5.1) : boyaux entre grottes proches (parois à ≤ 10 cases) que le graphe sépare d'au moins
- * 3 liaisons, tirées en favorisant les plus éloignées dans le graphe. `caves` : grottes candidates ;
- * `total` : nombre de salles du plan ; `pairOk` : paires admises (toutes par défaut).
+ * Boucles (3b §5.1) : liaisons (boyaux par défaut) entre salles proches (parois à ≤ 10 cases) que le graphe
+ * sépare d'au moins 3 liaisons, tirées en favorisant les plus éloignées dans le graphe. `caves` : salles
+ * candidates ; `total` : nombre de salles du plan ; `pairOk` : paires admises (toutes par défaut) ; `link` :
+ * pose de la liaison (Mixte : galerie dès qu'une salle taillée est concernée).
  */
 export function addCaveLoops(
   rng: Rng,
@@ -460,6 +570,7 @@ export function addCaveLoops(
   planned: number,
   nextOwner: () => number,
   pairOk: (a: Cave, b: Cave) => boolean = () => true,
+  link: LoopLinker = (r, a, b) => tunnelLoop(r, grid, a, b, nextOwner),
 ): void {
   if (planned <= 0) return;
   const boxes = new Map(caves.map((c) => [c.key, boxOf(c.cells)]));
@@ -495,16 +606,201 @@ export function addCaveLoops(
       pairs.splice(pick, 1);
       weights.splice(pick, 1);
       tried.add(`${a.key}-${b.key}`);
-      const target = nearest(b.cells, a.cx, a.cy) as Point;
-      const tunnel = connect(rng, grid, a, b, { x: target.x + 0.5, y: target.y + 0.5 }, false);
-      if (!tunnel || tunnel.length > LOOP_MAX_GAP * 2) continue;
-      grid.put(tunnel, nextOwner());
-      connections.push({ a: a.key, b: b.key, kind: 'tunnel', doors: [], corridor: tunnel, corridorStyle: 'cave', isLoop: true });
+      const connection = link(rng, a, b);
+      if (!connection) continue;
+      connections.push(connection);
       placed++;
       done = true;
     }
     if (!done) return;
   }
+}
+
+/** Couloir taillé (3a) depuis `first` vers `dir` : 2 à 8 cases, coudé une fois sur deux. Renvoie aussi la direction finale. */
+function bentPath(rng: Rng, first: Point, dir: Point): { cells: Point[]; dir: Point } {
+  const length = rng.int(CORRIDOR_LENGTH[0], CORRIDOR_LENGTH[1]);
+  const bendAfter = rng.chance(BEND_PROBABILITY) ? rng.int(1, length - 1) : length;
+  const turn: Point = bendAfter < length ? rng.pick([{ x: dir.y, y: dir.x }, { x: -dir.y, y: -dir.x }]) : dir;
+  const cells = [first];
+  let d = dir;
+  for (let i = 1; i < length; i++) {
+    if (i === bendAfter) d = turn;
+    cells.push(step(cells[cells.length - 1] as Point, d));
+  }
+  return { cells, dir: d };
+}
+
+/** Parties d'une liaison à poser : salle taillée nouvelle, grotte nouvelle, couloir (ou galerie), portes. */
+type PartTag = 'room' | 'cave' | 'corridor' | 'door';
+
+/**
+ * Une liaison taillée (galerie ou couloir) et l'éventuelle salle nouvelle peuvent-elles se poser ? Toutes les
+ * cases sont utilisables ; aucun 8-voisinage entre éléments distincts, sauf : une porte et sa salle taillée
+ * (`carvedKey` si elle est déjà posée), une porte et son couloir, et la case de bout `mouth` de la galerie avec
+ * sa grotte (`caveKey` si elle est déjà posée, sinon les cases `cave`). Une porte touche donc une seule salle et
+ * son couloir, et la galerie ne touche sa grotte que par son bout.
+ */
+function canLink(
+  grid: CaveGrid,
+  parts: readonly { tag: PartTag; cells: readonly Point[] }[],
+  carvedKey: number | null,
+  caveKey: number | null,
+  mouth: number,
+): boolean {
+  const pending = new Map<string, { tag: PartTag; index: number }>();
+  for (const { tag, cells } of parts) {
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i] as Point;
+      const k = pointKey(c);
+      if (pending.has(k) || !grid.open(c)) return false;
+      pending.set(k, { tag, index: i });
+    }
+  }
+  const pairOk = (p: { tag: PartTag; index: number }, q: { tag: PartTag; index: number }): boolean => {
+    if (p.tag === q.tag) return true;
+    const tags = new Set([p.tag, q.tag]);
+    if (tags.has('door') && (tags.has('room') || tags.has('corridor'))) return true;
+    if (tags.has('corridor') && tags.has('cave')) return (p.tag === 'corridor' ? p : q).index === mouth;
+    return false;
+  };
+  for (const [k, p] of pending) {
+    const [x, y] = k.split(',').map(Number) as [number, number];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const q = { x: x + dx, y: y + dy };
+        const other = pending.get(pointKey(q));
+        if (other) {
+          if (!pairOk(p, other)) return false;
+          continue;
+        }
+        const o = grid.ownerAt(q);
+        if (o === EMPTY) continue;
+        if (o === carvedKey && p.tag === 'door') continue;
+        if (o === caveKey && p.tag === 'corridor' && p.index === mouth) continue;
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** Salle taillée de forme `model` (en (0,0)) placée au-delà de `door`, vers `dir` ; ses cases et sa porte. */
+function carvedBeyond(srng: Rng, model: RoomShape, door: Point, dir: Point): { shape: RoomShape; cells: Point[] } | null {
+  const shape = shapeBeyond(srng, model, door, sideOf(dir));
+  return shape ? { shape, cells: shapeCells(shape) } : null;
+}
+
+function carvedChild(shape: RoomShape, cells: Point[]): Omit<Cave, 'key'> {
+  const { x, y, w, h } = shape.rect;
+  return { cells, cx: x + w / 2, cy: y + h / 2, r: Math.max(w, h) / 2, carved: shape };
+}
+
+/**
+ * Mixte : salle taillée accrochée à `parent`. Parent grotte : galerie qui part perpendiculairement d'une case
+ * de paroi tournée vers un côté tiré, porte au bout, salle au-delà (cases de la galerie du bout côté grotte
+ * vers la porte). Parent taillé : couloir à deux portes depuis un emplacement de porte du parent. La forme et
+ * l'emplacement de porte qui reçoit la porte sont tirés sur `srng`, le reste sur `rng`.
+ */
+function tryCarvedChild(rng: Rng, srng: Rng, grid: CaveGrid, parent: Cave, model: RoomShape): Attachment | null {
+  const side = rng.pick(SIDES);
+  const dir = DIRS[side];
+  if (parent.carved) {
+    const start = wallCell(rng, parent.carved, side);
+    if (!start) return null;
+    const path = bentPath(rng, step(start, dir), dir);
+    const end = step(path.cells[path.cells.length - 1] as Point, path.dir);
+    const room = carvedBeyond(srng, model, end, path.dir);
+    if (!room) return null;
+    const doors = [start, end];
+    if (!canLink(grid, [{ tag: 'room', cells: room.cells }, { tag: 'corridor', cells: path.cells }, { tag: 'door', cells: doors }], parent.key, null, -1)) return null;
+    return {
+      child: carvedChild(room.shape, room.cells),
+      link: { kind: 'corridor', corridor: path.cells, doors: [{ at: start, orientation: orientationOf(dir) }, { at: end, orientation: orientationOf(path.dir) }] },
+    };
+  }
+  const back = { x: -dir.x, y: -dir.y };
+  const mouths = rim(grid, parent.cells).filter((m) => grid.ownerAt(step(m, back)) === parent.key);
+  if (mouths.length === 0) return null;
+  const path = bentPath(rng, rng.pick(mouths), dir);
+  const end = step(path.cells[path.cells.length - 1] as Point, path.dir);
+  const room = carvedBeyond(srng, model, end, path.dir);
+  if (!room) return null;
+  if (!canLink(grid, [{ tag: 'room', cells: room.cells }, { tag: 'corridor', cells: path.cells }, { tag: 'door', cells: [end] }], null, parent.key, 0)) return null;
+  return {
+    child: carvedChild(room.shape, room.cells),
+    link: { kind: 'gallery', corridor: path.cells, doors: [{ at: end, orientation: orientationOf(path.dir) }] },
+  };
+}
+
+/**
+ * Mixte : grotte accrochée à une salle taillée par une galerie (porte côté salle taillée) : la grotte est
+ * tirée au-delà du bout de la galerie, puis recalée le long de la galerie pour que sa case la plus proche, dans
+ * l'axe, touche le bout.
+ */
+function tryCaveFromCarved(rng: Rng, grid: CaveGrid, parent: Cave, radius: number, minCells: number): Attachment | null {
+  if (!parent.carved) return null;
+  const side = rng.pick(SIDES);
+  const dir = DIRS[side];
+  const start = wallCell(rng, parent.carved, side);
+  if (!start) return null;
+  const path = bentPath(rng, step(start, dir), dir);
+  const last = path.cells[path.cells.length - 1] as Point;
+  const d = path.dir;
+  const cx = last.x + 0.5 + d.x * (radius + 1), cy = last.y + 0.5 + d.y * (radius + 1);
+  if (!roomFor(grid, cx, cy, radius)) return null;
+  const shape = caveBlob(rng, cx, cy, radius);
+  if (shape.kind !== 'cave' || shape.cells.length < minCells) return null;
+  // Case de la grotte dans l'axe du bout, la plus proche de la galerie.
+  const axis = shape.cells.filter((c) => (d.x === 0 ? c.x === last.x : c.y === last.y));
+  if (axis.length === 0) return null;
+  const front = axis.reduce((best, c) => (c.x * d.x + c.y * d.y < best.x * d.x + best.y * d.y ? c : best));
+  const target = step(last, d);
+  const sx = target.x - front.x, sy = target.y - front.y;
+  const cells = shape.cells.map((c) => ({ x: c.x + sx, y: c.y + sy }));
+  if (cells.length < minCells) return null;
+  const parts = [{ tag: 'door' as const, cells: [start] }, { tag: 'corridor' as const, cells: path.cells }, { tag: 'cave' as const, cells }];
+  if (!canLink(grid, parts, parent.key, null, path.cells.length - 1)) return null;
+  return {
+    child: { cells, cx: cx + sx, cy: cy + sy, r: radius },
+    link: { kind: 'gallery', corridor: path.cells, doors: [{ at: start, orientation: orientationOf(dir) }] },
+  };
+}
+
+/**
+ * Galerie de boucle entre une salle taillée et une grotte déjà posées : parmi les galeries possibles (depuis
+ * chaque emplacement de porte, droites ou coudées une fois, 2 à 8 cases, bout face à une case de la grotte),
+ * une tirée au hasard.
+ */
+function galleryLoop(rng: Rng, grid: CaveGrid, room: Cave, cave: Cave, nextOwner: () => number): DraftConnection | null {
+  if (!room.carved) return null;
+  const [lo, hi] = CORRIDOR_LENGTH;
+  const found: { door: Point; dir: Point; cells: Point[] }[] = [];
+  const tryPath = (door: Point, dir: Point, cells: Point[], d: Point) => {
+    if (cells.length < lo || grid.ownerAt(step(cells[cells.length - 1] as Point, d)) !== cave.key) return;
+    if (canLink(grid, [{ tag: 'door', cells: [door] }, { tag: 'corridor', cells }], room.key, cave.key, cells.length - 1)) found.push({ door, dir, cells: [...cells] });
+  };
+  for (const slot of shapeDoorSlots(room.carved)) {
+    const dir = DIRS[slot.side];
+    const cells: Point[] = [];
+    for (let c = step(slot.at, dir); cells.length < hi && grid.open(c); c = step(c, dir)) {
+      cells.push(c);
+      tryPath(slot.at, dir, cells, dir);
+      for (const turn of [{ x: dir.y, y: dir.x }, { x: -dir.y, y: -dir.x }]) {
+        const bent = [...cells];
+        for (let b = step(c, turn); bent.length < hi && grid.open(b); b = step(b, turn)) {
+          bent.push(b);
+          tryPath(slot.at, dir, bent, turn);
+        }
+      }
+    }
+  }
+  if (found.length === 0) return null;
+  const pick = rng.pick(found);
+  const door: DraftDoor = { at: pick.door, orientation: orientationOf(pick.dir) };
+  grid.put(pick.cells, nextOwner());
+  grid.put([pick.door], nextOwner());
+  return { a: room.key, b: cave.key, kind: 'gallery', doors: [door], corridor: pick.cells, isLoop: true };
 }
 
 function boxOf(cells: readonly Point[]): Rect {

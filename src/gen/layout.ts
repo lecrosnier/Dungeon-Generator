@@ -49,7 +49,7 @@ export interface Draft {
 
 const ROOM_SIZE = [3, 8] as const;
 const ENTRANCE_SIZE = [3, 6] as const;
-const BEND_PROBABILITY = 0.5;
+export const BEND_PROBABILITY = 0.5;
 const CENTER_JITTER = 2;
 const TRIES_PER_ROOM = 60;
 const TRIES_PER_PARENT = 20;
@@ -87,7 +87,8 @@ export class ShapePicker {
 
   constructor(rng: Rng, params: GenerationParams) {
     this.rng = rng;
-    this.varied = params.roomShapes === 'varied';
+    // Mixte : les salles taillées prennent les formes Variées (3b §5.3).
+    this.varied = params.roomShapes === 'varied' || params.roomShapes === 'mixed';
     this.requested = params.roundRooms === 'auto' ? null : params.roundRooms;
     this.roomCount = params.roomCount;
   }
@@ -102,6 +103,11 @@ export class ShapePicker {
     if (this.requested === null || this.rounds >= this.requested) return false;
     const span = Math.max(1, Math.ceil(this.roomCount * ROUND_SPAN));
     return this.rounds < Math.round((this.requested * (index + 1)) / span);
+  }
+
+  /** Une salle ronde imposée est-elle due pour la salle d'indice `index` ? (aucun tirage) */
+  roundDue(index: number): boolean {
+    return this.due(index);
   }
 
   /**
@@ -142,7 +148,7 @@ export function workAreaSide(roomCount: number, bigRooms = 0, bigRoomSize: 'larg
 
 export const step = (p: Point, d: Point): Point => ({ x: p.x + d.x, y: p.y + d.y });
 export const orientationOf = (d: Point): 'h' | 'v' => (d.y !== 0 ? 'h' : 'v');
-const sideOf = (d: Point): Side => (d.y < 0 ? 'n' : d.y > 0 ? 's' : d.x > 0 ? 'e' : 'w');
+export const sideOf = (d: Point): Side => (d.y < 0 ? 'n' : d.y > 0 ? 's' : d.x > 0 ? 'e' : 'w');
 
 /** Emplacements de porte du côté `side` situés sur la ligne extérieure du rectangle englobant. */
 function outerSlots(shape: RoomShape, side: Side): Point[] {
@@ -157,7 +163,7 @@ function outerSlots(shape: RoomShape, side: Side): Point[] {
  * `outer` : seulement ceux de la ligne extérieure du rectangle englobant (porte sur le bord de la zone),
  * ce qui ne retire rien pour un rectangle.
  */
-function wallCell(rng: Rng, shape: RoomShape, side: Side, outer = false): Point | null {
+export function wallCell(rng: Rng, shape: RoomShape, side: Side, outer = false): Point | null {
   const slots = outer ? outerSlots(shape, side) : shapeDoorSlots(shape).filter((d) => d.side === side).map((d) => d.at);
   if (slots.length === 0) return null;
   return slots[rng.int(0, slots.length - 1)] as Point;
@@ -178,7 +184,7 @@ function rectBeyond(rng: Rng, door: Point, dir: Point, w: number, h: number): Ro
  * de la ligne extérieure du rectangle englobant sont retenus (pas le fond d'une encoche de L ou de croix) :
  * toute la salle est alors au-delà de la porte, comme un rectangle, et ne peut toucher son propre couloir.
  */
-function shapeBeyond(srng: Rng, shape: RoomShape, door: Point, side: Side): RoomShape | null {
+export function shapeBeyond(srng: Rng, shape: RoomShape, door: Point, side: Side): RoomShape | null {
   const slots = outerSlots(shape, OPPOSITE[side]);
   if (slots.length === 0) return null;
   const at = slots[srng.int(0, slots.length - 1)] as Point;

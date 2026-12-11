@@ -82,7 +82,7 @@ test('fusion : sur 200 plans, ≈ 22 % des liaisons de croissance (hors boucles)
   }
   expect(open / all).toBeGreaterThanOrEqual(0.17);
   expect(open / all).toBeLessThanOrEqual(0.28);
-});
+}, 20_000); // ≈ 5 s seul : le délai par défaut est dépassé quand toute la suite tourne en parallèle
 
 /** Longueur d'un boyau : nombre de cases du plus court chemin, dans le boyau, d'une case touchant `a` à une case touchant `b`. */
 function tunnelLength(lv: Level, cells: readonly Point[], a: number, b: number): number {
@@ -243,4 +243,138 @@ test('tunnelCells : chemin 4-connexe de from à to, sinueux, largeur ≤ 2 ; nul
   expect(straight).toBeLessThan(10); // sinueux : rarement une ligne droite
   // Mur infranchissable entre from et to : null.
   expect(tunnelCells(new Rng('mur'), { x: 0, y: 0 }, { x: 8, y: 0 }, 1, (p) => p.x === 4)).toBeNull();
+});
+
+// --- Mixte (3b §5.3) ---
+
+const mixed = (seed: string, o: Partial<GenerationParams> = {}) => gen(seed, { roomShapes: 'mixed', ...o });
+const isCarved = (lv: Level, id: number) => lv.rooms.find((r) => r.id === id)!.shape.kind !== 'cave';
+
+test.each(seeds(100).map((s, i) => [s, ENTRANCES[i % ENTRANCES.length]!, 8 + (i % 5) * 4] as const))(
+  'Mixte %s (%s, rooms=%i) : invariants OK ; 20–50 % de salles taillées',
+  (seed, entrance, roomCount) => {
+    const { p, d } = mixed(seed, { roomCount, entrance, loopRate: (roomCount % 3) * 0.15 });
+    expect(checkInvariants(d, p)).toEqual([]);
+    const lv = level(d);
+    expect(lv.rooms[0]!.shape.kind).toBe('cave'); // entrée : une grotte (§5.4)
+    const carved = lv.rooms.filter((r) => r.shape.kind !== 'cave').length;
+    expect(carved / lv.rooms.length).toBeGreaterThanOrEqual(0.2);
+    expect(carved / lv.rooms.length).toBeLessThanOrEqual(0.5);
+    expect(d.warnings.filter((w) => w.code !== 'secret-short')).toEqual([]);
+  },
+);
+
+test('Mixte : ≈ 35 % de salles taillées sur 60 plans (30–40 %)', () => {
+  let carved = 0, all = 0;
+  for (const seed of seeds(60)) {
+    const lv = level(mixed(seed, { roomCount: 20 }).d);
+    all += lv.rooms.length;
+    carved += lv.rooms.filter((r) => r.shape.kind !== 'cave').length;
+  }
+  expect(carved / all).toBeGreaterThanOrEqual(0.3);
+  expect(carved / all).toBeLessThanOrEqual(0.4);
+});
+
+test('galeries : largeur 1, droites ou coudées ; porte côté salle taillée seulement', () => {
+  let galleries = 0, corridors = 0, loopGalleries = 0;
+  const kinds = new Set<string>();
+  for (const seed of seeds(30)) {
+    const { p, d } = mixed(seed, { roomCount: 20, loopRate: 0.3 });
+    expect(checkInvariants(d, p)).toEqual([]);
+    const lv = level(d);
+    for (const r of lv.rooms) kinds.add(r.shape.kind);
+    const corridorById = new Map(lv.corridors.map((c) => [c.id, c]));
+    const doorById = new Map(lv.doors.map((x) => [x.id, x]));
+    for (const c of lv.connections) {
+      const ca = isCarved(lv, c.a), cb = isCarved(lv, c.b);
+      if (!ca && !cb) {
+        expect(['tunnel', 'open']).toContain(c.via.kind);
+        continue;
+      }
+      if (ca && cb) {
+        expect(c.via.kind).toBe('corridor');
+        corridors++;
+        continue;
+      }
+      expect(c.via.kind).toBe('gallery');
+      if (c.via.kind !== 'gallery') continue;
+      galleries++;
+      if (c.isLoop) loopGalleries++;
+      const co = corridorById.get(c.via.corridor)!;
+      expect(co.style).toBeUndefined();
+      expect(co.cells.length).toBeGreaterThanOrEqual(2);
+      expect(co.cells.length).toBeLessThanOrEqual(8);
+      // Porte : voisine de la salle taillée, jamais de la grotte.
+      const door = doorById.get(c.via.door)!;
+      const carvedRoom = lv.rooms.find((r) => r.id === (ca ? c.a : c.b))!;
+      const caveRoom = lv.rooms.find((r) => r.id === (ca ? c.b : c.a))!;
+      const near = (cells: readonly Point[]) => cells.some((q) => Math.abs(q.x - door.at.x) + Math.abs(q.y - door.at.y) === 1);
+      expect(near(shapeCells(carvedRoom.shape))).toBe(true);
+      expect(near(shapeCells(caveRoom.shape))).toBe(false);
+    }
+    expect(lv.corridors.filter((co) => co.style === undefined).length).toBe(
+      lv.connections.filter((c) => c.via.kind === 'gallery' || c.via.kind === 'corridor').length,
+    );
+  }
+  expect(galleries).toBeGreaterThan(100);
+  expect(corridors).toBeGreaterThan(5);
+  expect(loopGalleries).toBeGreaterThan(5);
+  // Formes Variées de 3a parmi les salles taillées.
+  for (const k of ['rect', 'round', 'octagon', 'ell', 'cross', 'cave']) expect(kinds.has(k), k).toBe(true);
+});
+
+test('round=2 en Mixte : 2 salles taillées rondes ou round-short', () => {
+  let reached = 0;
+  for (const seed of seeds(30)) {
+    const { p, d } = mixed(seed, { roomCount: 16, roundRooms: 2 });
+    expect(checkInvariants(d, p)).toEqual([]);
+    const rounds = level(d).rooms.filter((r) => r.shape.kind === 'round').length;
+    const short = d.warnings.find((w) => w.code === 'round-short');
+    if (rounds >= 2) {
+      reached++;
+      expect(short).toBeUndefined();
+    } else {
+      expect(short).toEqual({ code: 'round-short', placed: rounds, requested: 2 });
+    }
+  }
+  expect(reached).toBeGreaterThanOrEqual(29);
+  // round=0 : aucune salle ronde ; une grande salle ronde compte comme ronde (R4).
+  for (const seed of seeds(10)) expect(level(mixed(seed, { roomCount: 16, roundRooms: 0 }).d).rooms.some((r) => r.shape.kind === 'round')).toBe(false);
+});
+
+test('types de portes (doorMix) appliqués aux portes de salles taillées', () => {
+  const doorMix = { locked: 30, secret: 20, portcullis: 10, arch: 10 };
+  let locked = 0, secret = 0;
+  for (const seed of seeds(20)) {
+    const { p, d } = mixed(seed, { roomCount: 20, loopRate: 0.3, doorMix });
+    expect(checkInvariants(d, p)).toEqual([]);
+    const lv = level(d);
+    const interior = lv.doors.filter((x) => !x.outside);
+    expect(interior.length).toBeGreaterThan(0);
+    expect(lv.doors.find((x) => x.outside)!.kind).toBe('normal');
+    locked += interior.filter((x) => x.kind === 'locked').length;
+    secret += interior.filter((x) => x.kind === 'secret').length;
+    expect(interior.filter((x) => x.kind === 'arch').length).toBe(Math.round((10 * interior.length) / 100));
+  }
+  expect(locked).toBeGreaterThan(0);
+  expect(secret).toBeGreaterThan(0); // portes de galeries ou de couloirs de boucle
+});
+
+test('Mixte : big=1 donne une grande salle taillée en fin de parcours ; même seed ⇒ même plan', () => {
+  let carvedBig = 0;
+  for (const seed of seeds(12)) {
+    const { p, d } = mixed(seed, { roomCount: 16, bigRooms: 1 });
+    expect(checkInvariants(d, p)).toEqual([]);
+    expect(d.warnings.some((w) => w.code === 'big-short'), seed).toBe(false);
+    const rooms = level(d).rooms;
+    const big = rooms.find((r) => r.shape.kind !== 'cave' && Math.max(r.shape.rect.w, r.shape.rect.h) >= 10);
+    if (big) {
+      carvedBig++;
+      const depths = rooms.map((r) => r.depth).sort((a, b) => a - b);
+      expect(big.depth, seed).toBeGreaterThanOrEqual(depths[Math.floor((depths.length - 1) / 2)]!);
+    }
+  }
+  expect(carvedBig).toBeGreaterThanOrEqual(10); // à défaut de se loger, une grande grotte la remplace
+  const p = normalizeParams({ seed: 'det', roomShapes: 'mixed', roomCount: 25, loopRate: 0.3, bigRooms: 2, roundRooms: 1 });
+  expect(generate(p)).toEqual(generate(p));
 });

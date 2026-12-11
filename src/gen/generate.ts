@@ -12,6 +12,8 @@ import { caveWorkAreaSide, growCaves } from './caves/chain';
 /** Tentatives de croissance : la zone est agrandie de 25 % à chaque nouvelle tentative (§5.5, étape 3). */
 const ATTEMPTS = 4;
 const GROWTH_FACTOR = 1.25;
+/** Mixte : part des salles taillées (3b §5.3, valeur fixe en 3b). */
+const MIXED_CARVED_RATIO = 0.35;
 
 /** Génère un donjon ; fonction pure de `params` (normalisés ici : sans effet s'ils le sont déjà). */
 export function generate(input: GenerationParams): Dungeon {
@@ -49,8 +51,7 @@ function growCaveAttempts(params: GenerationParams, root: Rng): Draft {
   for (let k = 0; k < ATTEMPTS; k++) {
     const side = Math.round(base * GROWTH_FACTOR ** k);
     const rng = root.fork(k === 0 ? 'caves' : `caves#${k + 1}`);
-    // Mixte : croissance du chapelet en attendant son générateur (tâche 5).
-    const draft = params.roomShapes === 'cavern' ? growCavern(rng, params, side) : growCaves(rng, params, side, { carvedRatio: 0 });
+    const draft = params.roomShapes === 'cavern' ? growCavern(rng, params, side) : growCaves(rng, params, side, { carvedRatio: params.roomShapes === 'mixed' ? MIXED_CARVED_RATIO : 0 });
     if (!best || draft.rooms.length > best.rooms.length) best = draft;
     if (draft.rooms.length >= params.roomCount) break;
   }
@@ -71,7 +72,8 @@ function finish(params: GenerationParams, root: Rng, draft: Draft, target: numbe
   if (target !== null && Math.abs(corridors - target) > 1) {
     warnings.push({ code: 'corridors-off', actual: corridors, target });
   }
-  if (params.roundRooms !== 'auto' && !CAVE_MODES.has(params.roomShapes)) {
+  // Salles rondes : salles taillées seulement (en Mixte, §5.3 ; jamais en Grottes ni en Caverne).
+  if (params.roundRooms !== 'auto' && (!CAVE_MODES.has(params.roomShapes) || params.roomShapes === 'mixed')) {
     const rounds = draft.rooms.filter((r) => r.shape.kind === 'round').length;
     if (rounds < params.roundRooms) warnings.push({ code: 'round-short', placed: rounds, requested: params.roundRooms });
   }
