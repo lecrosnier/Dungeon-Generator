@@ -1,5 +1,5 @@
 import { pointKey, type Point } from '../../core/geometry';
-import type { Level } from '../../core/model';
+import type { Door, Level } from '../../core/model';
 import { Rng } from '../../core/rng';
 import type { StylePalette } from '../styles';
 import { f } from '../fmt';
@@ -55,6 +55,21 @@ export function barricadeSvg(at: Point, orientation: 'h' | 'v', cells: number, p
     + `<path d="${d}"/><g fill="${palette.ink}" stroke="none">${nails}</g></g>`;
 }
 
+/** Cases d'une porte : `Door.at` puis, pour un emplacement de passage, les suivantes le long de la ligne de porte. */
+export function passageCells(d: Door): Point[] {
+  const w = d.passage?.width ?? 1;
+  return Array.from({ length: w }, (_, k) => (d.orientation === 'h' ? { x: d.at.x + k, y: d.at.y } : { x: d.at.x, y: d.at.y + k }));
+}
+
+/**
+ * Règle unique des pages filtrées (portes, barricades, jambages) : une fermeture de passage est un tout, dessinée
+ * seulement si toutes ses cases sont sur la page. En dessiner une partie montrerait des planches à la place d'une
+ * porte, ou une porte sur un passage rétréci par le masque ; `roomFloorFilter` garde d'ailleurs les passages entiers.
+ */
+export function onPage(d: Door, filter: ReadonlySet<string> | undefined): boolean {
+  return !filter || passageCells(d).every((c) => filter.has(pointKey(c)));
+}
+
 /**
  * Barricades des emplacements de passage (3b §7.2), à poser sous les murs : type `barricade` ⇒ planches sur
  * toute la largeur ; porte sur un passage de 2 cases ou plus ⇒ planches sur les cases après la première (la porte
@@ -64,7 +79,7 @@ export function barricadesSvg(level: Level, palette: StylePalette, filter: Reado
   let out = '';
   for (const d of level.doors) {
     if (!d.passage || d.kind === 'none') continue;
-    if (filter && !filter.has(pointKey(d.at))) continue;
+    if (!onPage(d, filter)) continue;
     const width = d.passage.width;
     if (d.kind === 'barricade') { out += barricadeSvg(d.at, d.orientation, width, palette, wall); continue; }
     if (width < 2) continue;

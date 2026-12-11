@@ -5,6 +5,7 @@ import { shapeBounds, shapeCells } from '../core/shapes';
 import { GENERATOR_VERSION } from '../core/version';
 import { t } from '../i18n';
 import { f } from '../render/fmt';
+import { passageCells } from '../render/parts/barricade';
 
 export type PaperId = 'a4' | 'a3' | 'letter';
 /** Dimensions en mm, portrait. */
@@ -198,6 +199,19 @@ export function tilePages(
  * reliées `open` à 2 cases ou moins d'elle, pour que le sol continue au-delà de sa limite pointillée.
  */
 export function roomFloorFilter(level: Level, roomId: number): Set<string> {
+  const out = roomFloorCells(level, roomId);
+  // passage de 2 cases ou plus coupé par la limite : gardé entier, pour que sa porte et ses planches soient
+  // dessinées et fermées sur la page (3b §7.2 ; même règle `onPage` au rendu)
+  for (const d of level.doors) {
+    if (!d.passage || d.passage.width < 2) continue;
+    const cells = passageCells(d).map(pointKey);
+    if (cells.some((k) => out.has(k))) for (const k of cells) out.add(k);
+  }
+  return out;
+}
+
+/** Cases de la page d'une salle, avant de compléter les passages coupés. */
+function roomFloorCells(level: Level, roomId: number): Set<string> {
   const room = level.rooms.find((r) => r.id === roomId);
   const out = new Set<string>();
   if (!room) return out;

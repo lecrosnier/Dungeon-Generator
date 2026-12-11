@@ -3,6 +3,7 @@ import type { Level } from '../core/model';
 import { shapeCells, shapeOutline } from '../core/shapes';
 import { f } from './fmt';
 import { organicGeometry, type OrganicPin } from './organic';
+import { passageCells } from './parts/barricade';
 
 export interface RenderGeometry {
   isFloor(x: number, y: number): boolean;
@@ -393,9 +394,8 @@ function organicPins(level: Level, organic: ReadonlySet<string>): OrganicPin[] {
   const pins: OrganicPin[] = [];
   for (const d of level.doors) {
     if (!d.passage || d.kind === 'none') continue;
-    const { width } = d.passage;
-    const cells = Array.from({ length: width }, (_, k) => (d.orientation === 'h' ? { x: d.at.x + k, y: d.at.y } : { x: d.at.x, y: d.at.y + k }));
-    if (cells.every((c) => organic.has(pointKey(c)))) pins.push({ at: d.at, orientation: d.orientation, width });
+    // même règle que portes et barricades (`onPage`) : toutes les cases, ici au contour lissé (⊂ page filtrée)
+    if (passageCells(d).every((c) => organic.has(pointKey(c)))) pins.push({ at: d.at, orientation: d.orientation, width: d.passage.width });
   }
   return pins;
 }

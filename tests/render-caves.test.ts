@@ -408,7 +408,7 @@ test('jambages : autour d’une porte de passage de grotte, les sommets du conto
         if (!d.passage || !g.organic.has(pointKey(d.at))) continue;
         const start = d.orientation === 'h' ? d.at.x : d.at.y;
         // rangée de la porte : exactement les deux parois du passage
-        if (!d.outside) expect(wallCrossings(g, d, 0), `${seed} ${mode} ${d.id}`).toEqual([start, start + d.passage.width]);
+        expect(wallCrossings(g, d, 0), `${seed} ${mode} ${d.id}`).toEqual([start, start + d.passage.width]);
         // rangées voisines (jambages sur une case de part et d'autre) : murs sur des bords de case, à la
         // simplification du tracé près (un sommet de début de jambage peut être fondu, écart ≤ 0,03)
         for (const row of [-1, 1]) {
@@ -438,4 +438,72 @@ test('emplacement vide : contour lissé inchangé (aucun jambage) ; porte posée
       expect(wallCrossings(posed, slot, 0)).toEqual([start, start + slot.passage!.width]);
     }
   }
+});
+
+/** Toutes les portes de passage (porte extérieure comprise) posées avec le type `kind`. */
+const allPassages = (level: Level, kind: DoorKind): Level =>
+  ({ ...level, doors: level.doors.map((d) => (d.passage ? { ...d, kind } : d)) });
+const cellsOf = (d: Door): Point[] => Array.from({ length: d.passage?.width ?? 1 }, (_, k) =>
+  (d.orientation === 'h' ? { x: d.at.x + k, y: d.at.y } : { x: d.at.x, y: d.at.y + k }));
+
+test('page de salle masquée : emplacement de largeur 2 coupé par le masque (pg-0, porte 11, salle 7) entièrement dessiné et fermé', () => {
+  const level = withKind(levelOf('pg-0', { roomShapes: 'caves', roomCount: 12 }), 11, 'locked');
+  const door = level.doors.find((d) => d.id === 11)!;
+  expect(door.passage).toEqual({ width: 2 });
+  const filter = roomFloorFilter(level, 7);
+  // le masque garde le passage entier (ses deux cases), pas seulement la case de la porte
+  for (const c of cellsOf(door)) expect(filter.has(pointKey(c)), pointKey(c)).toBe(true);
+  const g = buildGeometry(level, filter);
+  const start = door.orientation === 'h' ? door.at.x : door.at.y;
+  expect(wallCrossings(g, door, 0)).toEqual([start, start + 2]);
+  const page = roomPages(level, 'a4', 5, true).find((p) => p.label === t('page.room', { n: 7 }))!;
+  const svg = renderLevel(level, 'pg-0', normalizeRender({ style: 'plain' }), { view: page.view, floorFilter: page.floorFilter! });
+  expect(svg).toContain(`<g class="door door-locked" transform="translate(${door.at.x} ${door.at.y})"`);
+  const ax = door.orientation === 'h' ? { x: 1, y: 0 } : { x: 0, y: 1 };
+  expect(groupAt(svg, 'barricade', { x: door.at.x + ax.x, y: door.at.y + ax.y })).not.toBeNull();
+  // filtre qui coupe le passage (une seule de ses cases) : ni porte, ni planches, ni jambages (règle unique)
+  for (const keep of [0, 1]) {
+    const cut = new Set(filter);
+    cut.delete(pointKey(cellsOf(door)[1 - keep]!));
+    const s = renderLevel(level, 'pg-0', normalizeRender({ style: 'plain' }), { floorFilter: cut });
+    expect(s).not.toMatch(new RegExp(`<g class="door[^"]*" transform="translate\\(${door.at.x} ${door.at.y}\\)"`));
+    expect(s).not.toContain('class="barricade"');
+  }
+});
+
+test('pages masquées : toute porte ou barricade de passage dessinée touche le contour des deux côtés ; un passage partiellement hors page n’est pas dessiné', () => {
+  let drawn = 0;
+  for (const seed of ['pg-0', 'pg-1', 'pg-2', 'pg-3']) {
+    for (const mode of ['caves', 'cavern', 'mixed'] as const) {
+      const base = levelOf(seed, { roomShapes: mode, roomCount: 12 });
+      for (const kind of ['locked', 'barricade'] as const) {
+        const level = allPassages(base, kind);
+        for (const room of level.rooms) {
+          const filter = roomFloorFilter(level, room.id);
+          const g = buildGeometry(level, filter);
+          const svg = renderLevel(level, seed, normalizeRender({ style: 'plain' }), { floorFilter: filter });
+          for (const d of level.doors) {
+            if (!d.passage) continue;
+            const cells = cellsOf(d);
+            const whole = cells.every((c) => filter.has(pointKey(c)));
+            const doorG = new RegExp(`<g class="door[^"]*" transform="translate\\(${d.at.x} ${d.at.y}\\)"`).test(svg);
+            const bar = groupAt(svg, 'barricade', kind === 'barricade' ? d.at : cells[1] ?? { x: NaN, y: NaN });
+            if (!whole) {
+              // rien de ce passage : ni porte, ni planches
+              expect(bar, `${seed} ${mode} salle ${room.id} porte ${d.id}`).toBeNull();
+              expect(doorG, `${seed} ${mode} salle ${room.id} porte ${d.id}`).toBe(false);
+              continue;
+            }
+            // locked : la porte (et ses planches au-delà de la première case) ; barricade : les planches
+            expect(kind === 'locked' ? doorG : bar !== null, `${seed} ${mode} salle ${room.id} porte ${d.id}`).toBe(true);
+            if (!g.organic.has(pointKey(d.at))) continue; // couloir taillé : murs droits de 3a
+            const start = d.orientation === 'h' ? d.at.x : d.at.y;
+            expect(wallCrossings(g, d, 0), `${seed} ${mode} salle ${room.id} porte ${d.id}`).toEqual([start, start + d.passage.width]);
+            drawn++;
+          }
+        }
+      }
+    }
+  }
+  expect(drawn).toBeGreaterThan(100);
 });

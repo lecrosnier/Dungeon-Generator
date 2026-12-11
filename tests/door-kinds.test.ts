@@ -232,7 +232,9 @@ test.each(['ink-woven', 'ink-chaotic', 'plain', 'blueprint'] as const)('%s : por
   const o = normalizeRender({ style });
   const svg = renderLevel(level, seed, o);
   expect(renderLevel(level, seed, o)).toBe(svg);
-  expect(svg).toContain('class="door door-barricade"');
+  // barricade seule : aucun groupe de porte vide hors aperçu, groupe cliquable dans l'aperçu
+  expect(svg).not.toContain('class="door door-barricade"');
+  expect(renderLevel(level, seed, o, { interactive: true })).toContain('class="door door-barricade"');
   // porte normale de largeur 2 : la porte, plus une barricade d'une case ; barricade seule d'une case
   expect(svg.match(/<g class="barricade"/g)).toHaveLength(2);
   for (const m of svg.matchAll(/<g class="barricade"[^>]*>(.*?)<\/g>/g)) {

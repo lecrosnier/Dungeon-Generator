@@ -3,6 +3,7 @@ import { shapeCells } from '../../core/shapes';
 import type { Door, DoorKind, Level } from '../../core/model';
 import type { StylePalette } from '../styles';
 import { f } from '../fmt';
+import { onPage } from './barricade';
 import { t } from '../../i18n';
 
 /** Côté « dedans » d'une porte : le voisin perpendiculaire au mur qui est une salle ou un couloir. */
@@ -116,10 +117,12 @@ export function doorsSvg(
   let inside: Set<string> | null = null;
   let out = '';
   for (const d of level.doors) {
-    if (filter && !filter.has(pointKey(d.at))) continue;
+    if (!onPage(d, filter)) continue;
     // emplacement de passage vide : rien n'est dessiné (3b §7.2) ; la porte extérieure garde sa flèche
     if (d.kind === 'none' && !d.outside) continue;
     const kind: DoorKind = d.outside && !d.passage ? 'normal' : d.kind;
+    // barricade : planches sous les murs (`barricadesSvg`) ; le groupe ne sert qu'à la zone de clic de l'aperçu
+    if (kind === 'barricade' && !d.outside && !interactive) continue;
     const { under, rotated, upright } = doorParts(kind, palette, wall);
     // porte dessinée dans le repère d'un mur horizontal, tournée de 90° pour un mur vertical
     const rot = d.orientation === 'h' ? '' : ' transform="rotate(90 0.5 0.5)"';
