@@ -330,6 +330,40 @@ test('retour au type généré ⇒ entrée dk retirée (règle 3a)', () => {
   expect(retouchesToQuery(r)).toBe('');
 });
 
+test('planKey : seuls les réglages qui changent le plan en font partie', () => {
+  const key = (q: string) => planKey(paramsFromQuery(`seed=k&rooms=15&${q}`).params);
+  // big=0 : la taille des grandes salles ne change rien ; à big>0 elle compte
+  expect(key('bigs=xl')).toBe(key(''));
+  expect(key('big=1&bigs=xl')).not.toBe(key('big=1'));
+  // modes de grotte : ni connexion préférée ni nombre de couloirs
+  for (const m of ['caves', 'cavern', 'mixed']) {
+    expect(key(`shapes=${m}&pref=direct`)).toBe(key(`shapes=${m}`));
+    expect(key(`shapes=${m}&corr=3`)).toBe(key(`shapes=${m}`));
+  }
+  for (const m of ['rect', 'varied']) {
+    expect(key(`shapes=${m}&pref=direct`)).not.toBe(key(`shapes=${m}`));
+    expect(key(`shapes=${m}&corr=3`)).not.toBe(key(`shapes=${m}`));
+  }
+  // Salles rondes : ignorées en Grottes et Caverne, gardées en Mixte et Variées
+  for (const m of ['caves', 'cavern']) expect(key(`shapes=${m}&round=2`)).toBe(key(`shapes=${m}&round=auto`));
+  for (const m of ['mixed', 'varied']) expect(key(`shapes=${m}&round=2`)).not.toBe(key(`shapes=${m}&round=auto`));
+  expect(key('shapes=rect&round=2')).not.toBe(key('shapes=rect&round=auto'));
+});
+
+test('computeView : bigs à big=0 ou pref/corr en grottes ⇒ retouches gardées ; round en Mixte ⇒ vidées', () => {
+  const base = 'seed=pdk&rooms=12&shapes=caves';
+  const lv = computeView(base, () => 'x').dungeon.levels[0]!;
+  const slot = lv.doors.find((d) => d.passage && !d.outside && d.kind === 'none')!;
+  const rq = `dk=${slot.id}:b`;
+  computeView(`${base}&${rq}`, () => 'x');
+  expect(computeView(`${base}&bigs=xl&${rq}`, () => 'x').retouches.doors.get(slot.id)).toBe('barricade');
+  expect(computeView(`${base}&pref=direct&corr=2&${rq}`, () => 'x').retouches.doors.get(slot.id)).toBe('barricade');
+  const mixed = 'seed=pdk&rooms=12&shapes=mixed';
+  const sm = computeView(mixed, () => 'x').dungeon.levels[0]!.doors.find((d) => d.passage && !d.outside && d.kind === 'none')!;
+  computeView(`${mixed}&dk=${sm.id}:b`, () => 'x');
+  expect(computeView(`${mixed}&round=2&dk=${sm.id}:b`, () => 'x').retouches).toEqual(NO_RETOUCHES);
+});
+
 test('planKey : pd exclu ; shapes, big, bigs inclus', () => {
   const key = (q: string) => planKey(paramsFromQuery(`seed=k&rooms=15&${q}`).params);
   expect(key('shapes=caves&pd=40')).toBe(key('shapes=caves'));
