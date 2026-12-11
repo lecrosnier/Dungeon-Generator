@@ -278,3 +278,36 @@ export function makeShape(kind: CarvedShapeKind, rng: Rng, maxSize: number): Roo
     }
   }
 }
+
+/** Côtés des grandes salles (3b §5.7) : grande 10–14, très grande 15–20 ; rondes impaires 11–15 / 17–19. */
+export const BIG_SIDES = { large: [10, 14], xlarge: [15, 20] } as const;
+const BIG_DIAMETERS = { large: [11, 13, 15], xlarge: [17, 19] } as const;
+
+/**
+ * Grande salle (3b §5.7) positionnée en (0,0). Seules les grandes salles rondes dépassent 9 cases de
+ * diamètre. Croix : encoches d'environ un quart à un tiers du côté, pour que la forme se lise à cette taille.
+ * Nombre de tirages fixe par genre : rect 2, round 1, octagon 1, cross 4.
+ */
+export function makeBigShape(kind: 'rect' | 'round' | 'octagon' | 'cross', rng: Rng, size: 'large' | 'xlarge'): RoomShape {
+  const [lo, hi] = BIG_SIDES[size];
+  switch (kind) {
+    case 'rect': {
+      const w = rng.int(lo, hi), h = rng.int(lo, hi);
+      return { kind, rect: { x: 0, y: 0, w, h } };
+    }
+    case 'round': {
+      const sizes = BIG_DIAMETERS[size];
+      const d = sizes[rng.int(0, sizes.length - 1)]!;
+      return { kind, rect: { x: 0, y: 0, w: d, h: d } };
+    }
+    case 'octagon': {
+      const n = rng.int(lo, hi);
+      return { kind, rect: { x: 0, y: 0, w: n, h: n }, cut: octagonCut(n) };
+    }
+    case 'cross': {
+      const w = rng.int(lo, hi), h = rng.int(lo, hi);
+      const notch = (n: number): number => rng.int(Math.ceil(n / 4), Math.floor(n / 3)); // bras ≥ n/3
+      return { kind, rect: { x: 0, y: 0, w, h }, notch: { w: notch(w), h: notch(h) } };
+    }
+  }
+}

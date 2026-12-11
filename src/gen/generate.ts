@@ -16,7 +16,7 @@ export function generate(input: GenerationParams): Dungeon {
   if (input.seed === '') throw new Error('generate: seed vide');
   const params = normalizeParams(input);
   const root = new Rng(params.seed);
-  const base = workAreaSide(params.roomCount);
+  const base = workAreaSide(params.roomCount, params.bigRooms, params.bigRoomSize);
   const planned = Math.round(params.loopRate * params.roomCount);
   const target = params.corridorCount === 'auto' ? null : params.corridorCount;
 
@@ -45,6 +45,8 @@ export function generate(input: GenerationParams): Dungeon {
     const rounds = draft.rooms.filter((r) => r.shape.kind === 'round').length;
     if (rounds < params.roundRooms) warnings.push({ code: 'round-short', placed: rounds, requested: params.roundRooms });
   }
+  const bigs = draft.bigRooms?.length ?? 0;
+  if (bigs < params.bigRooms) warnings.push({ code: 'big-short', placed: bigs, requested: params.bigRooms });
   const dungeon = finalize(draft, params, warnings);
   // Types de portes : après le plan, sur leur propre flux (changer un pourcentage ne déplace rien).
   const doorKinds = root.fork('doorKinds');

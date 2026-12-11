@@ -13,7 +13,7 @@ export function draftFor(seed: string, overrides: Partial<GenerationParams>): Dr
   const planned = params.roomCount - 1 + Math.round(params.loopRate * params.roomCount);
   const target = params.corridorCount === 'auto' ? null : params.corridorCount;
   const kinds = new KindChooser(rng.fork('kinds'), params, planned, target);
-  return growLayout(rng, params, workAreaSide(params.roomCount), kinds);
+  return growLayout(rng, params, workAreaSide(params.roomCount, params.bigRooms, params.bigRoomSize), kinds);
 }
 
 /** Choix des types en mode auto, indépendant de la croissance du plan `d`. */

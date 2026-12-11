@@ -5,6 +5,7 @@ import type { Rng } from '../core/rng';
 import type { ConnectionKind, DraftLinkKind, KindChooser } from './connectionKind';
 import { FloorMap } from './floormap';
 import { CORRIDOR_LENGTH } from './constants';
+import { BigRoomPlanner } from './big';
 
 export interface DraftRoom {
   /** Ordre de création (entrée = 0). */
@@ -42,6 +43,8 @@ export interface Draft {
   rooms: DraftRoom[];
   connections: DraftConnection[];
   entranceDoor: DraftDoor;
+  /** Clés des grandes salles posées (présent seulement si des grandes salles sont demandées). */
+  bigRooms?: number[];
 }
 
 const ROOM_SIZE = [3, 8] as const;
@@ -50,6 +53,11 @@ const BEND_PROBABILITY = 0.5;
 const CENTER_JITTER = 2;
 const TRIES_PER_ROOM = 60;
 const TRIES_PER_PARENT = 20;
+/** Grandes salles : parents essayés (du plus profond au moins profond) et essais par parent et par type de connexion. */
+const BIG_PARENTS = 4;
+const BIG_TRIES = 20;
+/** Côté moyen d'une grande salle, pour agrandir la zone de travail (aire ajoutée ≈ côté²). */
+const BIG_MEAN_SIDE = { large: 12, xlarge: 17.5 } as const;
 
 type ShapeKind = CarvedShapeKind;
 /** Proportions du mode Variées (§5.1) : rectangle 50 %, ronde 15 %, octogonale 15 %, L 10 %, croix 10 %. */
@@ -123,9 +131,13 @@ export const DIRS: Record<Side, Point> = {
   w: { x: -1, y: 0 },
 };
 
-/** Côté de la zone de travail carrée (30 ≈ surface moyenne d'une salle 3–8). */
-export function workAreaSide(roomCount: number): number {
-  return Math.max(24, Math.round(Math.sqrt(roomCount * 30 * 3)));
+/**
+ * Côté de la zone de travail carrée (30 ≈ surface moyenne d'une salle 3–8) ; chaque grande salle demandée
+ * ajoute l'aire d'une grande salle moyenne (côté²), avec la même marge. Sans grande salle : inchangé.
+ */
+export function workAreaSide(roomCount: number, bigRooms = 0, bigRoomSize: 'large' | 'xlarge' = 'large'): number {
+  const big = bigRooms > 0 ? bigRooms * BIG_MEAN_SIDE[bigRoomSize] ** 2 * 3 : 0;
+  return Math.max(24, Math.round(Math.sqrt(roomCount * 30 * 3 + big)));
 }
 
 export const step = (p: Point, d: Point): Point => ({ x: p.x + d.x, y: p.y + d.y });
@@ -232,6 +244,8 @@ interface Placement {
  * Un essai de salle fille accrochée à `parent` ; null si la règle d'écart ou la zone est violée.
  * Rectangle : suite de tirages historique sur `rng`. Autre genre : la forme et l'emplacement de porte
  * qui reçoit la porte sont tirés sur `srng`, côté, porte du parent et couloir restant sur `rng`.
+ * `given` : forme déjà tirée (grande salle), placée comme une forme non rectangulaire ; `shapeKind` et
+ * `maxSize` sont alors ignorés.
  */
 function tryPlace(
   rng: Rng,
@@ -241,13 +255,14 @@ function tryPlace(
   kind: ConnectionKind,
   maxSize: number,
   shapeKind: ShapeKind,
+  given?: RoomShape,
 ): Placement | null {
   const side = rng.pick(SIDES);
-  const isRect = shapeKind === 'rect';
+  const isRect = !given && shapeKind === 'rect';
   const w = isRect ? rng.int(ROOM_SIZE[0], maxSize) : 0;
   const h = isRect ? rng.int(ROOM_SIZE[0], maxSize) : 0;
   // Les autres formes vont de 5 à 9 : leur borne suit celle des rectangles, décalée d'une case (9 → 5).
-  const model = isRect ? null : makeShape(shapeKind, srng, maxSize + 1);
+  const model = isRect ? null : (given ?? makeShape(shapeKind, srng, maxSize + 1));
   let dir = DIRS[side];
   const start = wallCell(rng, parent, side);
   if (!start) return null;
@@ -284,15 +299,62 @@ export function growLayout(rng: Rng, params: GenerationParams, side: number, kin
   const map = new FloorMap(bounds);
   // Sous-flux des formes : créé une fois par tentative ; `fork` ne consomme rien sur `rng`.
   const shapes = new ShapePicker(rng.fork('shapes'), params);
+  // Grandes salles : sous-flux créé seulement si elles sont demandées (big=0 : aucun tirage nouveau).
+  const big = params.bigRooms > 0 ? new BigRoomPlanner(rng.fork('big'), params) : null;
+  const bigMode = params.roomShapes === 'varied' ? 'varied' : 'rect';
   const entrance = placeEntrance(rng, map, params.entrance, shapes);
   if (entrance.room.kind === 'round') shapes.rounds++;
   const rooms: DraftRoom[] = [{ key: 0, shape: entrance.room, isEntrance: true }];
   const connections: DraftConnection[] = [];
   const degree: number[] = [0];
   const exhausted: boolean[] = [false];
+  /** Profondeur dans l'arbre de croissance (entrée = 0). */
+  const depth: number[] = [0];
+  const bigKeys: number[] = [];
   let budget = params.roomCount * TRIES_PER_ROOM;
 
+  const commit = (parent: DraftRoom, kind: ConnectionKind, placement: Placement): number => {
+    map.place(placement.floor, placement.doors.map((d) => d.at));
+    kinds.record(kind);
+    if (placement.room.kind === 'round') shapes.rounds++;
+    const key = rooms.length;
+    rooms.push({ key, shape: placement.room, isEntrance: false });
+    degree[parent.key] = (degree[parent.key] ?? 0) + 1;
+    degree[key] = 1;
+    exhausted[key] = false;
+    depth[key] = (depth[parent.key] ?? 0) + 1;
+    const connection: DraftConnection = { a: parent.key, b: key, kind, doors: placement.doors, isLoop: false };
+    if (placement.corridor) connection.corridor = placement.corridor;
+    connections.push(connection);
+    return key;
+  };
+
+  /**
+   * Grande salle : essayée sur les salles posées les plus profondes (au plus `BIG_PARENTS`), tous tirages sur
+   * le flux `big` (le type de connexion reste sur celui des types). Faux si elle ne se loge pas.
+   */
+  const placeBig = (planner: BigRoomPlanner): boolean => {
+    const brng = planner.stream;
+    let candidates = rooms.filter((r) => !exhausted[r.key]);
+    for (let n = 0; n < BIG_PARENTS && candidates.length > 0; n++) {
+      const parent = planner.pickParent(candidates, (k) => depth[k] ?? 0);
+      for (const kind of kinds.next()) {
+        for (let i = 0; i < BIG_TRIES; i++) {
+          const placement = tryPlace(brng, brng, map, parent.shape, kind, ROOM_SIZE[1], 'rect', planner.shape(bigMode));
+          if (!placement) continue;
+          bigKeys.push(commit(parent, kind, placement));
+          planner.accept();
+          return true;
+        }
+      }
+      candidates = candidates.filter((r) => r.key !== parent.key);
+    }
+    return false;
+  };
+
   while (rooms.length < params.roomCount && budget > 0) {
+    // Grande salle due : à défaut de se loger, une salle normale prend sa place.
+    if (big && big.wantsBig(rooms.length) && placeBig(big)) continue;
     // Les salles peu connectées sont favorisées, pour un plan ramifié plutôt qu'une chaîne ;
     // une salle qui a déjà épuisé ses essais n'est plus choisie (la place ne fait que diminuer).
     const weights = rooms.map((r) => (exhausted[r.key] ? 0 : 1 / (1 + (degree[r.key] ?? 0))));
@@ -314,20 +376,10 @@ export function growLayout(rng: Rng, params: GenerationParams, side: number, kin
       exhausted[parent.key] = true;
       continue;
     }
-
-    const { kind, placement } = placed;
-    map.place(placement.floor, placement.doors.map((d) => d.at));
-    kinds.record(kind);
-    if (placement.room.kind === 'round') shapes.rounds++;
-    const key = rooms.length;
-    rooms.push({ key, shape: placement.room, isEntrance: false });
-    degree[parent.key] = (degree[parent.key] ?? 0) + 1;
-    degree[key] = 1;
-    exhausted[key] = false;
-    const connection: DraftConnection = { a: parent.key, b: key, kind, doors: placement.doors, isLoop: false };
-    if (placement.corridor) connection.corridor = placement.corridor;
-    connections.push(connection);
+    commit(parent, placed.kind, placed.placement);
   }
 
-  return { bounds, map, rooms, connections, entranceDoor: entrance.door };
+  const draft: Draft = { bounds, map, rooms, connections, entranceDoor: entrance.door };
+  if (big) draft.bigRooms = bigKeys;
+  return draft;
 }
