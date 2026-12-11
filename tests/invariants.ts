@@ -140,7 +140,7 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
       if (doorAt.has(k)) errors.push(`deux portes en ${fmt(c)}`);
       doorAt.set(k, dr);
     }
-    if (!dr.passage && at(dr.at)) errors.push(`porte ${dr.id} sur une case de sol`);
+    if ((!dr.passage || dr.outside) && at(dr.at)) errors.push(`porte ${dr.id} sur une case de sol`);
   }
   // Portes collées : jamais deux portes (ou emplacements) 4-voisines.
   for (const dr of level.doors) {
