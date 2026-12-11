@@ -51,15 +51,18 @@ export function computeView(query: string, fallbackSeed: () => string): View {
   const level = dungeon.levels[0];
   const key = planKey(params);
   const keep = lastPlanKey === null || lastPlanKey === key;
-  lastPlanKey = key;
   const retouches = keep && level ? retouchesFromQuery(query, level) : NO_RETOUCHES;
   const rq = retouchesToQuery(retouches);
+  // Aperçu : salles et portes cliquables (les exports rendent sans `interactive`).
+  const svg = level ? renderLevel(level, params.seed, render, { retouches, interactive: true }) : '';
+  // Après le rendu seulement : un rendu en échec laisse l'aperçu (et ses retouches) sur le plan précédent.
+  lastPlanKey = key;
   return {
     params,
     render,
     dungeon,
     retouches,
-    svg: level ? renderLevel(level, params.seed, render, { retouches }) : '',
+    svg,
     messages,
     query: `${paramsToQuery(params)}&${renderToQuery(render)}${rq ? `&${rq}` : ''}`,
   };

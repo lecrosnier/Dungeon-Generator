@@ -1,8 +1,9 @@
-import type { EntrancePosition, GenerationParams } from '../core/model';
+import type { DoorMix, EntrancePosition, GenerationParams } from '../core/model';
 import { maxCorridors, normalizeParams } from '../core/params';
 import { t, type MessageKey } from '../i18n';
 import { STYLE_IDS, normalizeRender, type GridKind, type GridLine, type RenderOptions, type StyleId } from '../render/options';
 import { resolveSeed } from './app';
+import { DOOR_MIX_KEYS, doorMixCaps } from './doorMix';
 import { randomSeed } from './seed';
 
 const ENTRANCES: readonly EntrancePosition[] = ['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'];
@@ -10,6 +11,7 @@ type ConnectionPreference = GenerationParams['connectionPreference'];
 const GRIDS: readonly GridKind[] = ['none', 'square', 'hex'];
 const GRID_LINES: readonly GridLine[] = ['dots', 'dashes'];
 const PREFERENCES: readonly ConnectionPreference[] = ['corridor', 'direct'];
+const ROOM_SHAPES: readonly GenerationParams['roomShapes'][] = ['rect', 'varied'];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}): HTMLElementTagNameMap[K] {
   return Object.assign(document.createElement(tag), props);
@@ -42,6 +44,14 @@ export function mountPanel(
   const entrance = select(ENTRANCES);
   const loops = el('input', { type: 'range', min: '0', max: '0.5', step: '0.05' });
   const loopsValue = el('output');
+  const shapes = select(ROOM_SHAPES, 'roomShapes.');
+  const roundAuto = el('input', { type: 'checkbox' });
+  const round = el('input', { type: 'number', min: '0', step: '1' });
+  // Types de portes : un curseur 0–100 % par type ; le maximum de chacun garde la somme ≤ 100 (doorMixCaps).
+  const mix = Object.fromEntries(DOOR_MIX_KEYS.map((k) => [k, {
+    range: el('input', { type: 'range', min: '0', max: '100', step: '1' }),
+    value: el('output'),
+  }])) as Record<keyof DoorMix, { range: HTMLInputElement; value: HTMLOutputElement }>;
 
   const style = select(STYLE_IDS, 'style.');
   const rock = el('input', { type: 'checkbox' });
@@ -58,10 +68,26 @@ export function mountPanel(
     gridLine.disabled = r.grid === 'none';
   };
 
-  // Formes, salles rondes et types de portes : pas encore de contrôle (tâche d'interface) ; on conserve les valeurs reçues.
-  let roomShapes = initial.params.roomShapes;
-  let roundRooms = initial.params.roundRooms;
-  let doorMix = initial.params.doorMix;
+  // Nombre de salles rondes saisi, conservé quand on repasse en Auto (le champ grisé le montre encore).
+  let roundValue = 0;
+  const readMix = (): DoorMix => ({
+    locked: Number(mix.locked.range.value),
+    secret: Number(mix.secret.range.value),
+    portcullis: Number(mix.portcullis.range.value),
+    arch: Number(mix.arch.range.value),
+  });
+  const syncMix = (m: DoorMix): void => {
+    for (const k of DOOR_MIX_KEYS) {
+      mix[k].range.value = String(m[k]);
+      mix[k].value.textContent = t('format.percent', { value: m[k] });
+    }
+  };
+  // Le curseur garde l'échelle 0–100 (les autres ne bougent pas à l'écran) ; sa valeur est bornée par
+  // doorMixCaps : il s'arrête là où la somme atteindrait 100 %.
+  const clampMix = (k: keyof DoorMix): void => {
+    const cap = doorMixCaps(readMix())[k];
+    if (Number(mix[k].range.value) > cap) mix[k].range.value = String(cap);
+  };
   const read = (): GenerationParams => ({
     seed: seed.value,
     roomCount: Number(rooms.value),
@@ -69,15 +95,24 @@ export function mountPanel(
     corridorCount: auto.checked ? 'auto' : Math.max(0, Math.floor(Number(corr.value)) || 0),
     entrance: entrance.value as EntrancePosition,
     loopRate: Number(loops.value),
-    roomShapes,
-    roundRooms,
-    doorMix,
+    roomShapes: shapes.value as GenerationParams['roomShapes'],
+    roundRooms: roundAuto.checked ? 'auto' : Math.max(0, Math.floor(Number(round.value)) || 0),
+    doorMix: readMix(),
   });
 
+  const syncRound = (p: GenerationParams): void => {
+    roundAuto.checked = p.roundRooms === 'auto';
+    if (p.roundRooms !== 'auto') roundValue = p.roundRooms;
+    // De 0 au nombre de salles ; un nombre au-delà (lien partagé) reste affiché tel qu'utilisé.
+    round.max = String(Math.max(p.roomCount, roundValue));
+    round.disabled = roundAuto.checked;
+  };
+
   const sync = (p: GenerationParams): void => {
-    roomShapes = p.roomShapes;
-    roundRooms = p.roundRooms;
-    doorMix = p.doorMix;
+    shapes.value = p.roomShapes;
+    syncRound(p);
+    round.value = String(roundValue);
+    syncMix(p.doorMix);
     seed.value = p.seed;
     rooms.value = roomsRange.value = String(p.roomCount);
     pref.value = p.connectionPreference;
@@ -94,13 +129,16 @@ export function mountPanel(
 
   // Pendant la saisie (`input`), on régénère sans réécrire les champs texte/nombre ;
   // la resynchronisation sur les valeurs normalisées se fait au `change`.
-  const emit = (resync: boolean, clampCorridors = false): void => {
+  const emit = (resync: boolean, clampCorridors = false, clampRound = false): void => {
     const p = normalizeParams(read());
     if (clampCorridors && p.corridorCount !== 'auto') p.corridorCount = Math.min(p.corridorCount, maxCorridors(p));
+    if (clampRound && p.roundRooms !== 'auto') p.roundRooms = Math.min(p.roundRooms, p.roomCount);
     if (resync) sync(p);
     else {
       loopsValue.textContent = t('format.percent', { value: Math.round(p.loopRate * 100) });
       corr.max = String(p.corridorCount === 'auto' ? maxCorridors(p) : Math.max(maxCorridors(p), p.corridorCount));
+      syncRound(p);
+      syncMix(p.doorMix);
     }
     onChange(p, readRender());
   };
@@ -115,7 +153,19 @@ export function mountPanel(
     c.addEventListener('input', () => emit(false, c === corr));
     c.addEventListener('change', () => emit(true, c === corr));
   }
-  for (const c of [pref, auto, entrance, loops]) c.addEventListener('change', () => emit(true));
+  for (const c of [pref, auto, entrance, loops, shapes, roundAuto]) c.addEventListener('change', () => emit(true));
+  round.addEventListener('input', () => emit(false, false, true));
+  round.addEventListener('change', () => emit(true, false, true));
+  for (const k of DOOR_MIX_KEYS) {
+    mix[k].range.addEventListener('input', () => {
+      clampMix(k);
+      emit(false);
+    });
+    mix[k].range.addEventListener('change', () => {
+      clampMix(k);
+      emit(true);
+    });
+  }
   roomsRange.addEventListener('input', () => {
     rooms.value = roomsRange.value;
     emit(true);
@@ -141,6 +191,15 @@ export function mountPanel(
   const autoLabel = el('label', { className: 'inline' });
   autoLabel.append(auto, el('span', { textContent: t('label.corridorAuto') }));
   corrRow.append(autoLabel, corr);
+  const roundRow = el('div', { className: 'row' });
+  const roundAutoLabel = el('label', { className: 'inline' });
+  roundAutoLabel.append(roundAuto, el('span', { textContent: t('label.roundAuto') }));
+  roundRow.append(roundAutoLabel, round);
+  const mixFields = DOOR_MIX_KEYS.map((k) => {
+    const row = el('div', { className: 'row' });
+    row.append(mix[k].range, mix[k].value);
+    return field(t(`label.doorMix.${k}`), row);
+  });
   const rockLabel = el('label', { className: 'inline field' });
   rockLabel.append(rock, el('span', { textContent: t('label.rockTone') }));
   const loopsRow = el('div', { className: 'row' });
@@ -154,6 +213,10 @@ export function mountPanel(
     field(t('label.corridorCount'), corrRow),
     field(t('label.entrance'), entrance),
     field(t('label.loopRate'), loopsRow),
+    field(t('label.roomShapes'), shapes),
+    field(t('label.roundRooms'), roundRow),
+    el('h3', { textContent: t('section.doors') }),
+    ...mixFields,
     el('h2', { textContent: t('section.render') }),
     field(t('label.style'), style),
     rockLabel,

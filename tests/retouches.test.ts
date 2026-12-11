@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import type { DoorKind, Level } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import {
-  DOOR_CYCLE, NO_RETOUCHES, applyDoorRetouches, canHavePillars, nextDoorKind, retouchesFromQuery, retouchesToQuery,
+  DOOR_CYCLE, NO_RETOUCHES, applyDoorRetouches, canHavePillars, cycleDoorRetouche, nextDoorKind, retouchesFromQuery,
+  retouchesToQuery, togglePillars,
   type Retouches,
 } from '../src/core/retouches';
 import { exportSvg } from '../src/export/svgFile';
@@ -152,4 +153,51 @@ test('export SVG : contient les piliers', async () => {
   expect(text).toContain('fill="#1b3f7a"');
   const none = await exportSvg({ level: lv, params, render, retouches: NO_RETOUCHES }).text();
   expect(none).not.toContain('class="pillars"');
+});
+
+test('togglePillars : ajoute puis retire ; salle trop petite ou inconnue ⇒ inchangé', () => {
+  const lv = handLevel();
+  const a = togglePillars(NO_RETOUCHES, lv, 3);
+  expect(a.pillars).toEqual([3]);
+  const b = togglePillars(a, lv, 0);
+  expect(b.pillars).toEqual([0, 3]);
+  expect(togglePillars(b, lv, 3).pillars).toEqual([0]);
+  expect(togglePillars(b, lv, 1)).toBe(b); // 4×4
+  expect(togglePillars(b, lv, 99)).toBe(b);
+  expect(a.doors).toBe(NO_RETOUCHES.doors);
+  expect(NO_RETOUCHES.pillars).toEqual([]); // jamais modifiée en place
+});
+
+test('cycleDoorRetouche : suit le cycle depuis le type généré ; retour au type généré ⇒ entrée dk retirée', () => {
+  const base = handLevel();
+  // porte 5 tirée « secrète » par les pourcentages, porte 6 normale
+  const lv: Level = { ...base, doors: base.doors.map((d) => (d.id === 5 ? { ...d, kind: 'secret' as const } : d)) };
+  let r: Retouches = NO_RETOUCHES;
+  const seen: (DoorKind | undefined)[] = [];
+  for (let i = 0; i < 5; i++) {
+    r = cycleDoorRetouche(r, lv, 5);
+    seen.push(r.doors.get(5));
+  }
+  // secrète → herse → arche → normale → verrouillée → (secrète = type généré : retirée)
+  expect(seen).toEqual(['portcullis', 'arch', 'normal', 'locked', undefined]);
+  expect(retouchesToQuery(r)).toBe('');
+  r = cycleDoorRetouche(NO_RETOUCHES, lv, 6);
+  expect(retouchesToQuery(r)).toBe('dk=6:l');
+  // porte extérieure ou inconnue : rien
+  expect(cycleDoorRetouche(r, lv, 0)).toBe(r);
+  expect(cycleDoorRetouche(r, lv, 999)).toBe(r);
+  expect(NO_RETOUCHES.doors.size).toBe(0);
+});
+
+test('computeView : pil et dk conservés dans la query quand seul le rendu change', () => {
+  const base = 'seed=clic&rooms=20';
+  const { room, door } = viewTargets(base);
+  const lv = computeView(base, () => 'x').dungeon.levels[0]!;
+  // un clic sur la salle puis un sur la porte (normale ⇒ verrouillée), comme dans l'aperçu
+  const r = cycleDoorRetouche(togglePillars(NO_RETOUCHES, lv, room), lv, door);
+  const v = computeView(`${base}&${retouchesToQuery(r)}`, () => 'x');
+  expect(v.query).toContain(`pil=${room}`);
+  expect(v.query).toContain(`dk=${door}:l`);
+  expect(v.svg).toContain('class="pillars"');
+  expect(v.svg).toContain(`data-room="${room}"`); // aperçu interactif
 });

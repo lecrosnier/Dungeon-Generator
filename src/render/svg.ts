@@ -9,6 +9,7 @@ import type { RenderOptions } from './options';
 import { doorsSvg } from './parts/doors';
 import { floorPathD } from './parts/floor';
 import { gridSvg } from './parts/grid';
+import { roomZonesSvg } from './parts/hits';
 import { labelsSvg } from './parts/labels';
 import { pillarsSvg } from './parts/pillars';
 import { wallsPath } from './parts/walls';
@@ -21,6 +22,11 @@ export interface RenderRequest {
   embedFont?: boolean;
   /** Retouches du MJ (piliers, types de portes), appliquées par-dessus le plan ; aucune par défaut. */
   retouches?: Retouches;
+  /**
+   * Aperçu seulement (faux par défaut ; les exports ne le passent jamais) : zones de clic des salles
+   * (`data-room`), portes intérieures cliquables (`data-door`) et info-bulles.
+   */
+  interactive?: boolean;
 }
 
 const DEFAULT_PX_PER_CELL = 26;
@@ -54,7 +60,8 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     style.overlay?.(ctx) ?? '',
     req.retouches ? pillarsSvg(level, req.retouches.pillars, palette, req.floorFilter) : '',
     wallsPath(geom, base.fork('walls'), { ...style.wall, color: palette.ink }),
-    doorsSvg(level, palette, req.floorFilter, style.wall),
+    req.interactive ? roomZonesSvg(level, req.retouches?.pillars ?? []) : '',
+    doorsSvg(level, palette, req.floorFilter, style.wall, req.interactive),
     labelsSvg(level, palette, req.floorFilter),
   ];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(view.x)} ${f(view.y)} ${f(view.w)} ${f(view.h)}" width="${f(view.w * px)}" height="${f(view.h * px)}">`

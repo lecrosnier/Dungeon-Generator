@@ -85,3 +85,28 @@ export function applyDoorRetouches(level: Level, r: Retouches): Level {
     }),
   };
 }
+
+/** Clic sur une salle (§6) : ajoute ou retire ses piliers ; salle inconnue ou de moins de 5×5 ⇒ inchangé. */
+export function togglePillars(r: Retouches, level: Level, roomId: number): Retouches {
+  const room = level.rooms.find((x) => x.id === roomId);
+  if (!room || !canHavePillars(room)) return r;
+  const pillars = r.pillars.includes(roomId)
+    ? r.pillars.filter((id) => id !== roomId)
+    : [...r.pillars, roomId].sort((a, b) => a - b);
+  return { pillars, doors: r.doors };
+}
+
+/**
+ * Clic sur une porte intérieure (§7.3) : type suivant dans le cycle, depuis le type affiché. Revenue au type
+ * généré (celui du plan, après les pourcentages), la porte perd sa retouche au lieu d'en garder une redondante.
+ * Porte extérieure ou inconnue ⇒ inchangé.
+ */
+export function cycleDoorRetouche(r: Retouches, level: Level, doorId: number): Retouches {
+  const door = level.doors.find((d) => d.id === doorId);
+  if (!door || door.outside) return r;
+  const next = nextDoorKind(r.doors.get(doorId) ?? door.kind);
+  const doors = new Map(r.doors);
+  if (next === door.kind) doors.delete(doorId);
+  else doors.set(doorId, next);
+  return { pillars: r.pillars, doors };
+}

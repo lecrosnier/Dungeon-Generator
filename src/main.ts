@@ -1,5 +1,5 @@
 import { paramsToQuery } from './core/params';
-import { retouchesToQuery } from './core/retouches';
+import { cycleDoorRetouche, retouchesToQuery, togglePillars, type Retouches } from './core/retouches';
 import { renderToQuery } from './render/options';
 import { t } from './i18n';
 import { tryComputeView, type View } from './ui/app';
@@ -13,7 +13,9 @@ document.title = t('app.title');
 const preview = document.getElementById('preview');
 const panelRoot = document.getElementById('panel');
 const messages = document.getElementById('messages');
-if (!preview || !panelRoot || !messages) throw new Error('Conteneurs manquants dans index.html');
+const help = document.getElementById('preview-help');
+if (!preview || !panelRoot || !messages || !help) throw new Error('Conteneurs manquants dans index.html');
+help.textContent = t('help.preview');
 
 function showMessages(list: string[]): void {
   messages!.replaceChildren(
@@ -38,6 +40,25 @@ function show(result: View | { error: string }): void {
   preview!.innerHTML = result.svg;
   showMessages(result.messages);
 }
+
+/** Vue recalculée avec d'autres retouches, sans régénérer (même plan : `computeView` les garde). */
+function showRetouches(view: View, r: Retouches): void {
+  const rq = retouchesToQuery(r);
+  show(tryComputeView(`${paramsToQuery(view.params)}&${renderToQuery(view.render)}${rq ? `&${rq}` : ''}`, randomSeed));
+}
+
+// Clics dans l'aperçu (§6, §7.3) : une porte intérieure change de type, une salle gagne ou perd ses piliers.
+preview.addEventListener('click', (e) => {
+  const level = current?.dungeon.levels[0];
+  const target = e.target instanceof Element ? e.target.closest('[data-door], [data-room]') : null;
+  if (!current || !level || !target) return;
+  const door = target.getAttribute('data-door');
+  const room = target.getAttribute('data-room');
+  const next = door !== null
+    ? cycleDoorRetouche(current.retouches, level, Number(door))
+    : room !== null ? togglePillars(current.retouches, level, Number(room)) : current.retouches;
+  if (next !== current.retouches) showRetouches(current, next);
+});
 
 const initial = tryComputeView(location.search, randomSeed);
 show(initial);

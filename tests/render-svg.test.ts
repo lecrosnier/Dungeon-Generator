@@ -141,3 +141,34 @@ test('types de portes : symboles distincts, horizontaux et verticaux, sans texte
     expect(svg.replace(/stroke-width="[^"]*"/g, '').match(/\d\.\d{3,}/g)).toBeNull();
   }
 });
+
+test('interactive : une zone data-room par salle, un data-door par porte intérieure, info-bulles ; rien sinon', () => {
+  const o = normalizeRender({ style: 'plain' });
+  const plain = renderLevel(level, 'r', o);
+  expect(plain).not.toContain('data-');
+  expect(plain).not.toContain('<title>');
+  expect(renderLevel(level, 'r', o, { interactive: false })).toBe(plain);
+  const svg = renderLevel(level, 'r', o, { interactive: true });
+  const roomIds = [...svg.matchAll(/data-room="(\d+)"/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
+  expect(roomIds).toEqual(level.rooms.map((r) => r.id).sort((a, b) => a - b));
+  const doorIds = [...svg.matchAll(/data-door="(\d+)"/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
+  expect(doorIds).toEqual(level.doors.filter((d) => !d.outside).map((d) => d.id).sort((a, b) => a - b));
+  // la porte extérieure n'est pas cliquable
+  expect(svg).toMatch(/<g class="door door-outside" transform="[^"]*">/);
+  expect(svg).toContain('<title>Porte : normale</title>');
+  expect(svg).toMatch(/<title>(Ajouter des piliers|Salle trop petite pour des piliers)<\/title>/);
+  expect(svg).not.toMatch(/\d\.\d{3,}/);
+  expect(renderLevel(level, 'r', o, { interactive: true })).toBe(svg);
+});
+
+test('interactive : info-bulle de salle selon les piliers, et type retouché dans celle de la porte', () => {
+  const big = level.rooms.find((r) => r.shape.rect.w >= 5 && r.shape.rect.h >= 5)!;
+  const small = level.rooms.find((r) => r.shape.rect.w < 5 || r.shape.rect.h < 5)!;
+  const door = level.doors.find((d) => !d.outside)!;
+  const retouches = { pillars: [big.id], doors: new Map([[door.id, 'portcullis' as const]]) };
+  const svg = renderLevel(level, 'r', normalizeRender({ style: 'plain' }), { interactive: true, retouches });
+  const zone = (id: number) => new RegExp(`data-room="${id}"[^>]*><title>([^<]*)</title>`).exec(svg)?.[1];
+  expect(zone(big.id)).toBe('Retirer les piliers');
+  expect(zone(small.id)).toBe('Salle trop petite pour des piliers');
+  expect(new RegExp(`data-door="${door.id}"[^>]*>.*?<title>([^<]*)</title>`).exec(svg)?.[1]).toBe('Porte : herse');
+});

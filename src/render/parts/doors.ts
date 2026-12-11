@@ -3,6 +3,7 @@ import { shapeCells } from '../../core/shapes';
 import type { Door, DoorKind, Level } from '../../core/model';
 import type { StylePalette } from '../styles';
 import { f } from '../fmt';
+import { t } from '../../i18n';
 
 /** Côté « dedans » d'une porte : le voisin perpendiculaire au mur qui est une salle ou un couloir. */
 function inwardOf(door: Door, inside: ReadonlySet<string>): { dx: number; dy: number } {
@@ -96,12 +97,14 @@ function doorParts(
 /**
  * Portes, selon leur type (§7.1) ; la porte extérieure (toujours normale) ajoute une flèche pointant vers
  * l'intérieur du donjon. `wall` : murs du style (mur continu des secrètes, montants des herses et arches).
+ * `interactive` (aperçu seulement) : `data-door`, zone de clic et info-bulle sur chaque porte intérieure.
  */
 export function doorsSvg(
   level: Level,
   palette: StylePalette,
   filter?: ReadonlySet<string>,
   wall: DoorWall = { width: 0.15, jitter: 0 },
+  interactive = false,
 ): string {
   let inside: Set<string> | null = null;
   let out = '';
@@ -128,7 +131,11 @@ export function doorsSvg(
         + `<path d="M-0.4 -0.08H0.05V-0.28L0.42 0L0.05 0.28V0.08H-0.4z"/></g>`;
     }
     const cls = d.outside ? 'door door-outside' : kind === 'normal' ? 'door' : `door door-${kind}`;
-    out += `<g class="${cls}" transform="translate(${d.at.x} ${d.at.y})">${body}</g>`;
+    // aperçu : porte intérieure cliquable sur toute sa case (zone transparente), info-bulle avec son type
+    const hit = interactive && !d.outside
+      ? { attr: ` data-door="${d.id}"`, zone: `<rect width="1" height="1" fill="transparent"/><title>${t('tooltip.door', { kind: t(`doorKind.${kind}`) })}</title>` }
+      : { attr: '', zone: '' };
+    out += `<g class="${cls}"${hit.attr} transform="translate(${d.at.x} ${d.at.y})">${hit.zone}${body}</g>`;
   }
   return out;
 }

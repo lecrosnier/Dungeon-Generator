@@ -20,3 +20,16 @@ test('clés de la section Rendu', () => {
   for (const k of keys) expect(fr[k]).toBeTruthy();
   expect(t('option.style.blueprint')).toBe('Plan bleu');
 });
+
+test('clés des formes, des portes et des retouches au clic', () => {
+  const keys = [
+    'label.roomShapes', 'option.roomShapes.rect', 'option.roomShapes.varied', 'label.roundRooms', 'section.doors',
+    'label.doorMix.locked', 'label.doorMix.secret', 'label.doorMix.portcullis', 'label.doorMix.arch',
+    'tooltip.addPillars', 'tooltip.removePillars', 'tooltip.roomTooSmall', 'tooltip.door',
+    'doorKind.normal', 'doorKind.locked', 'doorKind.secret', 'doorKind.portcullis', 'doorKind.arch', 'help.preview',
+  ] as const;
+  for (const k of keys) expect(fr[k]).toBeTruthy();
+  expect(t('help.preview')).toBe('Cliquez une salle pour ajouter des piliers, une porte pour changer son type.');
+  expect(t('tooltip.door', { kind: t('doorKind.secret') })).toContain('secrète');
+  expect(t('option.roomShapes.varied')).toBe('Variées');
+});

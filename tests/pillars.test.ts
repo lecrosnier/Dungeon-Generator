@@ -39,7 +39,8 @@ test('piliers : rect 5×5 ⇒ une rangée ; 8×6 ⇒ deux rangées ; ronde 7 ⇒
   // petit côté ≥ 7 : deux rangées, à 1 case des murs ; grand axe vertical traité de même
   const r87 = centers(oneRoom(rect(10, 10, 8, 7)));
   expect(distinct(r87.map((p) => p[1]))).toEqual([11.5, 15.5]);
-  expect(distinct(r87.map((p) => p[0]))).toEqual([11.5, 13.5, 15.5]);
+  // grand côté pair (8) : stations centrées sur les joints (12, 14, 16)
+  expect(distinct(r87.map((p) => p[0]))).toEqual([12, 14, 16]);
   const r79 = centers(oneRoom(rect(10, 10, 7, 9)));
   expect(distinct(r79.map((p) => p[0]))).toEqual([11.5, 15.5]);
   expect(distinct(r79.map((p) => p[1]))).toEqual([11.5, 13.5, 15.5, 17.5]);
@@ -119,4 +120,25 @@ test('pillarsSvg : encre du style, nombres à 2 décimales, filtre de cases, rie
   const r = oneRoom(rect(10, 10, 5, 5));
   expect(pillarsSvg(r, [1], pal).match(/<rect/g)).toHaveLength(2);
   expect(pillarsSvg(r, [1], pal, new Set([pointKey({ x: 11, y: 12 })])).match(/<rect/g)).toHaveLength(1);
+});
+
+test('piliers : centrés sur les côtés pairs (salle 6×6 symétrique autour du centre)', () => {
+  for (const [w, h] of [[6, 6], [8, 6], [6, 9], [8, 8], [5, 5], [7, 7]] as const) {
+    const ps = centers(oneRoom(rect(10, 10, w, h)));
+    expect(ps.length).toBeGreaterThan(0);
+    const cx = 10 + w / 2, cy = 10 + h / 2;
+    const key = ([x, y]: [number, number]) => `${x},${y}`;
+    const set = new Set(ps.map(key));
+    // symétrie centrale et miroirs (aucun cartouche ni porte au milieu d'un pilier ici sauf le centre)
+    for (const [x, y] of ps) {
+      expect(set.has(key([2 * cx - x, y])) || Math.abs(x - cx) < 1 || Math.abs(y - cy) < 1).toBe(true);
+      // à au moins 1 case des murs, écart de 2 cases entre voisins d'une rangée
+      expect(x - 0.25).toBeGreaterThanOrEqual(11);
+      expect(x + 0.25).toBeLessThanOrEqual(10 + w - 1);
+      expect(y - 0.25).toBeGreaterThanOrEqual(11);
+      expect(y + 0.25).toBeLessThanOrEqual(10 + h - 1);
+    }
+  }
+  // 6×6 : une rangée au milieu (y = 13), stations 12 et 14 (x), donc symétrique autour de (13, 13)
+  expect(centers(oneRoom(rect(10, 10, 6, 6)))).toEqual([[12, 13], [14, 13]]);
 });

@@ -1,0 +1,11 @@
+import { expect, test } from 'vitest';
+import { doorMixCaps } from '../src/ui/doorMix';
+
+test('doorMixCaps : maximum de chaque curseur = 100 − somme des autres', () => {
+  expect(doorMixCaps({ locked: 0, secret: 0, portcullis: 0, arch: 0 })).toEqual({ locked: 100, secret: 100, portcullis: 100, arch: 100 });
+  expect(doorMixCaps({ locked: 30, secret: 20, portcullis: 0, arch: 10 })).toEqual({ locked: 70, secret: 60, portcullis: 40, arch: 50 });
+  expect(doorMixCaps({ locked: 100, secret: 0, portcullis: 0, arch: 0 })).toEqual({ locked: 100, secret: 0, portcullis: 0, arch: 0 });
+  // somme déjà à 100 : chaque curseur peut seulement garder sa valeur ou baisser
+  const full = { locked: 25, secret: 25, portcullis: 25, arch: 25 };
+  expect(doorMixCaps(full)).toEqual(full);
+});
