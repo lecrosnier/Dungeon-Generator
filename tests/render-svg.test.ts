@@ -134,10 +134,10 @@ test('types de portes : symboles distincts, horizontaux et verticaux, sans texte
     expect(group('secret')[0]).toContain('class="secret-s"');
     // le « S » est un tracé : aucun texte ni police requis
     expect(group('secret').join('')).not.toContain('<text');
-    // les marques (serrure, S) restent droites : hors du groupe tourné des portes verticales
-    for (const kind of ['locked', 'secret']) {
-      expect(group(kind)[1]).toMatch(/<g transform="rotate\(90 0\.5 0\.5\)">.*<\/g><g class="(keyhole|secret-s)"/);
-    }
+    // la serrure reste droite (hors du groupe tourné des portes verticales) ; le « S » tourne avec le mur (R5)
+    expect(group('locked')[1]).toMatch(/<g transform="rotate\(90 0\.5 0\.5\)">.*<\/g><g class="keyhole"/);
+    expect(group('secret')[1]).toMatch(/<g transform="rotate\(90 0\.5 0\.5\)"><g class="secret-s(-halo)?"/);
+    expect(group('secret')[0]).not.toContain('rotate(');
     expect(svg.replace(/stroke-width="[^"]*"/g, '').match(/\d\.\d{3,}/g)).toBeNull();
   }
 });

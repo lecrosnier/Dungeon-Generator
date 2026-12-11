@@ -113,6 +113,8 @@ test('murs fins (Sobre, Plan bleu) : secrète = mur continu par-dessus le halo d
     expect(halo).toBeGreaterThan(-1);
     expect(wallBand).toBeGreaterThan(halo);
     expect(ink).toBeGreaterThan(wallBand);
+    // halo réduit à 0,18 en murs fins
+    expect(s.slice(halo, wallBand)).toContain('stroke-width="0.18"');
     const posts = [...doorGroup(svg, 'arch').matchAll(/<rect [^>]*width="([\d.]+)" height="([\d.]+)"/g)];
     expect(posts).toHaveLength(2);
     for (const [, w, h] of posts) {
@@ -122,11 +124,43 @@ test('murs fins (Sobre, Plan bleu) : secrète = mur continu par-dessus le halo d
   }
 });
 
-test('styles encre : secrète et arche inchangées', () => {
+/** Groupes `door…` du SVG, dans l'ordre de `level.doors`. */
+function doorGroups(svg: string): string[] {
+  return svg.split('<g class="door').slice(1);
+}
+
+const S_D = 'M0.66 0.3C0.6 0.2 0.35 0.2 0.35 0.36C0.35 0.52 0.65 0.47 0.65 0.64C0.65 0.81 0.39 0.81 0.33 0.7';
+const ROT = '<g transform="rotate(90 0.5 0.5)">';
+
+test('styles encre : arche inchangée, secrète inchangée en mur horizontal, S tourné de 90° en mur vertical', () => {
   const lv = gen({ roomCount: 20, loopRate: 0.5, doorMix: mix(0, 20, 0, 20) }).levels[0]!;
   const svg = renderLevel(lv, 'portes', normalizeRender({ style: 'ink-woven' }));
-  expect(doorGroup(svg, 'secret')).toContain('<rect x="0" y="0.35" width="1" height="0.3" fill="#000000"/></g>'
-    + '<g class="secret-s" fill="none" stroke-linecap="round"><path d="M0.66 0.3C0.6 0.2 0.35 0.2 0.35 0.36C0.35 0.52 0.65 0.47 0.65 0.64C0.65 0.81 0.39 0.81 0.33 0.7" stroke="#ffffff" stroke-width="0.22"/>');
   expect(doorGroup(svg, 'arch')).toContain('<rect x="0" y="0.25" width="0.34" height="0.5" fill="#000000"/>');
-  expect(doorGroup(svg, 'secret')).not.toContain('secret-s-halo');
+  const sGroup = `<g class="secret-s" fill="none" stroke-linecap="round"><path d="${S_D}" stroke="#ffffff" stroke-width="0.22"/>`
+    + `<path d="${S_D}" stroke="#000000" stroke-width="0.1"/></g>`;
+  const band = (rot: string) => `<g${rot}><rect x="0" y="0.35" width="1" height="0.3" fill="#000000"/></g>`;
+  const groups = doorGroups(svg);
+  const secrets = lv.doors.map((d, i) => ({ d, g: groups[i]! })).filter(({ d }) => d.kind === 'secret' && !d.outside);
+  expect(secrets.some(({ d }) => d.orientation === 'h')).toBe(true);
+  expect(secrets.some(({ d }) => d.orientation === 'v')).toBe(true);
+  for (const { d, g } of secrets) {
+    expect(g).not.toContain('secret-s-halo');
+    if (d.orientation === 'h') expect(g).toContain(band('') + sGroup);
+    else expect(g).toContain(band(' transform="rotate(90 0.5 0.5)"') + ROT + sGroup + '</g>');
+  }
+});
+
+test('murs fins : en mur vertical, halo et trait du S tournés de 90°, en mur horizontal non', () => {
+  const lv = gen({ roomCount: 20, loopRate: 0.5, doorMix: mix(0, 20, 0, 20) }).levels[0]!;
+  for (const style of ['plain', 'blueprint'] as const) {
+    const groups = doorGroups(renderLevel(lv, 'portes', normalizeRender({ style })));
+    lv.doors.forEach((d, i) => {
+      if (d.kind !== 'secret' || d.outside) return;
+      const g = groups[i]!;
+      const turned = ROT + '<g class="secret-s-halo"';
+      const turnedInk = ROT + '<g class="secret-s"';
+      expect(g.includes(turned)).toBe(d.orientation === 'v');
+      expect(g.includes(turnedInk)).toBe(d.orientation === 'v');
+    });
+  }
 });

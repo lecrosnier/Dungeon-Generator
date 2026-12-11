@@ -24,8 +24,8 @@ export interface DoorWall { width: number; jitter: number }
 
 /**
  * Dessin d'une porte dans le repère d'un mur horizontal (`rotated`, tourné de 90° pour un mur vertical) et
- * marque gardée droite par-dessus (`upright` : serrure, « S ») ; `under`, droit, passe sous le dessin du mur
- * (halo du « S » en murs fins). Selon son type (§7.1).
+ * marque par-dessus (`upright` : serrure, « S ») ; `under` passe sous le dessin du mur (halo du « S » en murs
+ * fins). La serrure reste droite ; le « S » tourne avec le mur. Selon son type (§7.1).
  */
 function doorParts(
   kind: DoorKind,
@@ -111,7 +111,10 @@ export function doorsSvg(
     const { under, rotated, upright } = doorParts(kind, palette, wall);
     // porte dessinée dans le repère d'un mur horizontal, tournée de 90° pour un mur vertical
     const rot = d.orientation === 'h' ? '' : ' transform="rotate(90 0.5 0.5)"';
-    let body = `${under}<g${rot}>${rotated}</g>${upright}`;
+    // le « S » des secrètes tourne avec le mur, pour que le mur le coupe toujours en travers (jamais en « $ ») ;
+    // serrure et flèche restent droites
+    const turn = (part: string): string => (kind === 'secret' && rot && part ? `<g${rot}>${part}</g>` : part);
+    let body = `${turn(under)}<g${rot}>${rotated}</g>${turn(upright)}`;
     if (d.outside) {
       if (!inside) {
         inside = new Set<string>();
