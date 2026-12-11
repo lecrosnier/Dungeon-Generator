@@ -74,11 +74,11 @@ Point d'arrêt : une fois le dessin des grottes en place (chapelet, caverne, mix
 - Règle d'espacement : une case de roche au moins entre deux espaces non reliés (grottes, boyaux), comme la règle actuelle d'une case de mur.
 
 ### 5.2 Caverne
-- Forme globale : union de 4–6 cercles déformés (rayons ≈ 6–12 cases) qui se chevauchent (chaîne : chaque cercle centré à 0,5–0,7 × somme des rayons d'un cercle précédent).
+- Forme globale : union de cercles déformés (rayons ≈ 6–12 cases ; environ 10 cercles pour ≈ 15 zones, le nombre croît avec le nombre de zones) qui se chevauchent (chaîne : chaque cercle centré à 0,5–0,7 × somme des rayons d'un cercle précédent).
 - Intérieur creusé par automate cellulaire à la **demi-case** (remplissage initial ≈ 46 % de roche, 6 itérations, règle « roche si ≥ 5 voisins sur 9 »), roche forcée hors de l'union de cercles ; seule la plus grande composante de vide est gardée. Les piliers de roche naturels restent.
 - La caverne est ramenée en cases (une case est du sol si au moins 2 de ses 4 demi-cases le sont) puis **découpée en zones** numérotées : graines aux maxima de distance à la roche, espacées d'au moins ≈ 9 cases, partage des cases par croissance simultanée depuis les graines. Chaque zone est une salle `cave` ; les zones voisines sont reliées par des connexions `open`. Le nombre de zones découle de la taille de la caverne.
 - Grottes isolées : 3–6 grottes (forme 5.1) hors de la caverne, chacune reliée par un boyau qui est **prolongé jusqu'à toucher le sol de la caverne** (correction du défaut du prototype).
-- « Nombre de salles » : nombre total visé (zones + grottes isolées), il a priorité. Grottes isolées : min(6, max(0, ⌊total/5⌋)), au moins 1 dès 6 salles ; le reste en zones. Le nombre de cercles et leurs rayons **croissent avec le nombre de zones voulu** (les plages 4–6 cercles et 6–12 cases ci-dessus valent pour ≈ 15 zones ; au-delà on ajoute des cercles), pour atteindre jusqu'à 60 salles. Écart ⇒ avertissement `rooms-short` existant (choix du concepteur).
+- « Nombre de salles » : nombre total visé (zones + grottes isolées), il a priorité. Grottes isolées : min(6, max(0, ⌊total/5⌋)), au moins 1 dès 6 salles ; le reste en zones. Le nombre de cercles et leurs rayons **croissent avec le nombre de zones voulu** (l'espacement de ≈ 9 cases entre zones impose environ 10 cercles pour ≈ 15 zones ; au-delà on ajoute des cercles), pour atteindre jusqu'à 60 salles. Écart ⇒ avertissement `rooms-short` existant (choix du concepteur).
 
 ### 5.3 Mixte
 - Chapelet (5.1) où ≈ 35 % des salles (choix du concepteur, valeur fixe en 3b) sont des **salles taillées** des formes Variées de 3a (rectangle, ronde, octogone, L, croix).
@@ -116,10 +116,10 @@ Point d'arrêt : une fois le dessin des grottes en place (chapelet, caverne, mix
 - Les cases de grotte, de boyau et de zone forment un champ de sol ; le contour est obtenu par **marching squares sur un champ lissé** (flou sur les cases, échantillonné à ≤ 0,25 case), puis légèrement bruité pour l'aspect « encre ». Les murs encrés, le sol, la grille et la roche hachurée suivent ce contour, dans les quatre styles (épaisseurs de mur existantes).
 - Un boyau de 1 case reste au moins ≈ 0,8 case de large une fois dessiné.
 - Les cases de sol partiellement hors du contour dessiné sont traitées comme les cases partielles des salles rondes de 3a (dessinées en roche, grille coupée au contour).
-- **Autour d'un emplacement de passage, le contour suit les bords de case** sur une case de part et d'autre (jambages droits), pour que porte et barricade bouchent exactement l'ouverture.
+- **Autour d'un emplacement de passage occupé** (porte ou barricade, y compris la porte d'entrée d'une grotte), **le contour suit les bords de case** sur une case de part et d'autre (jambages droits), pour que porte et barricade bouchent exactement l'ouverture. Un emplacement vide garde le contour organique ; le contour change donc localement au clic (décision R6).
 - Les salles taillées (mode mixte) et les galeries gardent le dessin actuel ; la jonction galerie–grotte se fait sans marche visible.
 - Les numéros des zones et des grottes sont posés au point le plus éloigné de la roche.
-- **Limite de zone** (décision utilisateur, option A) : entre deux salles reliées par une connexion `open` (zones de caverne, grottes fusionnées), une fine ligne pointillée, plus légère que la grille, suit la frontière de cases (lissée comme les murs), sur le plan comme sur les pages. Elle s'arrête aux parois.
+- **Limite de zone** (décision utilisateur, option A) : entre deux salles reliées par une connexion `open` (zones de caverne, grottes fusionnées), une fine ligne pointillée, plus légère que la grille, suit la frontière de cases (lissée comme les murs), sur le plan comme sur les pages. Option « Limites de zone » du panneau « Rendu » : Discrètes (défaut) ou Marquées, URL `zb=1` (décision R5). Elle s'arrête aux parois.
 - Export « une salle par page » : une zone ou une grotte fusionnée a sa page ; le cadrage et le masque suivent ses cases, et sa limite pointillée y est dessinée là où le sol continue.
 - Déterminisme : même entrée ⇒ SVG identique, nombres à 2 décimales.
 - Piliers (3a) : non proposés dans les grottes et zones (elles ont leurs piliers naturels) ; toujours proposés dans les salles taillées.
@@ -140,7 +140,7 @@ Point d'arrêt : une fois le dessin des grottes en place (chapelet, caverne, mix
 - Planches : traits épais irréguliers en travers, distincts du mur encré, adaptés à chaque style.
 
 ### 7.3 Génération
-- Nouveau réglage « Portes de passage » (pourcentage 0–100, défaut 0, URL `pd`) : part des **boyaux et couloirs** qui reçoivent une porte, sur un de leurs emplacements (bouche de préférence pour un boyau, milieu pour un couloir). Le type suit `doorMix` ; une arche tirée sur un passage de grotte devient normale. La barricade seule n'est pas générée (clic seulement).
+- Nouveau réglage « Portes de passage » (pourcentage 0–100, défaut 0, URL `pd`) : part des **boyaux et couloirs** qui reçoivent une porte, sur un de leurs emplacements (bouche de préférence pour un boyau, milieu pour un couloir). Le type suit `doorMix` ; une arche tirée sur un passage (boyau, couloir ou galerie) devient normale : aucune arche sur un emplacement de passage (décision R3). La barricade seule n'est pas générée (clic seulement).
 - Dans les modes de grotte, défaut 0 : les grottes restent ouvertes (décision antérieure : portes de grotte désactivées par défaut, activables).
 - Tirages dans `fork('passages')`.
 
@@ -148,16 +148,17 @@ Point d'arrêt : une fois le dessin des grottes en place (chapelet, caverne, mix
 - Clic sur un emplacement de passage : aucune → normale → verrouillée → secrète → herse → barricade → aucune.
 - Clic sur une porte de salle : cycle 3a inchangé (normale → verrouillée → secrète → herse → arche).
 - Dans l'aperçu interactif, un emplacement vide est signalé au survol (zone cliquable, info-bulle « Ajouter une porte »).
-- Lien : clé `dk` existante, lettres étendues : `x` (aucune), `b` (barricade) en plus de `n l s p a`. Une entrée égale au type généré est retirée (règle 3a).
+- Lien : clé `dk` existante, lettres étendues : `x` (aucune), `b` (barricade) en plus de `n l s p a`. Une entrée `dk` égale au type généré est conservée quand elle est lue depuis l'URL (comme en 3a) ; seul un clic qui revient au type généré la retire.
 
 ## 8. Interface et URL
 
 - « Formes des salles » : Rectangulaires, Variées, Grottes, Caverne, Mixte.
 - « Portes de passage » : curseur 0–100 %, dans la sous-section « Portes » de 3a.
-- « Grandes salles » : nombre (0–3) et taille (Grande / Très grande).
+- « Grandes salles » : nombre (0–3) et taille (Grande / Très grande ; grisée à 0 grande salle).
+- « Limites de zone » (panneau « Rendu ») : Discrètes / Marquées.
 - Aide de l'aperçu : mentionner le clic sur un passage.
-- URL : `shapes=caves|cavern|mixed`, `pd=<0–100>`, `big=<0–3>`, `bigs=l|xl`, lettres `dk` étendues. Valeurs invalides ignorées (défauts), sans erreur.
-- Effacement des retouches : `pd` ne change pas le tracé, comme `doorMix` ; il est exclu de la clé de génération, et le changer garde les retouches.
+- URL : `shapes=caves|cavern|mixed`, `pd=<0–100>`, `big=<0–3>`, `bigs=l|xl`, `zb=1` (limites de zone marquées ; omis par défaut), lettres `dk` étendues. Valeurs invalides ignorées (défauts), sans erreur.
+- Effacement des retouches : `pd` ne change pas le plan (disposition), comme `doorMix`, mais une porte posée change localement le contour dessiné (jambages droits, R6) ; il est exclu de la clé de génération, et le changer garde les retouches.
 
 ## 9. Contraintes
 
