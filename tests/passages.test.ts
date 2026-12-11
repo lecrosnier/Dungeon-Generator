@@ -45,7 +45,11 @@ test('rect/varied pd=0 : tracé et rendu identiques ; seuls des Door kind none s
       // rendu : les emplacements vides ne dessinent rien
       const o = normalizeRender({});
       expect(renderLevel(lv, seed, o)).toBe(renderLevel(base, seed, o));
-      expect(renderLevel(lv, seed, o, { interactive: true })).toBe(renderLevel(base, seed, o, { interactive: true }));
+      // aperçu interactif : seules s'ajoutent les zones de clic des emplacements vides (3b §7.4)
+      const zones = /<g class="door door-none" data-door="\d+" transform="[^"]*"><rect [^>]*\/><title>Ajouter une porte<\/title><\/g>/g;
+      const live = renderLevel(lv, seed, o, { interactive: true });
+      expect(live.match(zones)).toHaveLength(added.length);
+      expect(live.replace(zones, '')).toBe(renderLevel(base, seed, o, { interactive: true }));
     }
   }
 });

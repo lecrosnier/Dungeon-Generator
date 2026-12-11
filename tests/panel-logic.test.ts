@@ -9,3 +9,14 @@ test('doorMixCaps : maximum de chaque curseur = 100 − somme des autres', () =>
   const full = { locked: 25, secret: 25, portcullis: 25, arch: 25 };
   expect(doorMixCaps(full)).toEqual(full);
 });
+
+test('panneau : cinq formes ; Connexion préférée et Nombre de couloirs grisés dans les modes de grotte', async () => {
+  const { PANEL_ROOM_SHAPES, lockedInShapes } = await import('../src/ui/panel');
+  expect(PANEL_ROOM_SHAPES).toEqual(['rect', 'varied', 'caves', 'cavern', 'mixed']);
+  expect(lockedInShapes('rect')).toEqual({ connection: false, round: false });
+  expect(lockedInShapes('varied')).toEqual({ connection: false, round: false });
+  expect(lockedInShapes('caves')).toEqual({ connection: true, round: true });
+  expect(lockedInShapes('cavern')).toEqual({ connection: true, round: true });
+  // Mixte : les salles taillées peuvent être rondes
+  expect(lockedInShapes('mixed')).toEqual({ connection: true, round: false });
+});

@@ -1,7 +1,9 @@
-import type { DoorMix, EntrancePosition, GenerationParams } from '../core/model';
+import { CAVE_MODES, type DoorMix, type EntrancePosition, type GenerationParams } from '../core/model';
 import { maxCorridors, normalizeParams } from '../core/params';
 import { t, type MessageKey } from '../i18n';
-import { STYLE_IDS, normalizeRender, type GridKind, type GridLine, type RenderOptions, type StyleId } from '../render/options';
+import {
+  STYLE_IDS, ZONE_BOUNDS, normalizeRender, type GridKind, type GridLine, type RenderOptions, type StyleId, type ZoneBounds,
+} from '../render/options';
 import { resolveSeed } from './app';
 import { DOOR_MIX_KEYS, doorMixCaps } from './doorMix';
 import { randomSeed } from './seed';
@@ -11,7 +13,18 @@ type ConnectionPreference = GenerationParams['connectionPreference'];
 const GRIDS: readonly GridKind[] = ['none', 'square', 'hex'];
 const GRID_LINES: readonly GridLine[] = ['dots', 'dashes'];
 const PREFERENCES: readonly ConnectionPreference[] = ['corridor', 'direct'];
-const ROOM_SHAPES: readonly GenerationParams['roomShapes'][] = ['rect', 'varied'];
+type RoomShapes = GenerationParams['roomShapes'];
+export const PANEL_ROOM_SHAPES: readonly RoomShapes[] = ['rect', 'varied', 'caves', 'cavern', 'mixed'];
+const BIG_SIZES: readonly GenerationParams['bigRoomSize'][] = ['large', 'xlarge'];
+
+/**
+ * Réglages grisés selon les formes (3b §5.5) : « Connexion préférée » et « Nombre de couloirs » dans les trois
+ * modes de grotte ; « Salles rondes » en Grottes et Caverne, où il est ignoré (le Mixte garde ses salles taillées
+ * rondes). Choix du concepteur pour les salles rondes.
+ */
+export function lockedInShapes(shapes: RoomShapes): { connection: boolean; round: boolean } {
+  return { connection: CAVE_MODES.has(shapes), round: shapes === 'caves' || shapes === 'cavern' };
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}): HTMLElementTagNameMap[K] {
   return Object.assign(document.createElement(tag), props);
@@ -44,7 +57,11 @@ export function mountPanel(
   const entrance = select(ENTRANCES);
   const loops = el('input', { type: 'range', min: '0', max: '0.5', step: '0.05' });
   const loopsValue = el('output');
-  const shapes = select(ROOM_SHAPES, 'roomShapes.');
+  const shapes = select(PANEL_ROOM_SHAPES, 'roomShapes.');
+  const bigCount = el('input', { type: 'number', min: '0', max: '3', step: '1' });
+  const bigSize = select(BIG_SIZES, 'bigRoomSize.');
+  const passage = el('input', { type: 'range', min: '0', max: '100', step: '1' });
+  const passageValue = el('output');
   const roundAuto = el('input', { type: 'checkbox' });
   const round = el('input', { type: 'number', min: '0', step: '1' });
   // Types de portes : un curseur 0–100 % par type ; le maximum de chacun garde la somme ≤ 100 (doorMixCaps).
@@ -57,27 +74,28 @@ export function mountPanel(
   const rock = el('input', { type: 'checkbox' });
   const grid = select(GRIDS, 'grid.');
   const gridLine = select(GRID_LINES, 'gridLine.');
+  const zoneBounds = select(ZONE_BOUNDS, 'zoneBounds.');
 
-  const readRender = (): RenderOptions =>
-    normalizeRender({ style: style.value as StyleId, rockTone: rock.checked, grid: grid.value as GridKind, gridLine: gridLine.value as GridLine });
+  const readRender = (): RenderOptions => normalizeRender({
+    style: style.value as StyleId,
+    rockTone: rock.checked,
+    grid: grid.value as GridKind,
+    gridLine: gridLine.value as GridLine,
+    zoneBounds: zoneBounds.value as ZoneBounds,
+  });
   const syncRender = (r: RenderOptions): void => {
     style.value = r.style;
     rock.checked = r.rockTone;
     grid.value = r.grid;
     gridLine.value = r.gridLine;
     gridLine.disabled = r.grid === 'none';
+    zoneBounds.value = r.zoneBounds;
   };
 
   // Dernier nombre de salles rondes imposé (null : jamais) et nombre de rondes du plan affiché (montré grisé
   // en Auto, comme la valeur effective ; vide tant qu'inconnu). Décocher Auto repart du nombre imposé
   // précédent, sinon du nombre affiché : en Rectangulaires, 0, qui donne le même plan qu'Auto.
   let roundValue: number | null = null;
-  // Réglages de 3b sans contrôle pour l'instant : gardés tels que reçus (lien partagé), relus tels quels.
-  let pending: Pick<GenerationParams, 'passageDoors' | 'bigRooms' | 'bigRoomSize'> = {
-    passageDoors: initial.params.passageDoors,
-    bigRooms: initial.params.bigRooms,
-    bigRoomSize: initial.params.bigRoomSize,
-  };
   let roundCount: number | null = null;
   const readMix = (): DoorMix => ({
     locked: Number(mix.locked.range.value),
@@ -107,7 +125,9 @@ export function mountPanel(
     roomShapes: shapes.value as GenerationParams['roomShapes'],
     roundRooms: roundAuto.checked ? 'auto' : Math.max(0, Math.floor(Number(round.value)) || 0),
     doorMix: readMix(),
-    ...pending,
+    passageDoors: Number(passage.value),
+    bigRooms: Math.max(0, Math.floor(Number(bigCount.value)) || 0),
+    bigRoomSize: bigSize.value as GenerationParams['bigRoomSize'],
   });
 
   const syncRound = (p: GenerationParams): void => {
@@ -115,14 +135,26 @@ export function mountPanel(
     if (p.roundRooms !== 'auto') roundValue = p.roundRooms;
     // De 0 au nombre de salles ; un nombre au-delà (lien partagé) reste affiché tel qu'utilisé.
     round.max = String(Math.max(p.roomCount, roundValue ?? 0));
-    round.disabled = roundAuto.checked;
+    const locked = lockedInShapes(p.roomShapes);
+    roundAuto.disabled = locked.round;
+    round.disabled = roundAuto.checked || locked.round;
+  };
+  // Modes de grotte : connexion et couloirs grisés (ignorés par la génération, 3b §5.5).
+  const syncLocks = (p: GenerationParams): void => {
+    const { connection } = lockedInShapes(p.roomShapes);
+    pref.disabled = connection;
+    auto.disabled = connection;
+    corr.disabled = connection || p.corridorCount === 'auto';
   };
   const roundShown = (p: GenerationParams): string =>
     p.roundRooms !== 'auto' ? String(p.roundRooms) : roundCount === null ? '' : String(roundCount);
 
   const sync = (p: GenerationParams): void => {
-    pending = { passageDoors: p.passageDoors, bigRooms: p.bigRooms, bigRoomSize: p.bigRoomSize };
     shapes.value = p.roomShapes;
+    passage.value = String(p.passageDoors);
+    passageValue.textContent = t('format.percent', { value: p.passageDoors });
+    bigCount.value = String(p.bigRooms);
+    bigSize.value = p.bigRoomSize;
     syncRound(p);
     round.value = roundShown(p);
     syncMix(p.doorMix);
@@ -133,11 +165,11 @@ export function mountPanel(
     auto.checked = p.corridorCount === 'auto';
     // Un nombre explicite au-delà du max (ex. lien partagé) reste affiché tel qu'utilisé.
     corr.max = String(p.corridorCount === 'auto' ? max : Math.max(max, p.corridorCount));
-    corr.disabled = auto.checked;
     corr.value = String(p.corridorCount === 'auto' ? max : p.corridorCount);
     entrance.value = p.entrance;
     loops.value = String(p.loopRate);
     loopsValue.textContent = t('format.percent', { value: Math.round(p.loopRate * 100) });
+    syncLocks(p);
   };
 
   // Pendant la saisie (`input`), on régénère sans réécrire les champs texte/nombre ;
@@ -152,6 +184,8 @@ export function mountPanel(
       corr.max = String(p.corridorCount === 'auto' ? maxCorridors(p) : Math.max(maxCorridors(p), p.corridorCount));
       syncRound(p);
       syncMix(p.doorMix);
+      passageValue.textContent = t('format.percent', { value: p.passageDoors });
+      syncLocks(p);
     }
     onChange(p, readRender());
   };
@@ -162,11 +196,13 @@ export function mountPanel(
     seed.value = resolveSeed(seed.value, randomSeed);
     emit(true);
   });
-  for (const c of [rooms, corr]) {
+  for (const c of [rooms, corr, bigCount]) {
     c.addEventListener('input', () => emit(false, c === corr));
     c.addEventListener('change', () => emit(true, c === corr));
   }
-  for (const c of [pref, auto, entrance, loops, shapes]) c.addEventListener('change', () => emit(true));
+  for (const c of [pref, auto, entrance, loops, shapes, bigSize]) c.addEventListener('change', () => emit(true));
+  passage.addEventListener('input', () => emit(false));
+  passage.addEventListener('change', () => emit(true));
   roundAuto.addEventListener('change', () => {
     if (!roundAuto.checked) round.value = String(roundValue ?? roundCount ?? 0);
     emit(true);
@@ -192,7 +228,7 @@ export function mountPanel(
     emit(true);
   });
 
-  for (const c of [style, rock, grid, gridLine]) {
+  for (const c of [style, rock, grid, gridLine, zoneBounds]) {
     c.addEventListener('change', () => {
       const r = readRender();
       syncRender(r);
@@ -219,6 +255,10 @@ export function mountPanel(
   });
   const rockLabel = el('label', { className: 'inline field' });
   rockLabel.append(rock, el('span', { textContent: t('label.rockTone') }));
+  const passageRow = el('div', { className: 'row' });
+  passageRow.append(passage, passageValue);
+  const bigRow = el('div', { className: 'row' });
+  bigRow.append(bigCount, bigSize);
   const loopsRow = el('div', { className: 'row' });
   loopsRow.append(loops, loopsValue);
 
@@ -232,13 +272,16 @@ export function mountPanel(
     field(t('label.loopRate'), loopsRow),
     field(t('label.roomShapes'), shapes),
     field(t('label.roundRooms'), roundRow),
+    field(t('label.bigRooms'), bigRow),
     el('h3', { textContent: t('section.doors') }),
     ...mixFields,
+    field(t('label.passageDoors'), passageRow),
     el('h2', { textContent: t('section.render') }),
     field(t('label.style'), style),
     rockLabel,
     field(t('label.grid'), grid),
     field(t('label.gridLine'), gridLine),
+    field(t('label.zoneBounds'), zoneBounds),
   );
   sync(initial.params);
   syncRender(initial.render);

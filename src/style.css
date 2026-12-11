@@ -27,7 +27,7 @@ select { width: 100%; }
 [hidden] { display: none !important; }
 #panel h3 { font-size: 0.9rem; margin: 12px 0 8px; }
 .help { margin: 8px 0 0; font-size: 0.85rem; color: #555; }
-/* Aperçu : seules les zones de clic (salles, portes intérieures) reçoivent la souris ; murs, cartouches et
+/* Aperçu : seules les zones de clic (salles taillées, portes, emplacements de passage) reçoivent la souris ; murs, cartouches et
    piliers la laissent passer. */
 #preview svg { pointer-events: none; }
 #preview [data-room], #preview [data-door] { pointer-events: auto; cursor: pointer; }

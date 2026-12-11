@@ -25,8 +25,9 @@ export interface RenderRequest {
   /** Retouches du MJ (piliers, types de portes), appliquées par-dessus le plan ; aucune par défaut. */
   retouches?: Retouches;
   /**
-   * Aperçu seulement (faux par défaut ; les exports ne le passent jamais) : zones de clic des salles
-   * (`data-room`), portes intérieures cliquables (`data-door`) et info-bulles.
+   * Aperçu seulement (faux par défaut ; les exports ne le passent jamais) : zones de clic des salles taillées
+   * (`data-room`), portes retouchables cliquables (`data-door`, emplacements de passage vides compris) et
+   * info-bulles.
    */
   interactive?: boolean;
 }
@@ -59,7 +60,9 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     style.layers(ctx),
     `<path class="floor" d="${floorPathD(geom)}" fill="${palette.paper}"/>`,
     gridSvg(geom, options, palette.grid),
-    zoneBoundariesSvg(level, geom, palette.grid, req.floorFilter),
+    options.zoneBounds === 'marked'
+      ? zoneBoundariesSvg(level, geom, palette.ink, req.floorFilter, true)
+      : zoneBoundariesSvg(level, geom, palette.grid, req.floorFilter),
     style.overlay?.(ctx) ?? '',
     req.retouches ? pillarsSvg(level, req.retouches.pillars, palette, req.floorFilter) : '',
     // planches des passages sous les murs, qui en cachent les bouts (3b §7.2)

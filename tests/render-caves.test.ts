@@ -246,6 +246,21 @@ test('limites de zone : un trait par paire open, absent sans connexion open', ()
   expect(renderLevel(rect, 'rc-a', normalizeRender({}))).not.toContain('zone-bound');
 });
 
+test('limites de zone marquées (zb=1) : traits plus épais et plus foncés, toujours plus légers que les murs ; rien d’autre ne change', () => {
+  const level = levelOf('rc-a', { roomShapes: 'cavern', roomCount: 20 });
+  for (const style of STYLE_IDS) {
+    const discreet = renderLevel(level, 'rc-a', normalizeRender({ style }));
+    const marked = renderLevel(level, 'rc-a', normalizeRender({ style, zoneBounds: 'marked' }));
+    expect(marked).toMatch(/class="zone-bounds zone-bounds-marked" clip-path="url\(#zone-clip\)"[^>]*stroke-opacity="0.55" stroke-width="0.08" stroke-dasharray="0.3 0.16"/);
+    const strip = (svg: string) => svg.replace(/<g class="zone-bounds[^"]*"[^>]*>/, '');
+    expect(strip(marked)).toBe(strip(discreet));
+    expect(renderLevel(level, 'rc-a', normalizeRender({ style, zoneBounds: 'marked' }))).toBe(marked);
+  }
+  // sans connexion open (Rectangulaires) : option sans effet
+  const rect = levelOf('rc-a', { roomCount: 12 });
+  expect(renderLevel(rect, 'rc-a', normalizeRender({ zoneBounds: 'marked' }))).toBe(renderLevel(rect, 'rc-a', normalizeRender({})));
+});
+
 test('page de zone : cadrage sur la zone, limite présente, numéro de la seule zone', () => {
   const level = levelOf('rc-a', { roomShapes: 'cavern', roomCount: 20 });
   const open = level.connections.find((c) => c.via.kind === 'open')!;

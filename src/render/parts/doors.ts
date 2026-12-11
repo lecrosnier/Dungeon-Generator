@@ -5,6 +5,7 @@ import type { StylePalette } from '../styles';
 import { f } from '../fmt';
 import { onPage } from './barricade';
 import { t } from '../../i18n';
+import { isRetouchable } from '../../core/retouches';
 
 /** Côté « dedans » d'une porte : le voisin perpendiculaire au mur qui est une salle ou un couloir. */
 function inwardOf(door: Door, inside: ReadonlySet<string>): { dx: number; dy: number } {
@@ -105,7 +106,8 @@ function doorParts(
  * type, ouvert par défaut : flèche seule). Emplacement de passage (3b §7.2) : `none` ⇒ rien ; porte sur la
  * première case, les autres cases étant barricadées par `barricadesSvg` (sous les murs). `wall` : murs du
  * style (mur continu des secrètes, montants des herses et arches).
- * `interactive` (aperçu seulement) : `data-door`, zone de clic et info-bulle sur chaque porte intérieure.
+ * `interactive` (aperçu seulement) : `data-door`, zone de clic et info-bulle sur chaque porte retouchable
+ * (`isRetouchable`) ; un emplacement vide n'y a que sa zone de clic, « Ajouter une porte » (3b §7.4).
  */
 export function doorsSvg(
   level: Level,
@@ -118,8 +120,19 @@ export function doorsSvg(
   let out = '';
   for (const d of level.doors) {
     if (!onPage(d, filter)) continue;
-    // emplacement de passage vide : rien n'est dessiné (3b §7.2) ; la porte extérieure garde sa flèche
-    if (d.kind === 'none' && !d.outside) continue;
+    // aperçu : zone de clic d'une porte retouchable, info-bulle selon son type (vide : « Ajouter une porte »)
+    const span = d.passage?.width ?? 1;
+    const size = d.orientation === 'h' ? `width="${span}" height="1"` : `width="1" height="${span}"`;
+    const tip = d.kind === 'none' ? t('tooltip.addDoor') : t('tooltip.door', { kind: t(`doorKind.${d.outside && !d.passage ? 'normal' : d.kind}`) });
+    const hit = interactive && isRetouchable(d)
+      ? { attr: ` data-door="${d.id}"`, zone: `<rect ${size} fill="transparent"/><title>${tip}</title>` }
+      : { attr: '', zone: '' };
+    // emplacement de passage vide : rien n'est dessiné (3b §7.2), sauf la zone de clic de l'aperçu ; la porte
+    // extérieure garde sa flèche
+    if (d.kind === 'none' && !d.outside) {
+      if (hit.attr) out += `<g class="door door-none"${hit.attr} transform="translate(${d.at.x} ${d.at.y})">${hit.zone}</g>`;
+      continue;
+    }
     const kind: DoorKind = d.outside && !d.passage ? 'normal' : d.kind;
     // barricade : planches sous les murs (`barricadesSvg`) ; le groupe ne sert qu'à la zone de clic de l'aperçu
     if (kind === 'barricade' && !d.outside && !interactive) continue;
@@ -143,12 +156,6 @@ export function doorsSvg(
         + `<path d="M-0.4 -0.08H0.05V-0.28L0.42 0L0.05 0.28V0.08H-0.4z"/></g>`;
     }
     const cls = d.outside ? 'door door-outside' : kind === 'normal' ? 'door' : `door door-${kind}`;
-    // aperçu : porte intérieure cliquable sur toutes ses cases (zone transparente), info-bulle avec son type
-    const span = d.passage?.width ?? 1;
-    const size = d.orientation === 'h' ? `width="${span}" height="1"` : `width="1" height="${span}"`;
-    const hit = interactive && !d.outside
-      ? { attr: ` data-door="${d.id}"`, zone: `<rect ${size} fill="transparent"/><title>${t('tooltip.door', { kind: t(`doorKind.${kind}`) })}</title>` }
-      : { attr: '', zone: '' };
     out += `<g class="${cls}"${hit.attr} transform="translate(${d.at.x} ${d.at.y})">${hit.zone}${body}</g>`;
   }
   return out;

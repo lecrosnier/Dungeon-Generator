@@ -1,19 +1,25 @@
 import { describe, expect, test } from 'vitest';
-import { renderFromQuery, renderToQuery, STYLE_IDS, type RenderOptions } from '../src/render/options';
+import { normalizeRender, renderFromQuery, renderToQuery, STYLE_IDS, type RenderOptions } from '../src/render/options';
 
 describe('options de rendu', () => {
   test('défauts', () => {
-    expect(renderFromQuery('')).toEqual({ style: 'ink-woven', rockTone: false, grid: 'square', gridLine: 'dots' });
+    expect(renderFromQuery('')).toEqual({ style: 'ink-woven', rockTone: false, grid: 'square', gridLine: 'dots', zoneBounds: 'discreet' });
   });
   test('ordre des styles', () => {
     expect(STYLE_IDS).toEqual(['ink-woven', 'ink-chaotic', 'plain', 'blueprint']);
   });
   test('aller-retour', () => {
     for (const style of STYLE_IDS) for (const grid of ['none', 'square', 'hex'] as const) {
-      const o = { style, rockTone: true, grid, gridLine: 'dashes' as const };
-      expect(renderFromQuery(renderToQuery(o))).toEqual(o);
+      for (const zoneBounds of ['discreet', 'marked'] as const) {
+        const o = { style, rockTone: true, grid, gridLine: 'dashes' as const, zoneBounds };
+        expect(renderFromQuery(renderToQuery(o))).toEqual(o);
+      }
     }
   });
-  test.each([['style=foo', 'style', 'ink-woven'], ['rock=2', 'rockTone', false], ['grid=tri', 'grid', 'square'], ['gline=x', 'gridLine', 'dots']])(
+  test.each([['style=foo', 'style', 'ink-woven'], ['rock=2', 'rockTone', false], ['grid=tri', 'grid', 'square'], ['gline=x', 'gridLine', 'dots'], ['zb=2', 'zoneBounds', 'discreet'], ['zb=1', 'zoneBounds', 'marked']])(
     'URL trafiquée %s', (q, key, v) => { expect(renderFromQuery(q)[key as keyof RenderOptions]).toBe(v); });
+  test('limites de zone discrètes : clé zb absente (liens de 3a inchangés) ; marquées : zb=1', () => {
+    expect(renderToQuery(normalizeRender({}))).toBe('style=ink-woven&rock=0&grid=square&gline=dots');
+    expect(renderToQuery(normalizeRender({ zoneBounds: 'marked' }))).toBe('style=ink-woven&rock=0&grid=square&gline=dots&zb=1');
+  });
 });

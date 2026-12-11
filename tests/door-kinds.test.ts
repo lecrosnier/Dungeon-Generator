@@ -189,11 +189,16 @@ test('kind none : aucun élément dessiné ; barricade : planches sur toute la l
   expect(passageSlots(rect).length).toBeGreaterThan(0);
   const { lv, seed, wide, narrow } = caveWithWide();
   for (const [level, s] of [[rect, 'portes'], [lv, seed]] as const) {
-    const svg = renderLevel(level, s, normalizeRender({}), { interactive: true });
+    const svg = renderLevel(level, s, normalizeRender({}));
     for (const d of passageSlots(level)) expect(svg).not.toContain(`data-door="${d.id}"`);
     expect(svg).not.toContain('class="barricade"');
     // seules les portes de salle et la porte extérieure (flèche d'entrée) ont un groupe
     expect(svg.match(/<g class="door/g)).toHaveLength(level.doors.filter((d) => !d.passage || d.outside).length);
+    // aperçu : une zone de clic vide par emplacement, sans trait ni planches
+    const live = renderLevel(level, s, normalizeRender({}), { interactive: true });
+    expect(live).not.toContain('class="barricade"');
+    expect(live.match(/<g class="door door-none" data-door="\d+" transform="[^"]*"><rect [^>]*\/><title>Ajouter une porte<\/title><\/g>/g))
+      .toHaveLength(passageSlots(level).filter((d) => !d.outside).length);
   }
   // barricade seule : planches sur toutes les cases, aucune porte (ni montants ni battant)
   for (const d of [wide, narrow]) {

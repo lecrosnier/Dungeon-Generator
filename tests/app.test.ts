@@ -53,3 +53,9 @@ test('changer seulement le style garde params et ne régénère pas (même Dunge
   expect(b.dungeon).toBe(a.dungeon);
   expect(computeView('seed=cache&rooms=10', () => 'x').dungeon).not.toBe(a.dungeon);
 });
+test('modes de grotte, pd, big, bigs : relus et réécrits dans la query', () => {
+  const v = computeView('seed=g&rooms=10&shapes=cavern&pd=40&big=2&bigs=xl&zb=1', () => 'x');
+  expect(v.params).toMatchObject({ roomShapes: 'cavern', passageDoors: 40, bigRooms: 2, bigRoomSize: 'xlarge' });
+  expect(v.render.zoneBounds).toBe('marked');
+  for (const k of ['shapes=cavern', 'pd=40', 'big=2', 'bigs=xl', 'zb=1']) expect(v.query).toContain(k);
+});

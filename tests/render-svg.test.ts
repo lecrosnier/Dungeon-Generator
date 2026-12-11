@@ -153,7 +153,8 @@ test('interactive : une zone data-room par salle, un data-door par porte intéri
   const roomIds = [...svg.matchAll(/data-room="(\d+)"/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
   expect(roomIds).toEqual(level.rooms.map((r) => r.id).sort((a, b) => a - b));
   const doorIds = [...svg.matchAll(/data-door="(\d+)"/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
-  expect(doorIds).toEqual(level.doors.filter((d) => !d.outside && d.kind !== 'none').map((d) => d.id).sort((a, b) => a - b));
+  // portes intérieures et emplacements de passage vides (3b §7.4)
+  expect(doorIds).toEqual(level.doors.filter((d) => !d.outside).map((d) => d.id).sort((a, b) => a - b));
   // la porte extérieure n'est pas cliquable
   expect(svg).toMatch(/<g class="door door-outside" transform="[^"]*">/);
   expect(svg).toContain('<title>Porte : normale</title>');
@@ -172,4 +173,19 @@ test('interactive : info-bulle de salle selon les piliers, et type retouché dan
   expect(zone(big.id)).toBe('Retirer les piliers');
   expect(zone(small.id)).toBe('Salle trop petite pour des piliers');
   expect(new RegExp(`data-door="${door.id}"[^>]*>.*?<title>([^<]*)</title>`).exec(svg)?.[1]).toBe('Porte : herse');
+});
+
+test('interactive : data-door sur les emplacements vides, absent sans interactive', () => {
+  const slots = level.doors.filter((d) => d.passage && d.kind === 'none' && !d.outside);
+  expect(slots.length).toBeGreaterThan(0);
+  const o = normalizeRender({});
+  const plain = renderLevel(level, 'r', o);
+  const svg = renderLevel(level, 'r', o, { interactive: true });
+  for (const d of slots) {
+    expect(plain).not.toContain(`data-door="${d.id}"`);
+    // zone transparente seule, aucun trait de porte, info-bulle « Ajouter une porte »
+    const size = d.orientation === 'h' ? `width="${d.passage!.width}" height="1"` : `width="1" height="${d.passage!.width}"`;
+    expect(svg).toContain(`<g class="door door-none" data-door="${d.id}" transform="translate(${d.at.x} ${d.at.y})">`
+      + `<rect ${size} fill="transparent"/><title>Ajouter une porte</title></g>`);
+  }
 });

@@ -53,7 +53,8 @@ function showRetouches(view: View, r: Retouches): void {
   show(tryComputeView(`${paramsToQuery(view.params)}&${renderToQuery(view.render)}${rq ? `&${rq}` : ''}`, randomSeed));
 }
 
-// Clics dans l'aperçu (§6, §7.3) : une porte intérieure change de type, une salle gagne ou perd ses piliers.
+// Clics dans l'aperçu (§6, §7.3, 3b §7.4) : une porte ou un emplacement de passage change de type (cycle de
+// passage ou de 3a selon `nextKindFor`), une salle taillée gagne ou perd ses piliers.
 preview.addEventListener('click', (e) => {
   const level = current?.dungeon.levels[0];
   const target = e.target instanceof Element ? e.target.closest('[data-door], [data-room]') : null;

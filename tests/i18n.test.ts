@@ -30,7 +30,23 @@ test('clés des formes, des portes et des retouches au clic', () => {
     'doorKind.normal', 'doorKind.locked', 'doorKind.secret', 'doorKind.portcullis', 'doorKind.arch', 'help.preview',
   ] as const;
   for (const k of keys) expect(fr[k]).toBeTruthy();
-  expect(t('help.preview')).toBe('Cliquez une salle pour ajouter des piliers, une porte pour changer son type.');
   expect(t('tooltip.door', { kind: t('doorKind.secret') })).toContain('secrète');
   expect(t('option.roomShapes.varied')).toBe('Variées');
+});
+
+test('clés i18n présentes : grottes, portes de passage, grandes salles, limites de zone', () => {
+  expect(t('option.roomShapes.caves')).toBe('Grottes');
+  expect(t('option.roomShapes.cavern')).toBe('Caverne');
+  expect(t('option.roomShapes.mixed')).toBe('Mixte');
+  expect(t('label.passageDoors')).toBe('Portes de passage');
+  expect(t('label.bigRooms')).toBe('Grandes salles');
+  expect(t('option.bigRoomSize.large')).toBe('Grande');
+  expect(t('option.bigRoomSize.xlarge')).toBe('Très grande');
+  expect(t('tooltip.addDoor')).toBe('Ajouter une porte');
+  expect(t('tooltip.door', { kind: t('doorKind.barricade') })).toBe('Porte : barricade');
+  expect(fr['doorKind.none']).toBeTruthy();
+  expect(t('help.preview')).toBe('Cliquez une salle pour ajouter des piliers, une porte ou un passage pour changer son type.');
+  expect(t('label.zoneBounds')).toBe('Limites de zone');
+  expect(t('option.zoneBounds.discreet')).toBe('Discrètes');
+  expect(t('option.zoneBounds.marked')).toBe('Marquées');
 });

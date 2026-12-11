@@ -1,4 +1,4 @@
-import type { DoorKind, Level, Room } from './model';
+import type { Door, DoorKind, Level, Room } from './model';
 import { shapeBounds } from './shapes';
 
 /**
@@ -17,12 +17,39 @@ export const NO_RETOUCHES: Retouches = { pillars: [], doors: new Map() };
 /** Ordre de rotation au clic : normale → verrouillée → secrète → herse → arche → normale. */
 export const DOOR_CYCLE: readonly DoorKind[] = ['normal', 'locked', 'secret', 'portcullis', 'arch'];
 
-// `x` (aucune) et `b` (barricade) : emplacements de passage (3b §7.4) ; lus seulement avec leur cycle.
+/**
+ * Cycle d'un emplacement de passage (3b §7.4) : aucune → normale → verrouillée → secrète → herse → barricade →
+ * aucune. Jamais d'arche sur un passage (couloir taillé comme boyau).
+ */
+export const PASSAGE_CYCLE: readonly DoorKind[] = ['none', 'normal', 'locked', 'secret', 'portcullis', 'barricade'];
+
+// `x` (aucune) et `b` (barricade) : emplacements de passage seulement (3b §7.4).
 const LETTERS: Record<DoorKind, string> = { normal: 'n', locked: 'l', secret: 's', portcullis: 'p', arch: 'a', none: 'x', barricade: 'b' };
-const BY_LETTER: ReadonlyMap<string, DoorKind> = new Map(DOOR_CYCLE.map((k) => [LETTERS[k], k]));
+const BY_LETTER: ReadonlyMap<string, DoorKind> = new Map(
+  (Object.entries(LETTERS) as [DoorKind, string][]).map(([k, l]) => [l, k]),
+);
 
 export function nextDoorKind(k: DoorKind): DoorKind {
   return DOOR_CYCLE[(DOOR_CYCLE.indexOf(k) + 1) % DOOR_CYCLE.length]!;
+}
+
+/** Cycle d'une porte : celui des passages pour un emplacement de passage, celui de 3a pour une porte de salle. */
+function cycleOf(door: Door): readonly DoorKind[] {
+  return door.passage ? PASSAGE_CYCLE : DOOR_CYCLE;
+}
+
+/** Type suivant au clic ; un type hors du cycle de la porte repart du début de ce cycle. */
+export function nextKindFor(door: Door, k: DoorKind): DoorKind {
+  const cycle = cycleOf(door);
+  return cycle[(cycle.indexOf(k) + 1) % cycle.length]!;
+}
+
+/**
+ * Porte retouchable au clic : porte intérieure, ou porte extérieure qui est un emplacement de passage (entrée
+ * d'un mode de grotte, 3b §5.4) ; la porte extérieure d'un donjon taillé reste normale.
+ */
+export function isRetouchable(door: Door): boolean {
+  return !door.outside || door.passage !== undefined;
 }
 
 /** Piliers possibles dès un rectangle englobant de 5×5 (préfiltre ; voir `PillarEligibility`). */
@@ -55,7 +82,9 @@ function parseId(s: string): number | null {
 
 /**
  * Retouches lues de la query, validées contre le niveau : sont ignorés sans erreur les identifiants inconnus
- * ou mal écrits, les salles de moins de 5×5 ou non éligibles (`eligible`), la porte extérieure et les lettres invalides. Doublons
+ * ou mal écrits, les salles de moins de 5×5 ou non éligibles (`eligible`), la porte extérieure non retouchable
+ * (`isRetouchable`), les lettres invalides et celles hors du cycle de la porte (`x`, `b` sur une porte de salle ;
+ * `a` sur un passage). Une entrée égale au type généré est gardée telle quelle (comme en 3a). Doublons
  * fusionnés (pour une porte, la dernière lettre l'emporte).
  */
 export function retouchesFromQuery(q: string, level: Level, eligible: PillarEligibility = canHavePillars): Retouches {
@@ -74,20 +103,20 @@ export function retouchesFromQuery(q: string, level: Level, eligible: PillarElig
     if (!m) continue;
     const door = doorsById.get(Number(m[1]));
     const kind = BY_LETTER.get(m[2]!);
-    if (!door || door.outside || !kind) continue;
+    if (!door || !isRetouchable(door) || !kind || !cycleOf(door).includes(kind)) continue;
     doors.set(door.id, kind);
   }
   if (pillars.size === 0 && doors.size === 0) return NO_RETOUCHES;
   return { pillars: [...pillars].sort((a, b) => a - b), doors };
 }
 
-/** Copie du niveau où les portes retouchées prennent leur type imposé (la porte extérieure reste telle quelle). */
+/** Copie du niveau où les portes retouchées prennent leur type imposé (porte extérieure non retouchable intacte). */
 export function applyDoorRetouches(level: Level, r: Retouches): Level {
   if (r.doors.size === 0) return level;
   return {
     ...level,
     doors: level.doors.map((d) => {
-      const kind = d.outside ? undefined : r.doors.get(d.id);
+      const kind = isRetouchable(d) ? r.doors.get(d.id) : undefined;
       return kind === undefined || kind === d.kind ? d : { ...d, kind };
     }),
   };
@@ -104,14 +133,14 @@ export function togglePillars(r: Retouches, level: Level, roomId: number, eligib
 }
 
 /**
- * Clic sur une porte intérieure (§7.3) : type suivant dans le cycle, depuis le type affiché. Revenue au type
- * généré (celui du plan, après les pourcentages), la porte perd sa retouche au lieu d'en garder une redondante.
- * Porte extérieure ou inconnue ⇒ inchangé.
+ * Clic sur une porte (§7.3, 3b §7.4) : type suivant dans son cycle (`nextKindFor`), depuis le type affiché.
+ * Revenue au type généré (celui du plan, après les pourcentages), la porte perd sa retouche au lieu d'en garder
+ * une redondante. Porte non retouchable (`isRetouchable`) ou inconnue ⇒ inchangé.
  */
 export function cycleDoorRetouche(r: Retouches, level: Level, doorId: number): Retouches {
   const door = level.doors.find((d) => d.id === doorId);
-  if (!door || door.outside) return r;
-  const next = nextDoorKind(r.doors.get(doorId) ?? door.kind);
+  if (!door || !isRetouchable(door)) return r;
+  const next = nextKindFor(door, r.doors.get(doorId) ?? door.kind);
   const doors = new Map(r.doors);
   if (next === door.kind) doors.delete(doorId);
   else doors.set(doorId, next);

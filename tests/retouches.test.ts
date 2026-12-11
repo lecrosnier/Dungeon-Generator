@@ -2,8 +2,8 @@ import { expect, test } from 'vitest';
 import type { DoorKind, Level } from '../src/core/model';
 import { normalizeParams, paramsFromQuery } from '../src/core/params';
 import {
-  DOOR_CYCLE, NO_RETOUCHES, applyDoorRetouches, canHavePillars, cycleDoorRetouche, nextDoorKind, retouchesFromQuery,
-  retouchesToQuery, togglePillars,
+  DOOR_CYCLE, NO_RETOUCHES, PASSAGE_CYCLE, applyDoorRetouches, canHavePillars, cycleDoorRetouche, nextDoorKind, nextKindFor,
+  retouchesFromQuery, retouchesToQuery, togglePillars,
   type Retouches,
 } from '../src/core/retouches';
 import { exportSvg } from '../src/export/svgFile';
@@ -244,4 +244,120 @@ test('planKey : en Rectangulaires, Salles rondes 0 ≡ Auto (même plan, retouch
   const room = computeView(base, () => 'x').dungeon.levels[0]!.rooms.find(canHavePillars)!.id;
   computeView(`${base}&round=auto&pil=${room}`, () => 'x');
   expect(computeView(`${base}&round=0&pil=${room}`, () => 'x').retouches.pillars).toEqual([room]);
+});
+
+/**
+ * Niveau fait main avec passages (3b §7.4) : portes 0 à 13 de `handLevel` ; 10 emplacement vide (largeur 2),
+ * 11 porte de passage générée normale, 12 emplacement vide de boyau, 13 barricadé ; porte extérieure 0 restée
+ * porte de salle (Rectangulaires).
+ */
+function passageLevel(caveEntry = false): Level {
+  const base = handLevel();
+  const pass = (id: number, kind: DoorKind, width = 1) => (d: Level['doors'][number]) =>
+    d.id === id ? { ...d, kind, passage: { width } } : d;
+  let doors = base.doors.map(pass(10, 'none', 2)).map(pass(11, 'normal')).map(pass(12, 'none')).map(pass(13, 'barricade'));
+  if (caveEntry) doors = doors.map((d) => (d.id === 0 ? { ...d, kind: 'none' as const, passage: { width: 1 } } : d));
+  return { ...base, doors };
+}
+
+test('cycle passage : none → normal → locked → secret → portcullis → barricade → none ; porte de salle : cycle 3a', () => {
+  expect(PASSAGE_CYCLE).toEqual(['none', 'normal', 'locked', 'secret', 'portcullis', 'barricade']);
+  const lv = passageLevel();
+  const slot = lv.doors.find((d) => d.id === 12)!;
+  const room = lv.doors.find((d) => d.id === 5)!;
+  const walk = (door: Level['doors'][number], from: DoorKind, n: number): DoorKind[] => {
+    const seen = [from];
+    for (let i = 0; i < n; i++) seen.push((from = nextKindFor(door, from)));
+    return seen;
+  };
+  expect(walk(slot, 'none', 6)).toEqual(['none', 'normal', 'locked', 'secret', 'portcullis', 'barricade', 'none']);
+  expect(walk(room, 'normal', 5)).toEqual(['normal', 'locked', 'secret', 'portcullis', 'arch', 'normal']);
+  // aucune arche sur un passage : une arche (jamais générée) repart du début du cycle de passage
+  expect(nextKindFor(slot, 'arch')).toBe('none');
+  // au clic : six clics sur l'emplacement vide font le tour, le dernier retire l'entrée dk
+  let r: Retouches = NO_RETOUCHES;
+  const seen: (DoorKind | undefined)[] = [];
+  for (let i = 0; i < 6; i++) {
+    r = cycleDoorRetouche(r, lv, 12);
+    seen.push(r.doors.get(12));
+  }
+  expect(seen).toEqual(['normal', 'locked', 'secret', 'portcullis', 'barricade', undefined]);
+  // porte de passage générée (pd > 0) : cycle de passage aussi, jamais d'arche
+  r = NO_RETOUCHES;
+  const gen: (DoorKind | undefined)[] = [];
+  for (let i = 0; i < 6; i++) {
+    r = cycleDoorRetouche(r, lv, 11);
+    gen.push(r.doors.get(11));
+  }
+  expect(gen).toEqual(['locked', 'secret', 'portcullis', 'barricade', 'none', undefined]);
+  expect(retouchesToQuery(cycleDoorRetouche(cycleDoorRetouche(NO_RETOUCHES, lv, 13), lv, 12))).toBe('dk=12:n,13:x');
+});
+
+test('dk trafiqué : porte de salle :x et :b ignorés, passage de grotte :a ignoré, passage :x gardé si généré autrement', () => {
+  const lv = passageLevel();
+  const r = retouchesFromQuery('dk=5:x,6:b,7:a,10:a,11:x,12:b,13:a,9:n', lv);
+  expect([...r.doors].sort((a, b) => a[0] - b[0])).toEqual([[7, 'arch'], [9, 'normal'], [11, 'none'], [12, 'barricade']]);
+  // aller-retour des nouvelles lettres
+  expect(retouchesToQuery(r)).toBe('dk=7:a,9:n,11:x,12:b');
+  expect(retouchesToQuery(retouchesFromQuery(retouchesToQuery(r), lv))).toBe('dk=7:a,9:n,11:x,12:b');
+  // appliquées au niveau : types imposés, largeur gardée
+  const out = applyDoorRetouches(lv, r);
+  expect(out.doors.find((d) => d.id === 11)!.kind).toBe('none');
+  expect(out.doors.find((d) => d.id === 12)).toMatchObject({ kind: 'barricade', passage: { width: 1 } });
+});
+
+test('porte extérieure : retouchable seulement si c’est un emplacement de passage (modes de grotte)', () => {
+  const rect = passageLevel();
+  expect(retouchesFromQuery('dk=0:n', rect).doors.size).toBe(0);
+  expect(cycleDoorRetouche(NO_RETOUCHES, rect, 0)).toBe(NO_RETOUCHES);
+  expect(applyDoorRetouches(rect, retouches([], [[0, 'locked']])).doors[0]!.kind).toBe('normal');
+  const cave = passageLevel(true);
+  const r = cycleDoorRetouche(NO_RETOUCHES, cave, 0);
+  expect(retouchesToQuery(r)).toBe('dk=0:n');
+  expect(applyDoorRetouches(cave, r).doors[0]).toMatchObject({ kind: 'normal', outside: true });
+  expect([...retouchesFromQuery('dk=0:b', cave).doors]).toEqual([[0, 'barricade']]);
+  expect(retouchesFromQuery('dk=0:a', cave).doors.size).toBe(0);
+});
+
+test('retour au type généré ⇒ entrée dk retirée (règle 3a)', () => {
+  const lv = passageLevel();
+  // barricade générée (13) : barricade → aucune → … → herse → barricade (retirée)
+  let r: Retouches = NO_RETOUCHES;
+  for (let i = 0; i < 5; i++) r = cycleDoorRetouche(r, lv, 13);
+  expect(retouchesToQuery(r)).toBe('dk=13:p');
+  r = cycleDoorRetouche(r, lv, 13);
+  expect(r.doors.has(13)).toBe(false);
+  expect(retouchesToQuery(r)).toBe('');
+});
+
+test('planKey : pd exclu ; shapes, big, bigs inclus', () => {
+  const key = (q: string) => planKey(paramsFromQuery(`seed=k&rooms=15&${q}`).params);
+  expect(key('shapes=caves&pd=40')).toBe(key('shapes=caves'));
+  expect(key('shapes=caves')).not.toBe(key('shapes=cavern'));
+  expect(key('shapes=mixed')).not.toBe(key('shapes=caves'));
+  expect(key('big=1')).not.toBe(key(''));
+  expect(key('big=1&bigs=xl')).not.toBe(key('big=1'));
+});
+
+test('computeView : pd changé ⇒ retouches gardées ; Mixte après Grottes ⇒ vidées', () => {
+  const base = 'seed=pdk&rooms=12&shapes=caves';
+  const lv = computeView(base, () => 'x').dungeon.levels[0]!;
+  const slot = lv.doors.find((d) => d.passage && !d.outside && d.kind === 'none')!;
+  const rq = `dk=${slot.id}:b`;
+  expect(computeView(`${base}&${rq}`, () => 'x').retouches.doors.get(slot.id)).toBe('barricade');
+  expect(computeView(`${base}&pd=100&${rq}`, () => 'x').retouches.doors.get(slot.id)).toBe('barricade');
+  expect(computeView(`seed=pdk&rooms=12&shapes=mixed&${rq}`, () => 'x').retouches).toEqual(NO_RETOUCHES);
+});
+
+test('aperçu : grotte sans zone de piliers ni info-bulle trompeuse', () => {
+  const v = computeView('seed=grotte-clic&rooms=8&shapes=caves', () => 'x');
+  const lv = v.dungeon.levels[0]!;
+  for (const r of lv.rooms.filter((x) => x.shape.kind === 'cave')) expect(v.svg).not.toContain(`data-room="${r.id}"`);
+  expect(v.svg).not.toContain('Salle trop petite pour des piliers');
+  // emplacement vide : cliquable, « Ajouter une porte »
+  const slot = lv.doors.find((d) => d.passage && !d.outside && d.kind === 'none')!;
+  expect(v.svg).toMatch(new RegExp(`data-door="${slot.id}"[^>]*><rect[^>]*/><title>Ajouter une porte</title>`));
+  // entrée de grotte cliquable
+  const entry = lv.doors.find((d) => d.outside)!;
+  expect(v.svg).toContain(`data-door="${entry.id}"`);
 });

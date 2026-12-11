@@ -29,13 +29,14 @@ function generateCached(params: GenerationParams): Dungeon {
 }
 
 /**
- * Clé du plan : réglages de génération sans les pourcentages de portes, Salles rondes 0 confondu avec Auto en
- * Rectangulaires. Les retouches restent valables tant
- * qu'elle ne change pas (style, grille ou pourcentages de portes changés ⇒ conservées ; §6, §7.3).
+ * Clé du plan : réglages de génération sans les pourcentages de portes ni la part de portes de passage (`pd`, qui
+ * ne change pas le tracé ; 3b §8), Salles rondes 0 confondu avec Auto en Rectangulaires. Formes (`shapes`) et
+ * grandes salles (`big`, `bigs`) en font partie. Les retouches restent valables tant qu'elle ne change pas
+ * (style, grille, limites de zone ou pourcentages de portes changés ⇒ conservées ; §6, §7.3).
  */
 export function planKey(params: GenerationParams): string {
   const q = new URLSearchParams(paramsToQuery(params));
-  for (const k of ['dl', 'ds', 'dp', 'da']) q.delete(k);
+  for (const k of ['dl', 'ds', 'dp', 'da', 'pd']) q.delete(k);
   // En Rectangulaires, 0 salle ronde imposée donne exactement le plan d'Auto (aucune ronde) : même clé.
   if (params.roomShapes === 'rect' && params.roundRooms === 0) q.set('round', 'auto');
   return q.toString();
