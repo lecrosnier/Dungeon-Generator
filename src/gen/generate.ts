@@ -6,6 +6,7 @@ import { assignDoorKinds } from './doorKinds';
 import { finalize } from './finalize';
 import { growLayout, workAreaSide, type Draft } from './layout';
 import { addLoops } from './loops';
+import { addPassageSlots, assignPassageDoors } from './passages';
 import { growCavern } from './caves/cavern';
 import { caveWorkAreaSide, growCaves } from './caves/chain';
 
@@ -87,6 +88,11 @@ function finish(params: GenerationParams, root: Rng, draft: Draft, target: numbe
     if (secretShort) dungeon.warnings.push({ code: 'secret-short', ...secretShort });
     return level;
   });
+  // Emplacements de passage (identifiants après toutes les portes), puis portes de passage sur leur flux.
+  const caveMode = CAVE_MODES.has(params.roomShapes);
+  const passages = root.fork('passages');
+  dungeon.levels = dungeon.levels.map((lv) =>
+    assignPassageDoors(addPassageSlots(lv, caveMode), params.passageDoors, params.doorMix, passages));
   return dungeon;
 }
 

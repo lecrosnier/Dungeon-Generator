@@ -6,7 +6,9 @@ import { normalizeRender } from '../src/render/options';
 import { renderLevel } from '../src/render/svg';
 
 const gen = (o: Partial<GenerationParams>) => generate(normalizeParams({ seed: 'portes', roomCount: 40, ...o }));
-const interior = (lv: Level) => lv.doors.filter((d) => !d.outside);
+/** Portes intérieures de salle (les emplacements de passage, 3b, n'entrent pas dans `doorMix`). */
+const interior = (lv: Level) => lv.doors.filter((d) => !d.outside && !d.passage);
+const roomDoors = (lv: Level) => lv.doors.filter((d) => !d.passage);
 const count = (lv: Level, kind: DoorKind) => lv.doors.filter((d) => d.kind === kind).length;
 const mix = (locked = 0, secret = 0, portcullis = 0, arch = 0) => ({ locked, secret, portcullis, arch });
 
@@ -16,7 +18,7 @@ test('0 % partout : plan identique au plan par défaut, toutes les portes normal
     const b = generate(normalizeParams({ seed, roomCount: 30, doorMix: mix() }));
     expect(b.levels).toEqual(a.levels);
     expect(b.warnings).toEqual(a.warnings);
-    expect(b.levels[0]!.doors.every((d) => d.kind === 'normal')).toBe(true);
+    expect(roomDoors(b.levels[0]!).every((d) => d.kind === 'normal')).toBe(true);
   }
 });
 
@@ -24,7 +26,7 @@ test('mix 25/0/0/0 sur 40 salles : round(25 % des portes intérieures) verrouill
   for (const seed of ['a', 'b', 'c']) {
     const lv = gen({ seed, doorMix: mix(25) }).levels[0]!;
     expect(count(lv, 'locked')).toBe(Math.round(0.25 * interior(lv).length));
-    expect(count(lv, 'locked') + count(lv, 'normal')).toBe(lv.doors.length);
+    expect(count(lv, 'locked') + count(lv, 'normal')).toBe(roomDoors(lv).length);
   }
 });
 

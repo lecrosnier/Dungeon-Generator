@@ -17,12 +17,14 @@ test('changer un paramètre de boucles ne change pas la croissance (sous-flux)',
 });
 // 3b (tâche 1) : empreintes mises à jour pour les seuls nouveaux paramètres (passageDoors, bigRooms, bigRoomSize)
 // présents dans `Dungeon.params` ; niveaux inchangés (sans ces trois champs, on retrouve ac50e4ba…, 1a331dfd…, 3ec342fb…).
+// 3b (tâche 7) : mises à jour pour les seuls emplacements de passage vides ajoutés aux couloirs (Door
+// `kind: 'none'`, `passage`, ids après toutes les portes) ; sans eux, on retrouve 32d44bb0…, 8d699fdc…, 66cf6fdf….
 test('empreintes de référence (à mettre à jour avec GENERATOR_VERSION)', () => {
   expect(['alpha', 'beta', 'gamma'].map(seed => hashDungeon(generate(normalizeParams({ seed }))))).toMatchInlineSnapshot(`
     [
-      "32d44bb068180aa52944a5eac3c7a096",
-      "8d699fdc4d87d7113381549e7445b54f",
-      "66cf6fdfba816a2cf491d1f0769cba73",
+      "b19f75d2aa3b2d43af24e5b96a0a1abc",
+      "46674aeaac3b2ba962878405b1e3e7ec",
+      "eba034fd43abf847f60f6ec40f3ca643",
     ]
   `);
 });

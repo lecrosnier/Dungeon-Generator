@@ -349,9 +349,10 @@ test('types de portes (doorMix) appliqués aux portes de salles taillées', () =
     const { p, d } = mixed(seed, { roomCount: 20, loopRate: 0.3, doorMix });
     expect(checkInvariants(d, p)).toEqual([]);
     const lv = level(d);
-    const interior = lv.doors.filter((x) => !x.outside);
+    const interior = lv.doors.filter((x) => !x.outside && !x.passage);
     expect(interior.length).toBeGreaterThan(0);
-    expect(lv.doors.find((x) => x.outside)!.kind).toBe('normal');
+    // porte extérieure des modes de grotte : emplacement de passage vide (3b §5.4)
+    expect(lv.doors.find((x) => x.outside)!.kind).toBe('none');
     locked += interior.filter((x) => x.kind === 'locked').length;
     secret += interior.filter((x) => x.kind === 'secret').length;
     expect(interior.filter((x) => x.kind === 'arch').length).toBe(Math.round((10 * interior.length) / 100));

@@ -8,6 +8,10 @@ import { renderLevel } from '../src/render/svg';
 
 // Empreintes figées avant le refactor des formes : un refactor ne doit faire bouger aucun plan ni aucun SVG.
 // Seuls les niveaux sont hachés, pour que l'ajout de paramètres de génération ne change pas ces valeurs.
+// 3b : les emplacements de passage vides (Door `kind: 'none'`, `passage`, ajoutés après toutes les portes)
+// sont retirés avant hachage : ces empreintes prouvent que le tracé 3a (salles, couloirs, portes de salle,
+// connexions) est inchangé octet pour octet. Le niveau complet, emplacements compris, est figé par
+// `hashDungeon` dans tests/generate.test.ts (empreintes mises à jour en 3b pour ces seuls emplacements).
 
 const fp = (s: string): string => hashString(s).map((n) => n.toString(16).padStart(8, '0')).join('');
 
@@ -19,7 +23,8 @@ function levelsPrints(seed: string): string[] {
     for (const entrance of ['edge-s', 'center'] as const) {
       for (const connectionPreference of ['corridor', 'direct'] as const) {
         const d = generate(normalizeParams({ seed, roomCount, entrance, connectionPreference }));
-        out.push(`${roomCount}/${entrance}/${connectionPreference} ${fp(JSON.stringify(d.levels))}`);
+        const levels = d.levels.map((lv) => ({ ...lv, doors: lv.doors.filter((dr) => !(dr.passage && dr.kind === 'none' && !dr.outside)) }));
+        out.push(`${roomCount}/${entrance}/${connectionPreference} ${fp(JSON.stringify(levels))}`);
       }
     }
   }

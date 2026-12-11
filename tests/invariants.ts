@@ -1,5 +1,5 @@
 import { pointKey, type Point, type Rect } from '../src/core/geometry';
-import type { Door, Dungeon, GenerationParams, Level } from '../src/core/model';
+import { CAVE_MODES, type Door, type Dungeon, type GenerationParams, type Level } from '../src/core/model';
 import { shapeBounds, shapeCells, shapeDoorSlots } from '../src/core/shapes';
 
 const N4: readonly Point[] = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }];
@@ -125,21 +125,51 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
     });
   }
 
-  // Portes : cases uniques, hors sol.
+  // Portes : cases uniques, hors sol (sauf emplacements de passage, posés sur les cases du passage).
   const doorById = new Map(level.doors.map((dr) => [dr.id, dr]));
-  const doorCells = new Set<string>();
+  /** Cases d'une porte : la sienne, ou les `width` cases d'un emplacement de passage le long de sa ligne. */
+  const cellsOfDoor = (dr: Door): Point[] => {
+    const ax = dr.orientation === 'h' ? N4[1]! : N4[2]!;
+    const w = dr.passage && !dr.outside ? Math.max(1, dr.passage.width) : 1;
+    return Array.from({ length: w }, (_, k) => ({ x: dr.at.x + k * ax.x, y: dr.at.y + k * ax.y }));
+  };
+  const doorAt = new Map<string, Door>();
   for (const dr of level.doors) {
-    const k = pointKey(dr.at);
-    if (doorCells.has(k)) errors.push(`deux portes en ${fmt(dr.at)}`);
-    doorCells.add(k);
-    if (at(dr.at)) errors.push(`porte ${dr.id} sur une case de sol`);
+    for (const c of cellsOfDoor(dr)) {
+      const k = pointKey(c);
+      if (doorAt.has(k)) errors.push(`deux portes en ${fmt(c)}`);
+      doorAt.set(k, dr);
+    }
+    if (!dr.passage && at(dr.at)) errors.push(`porte ${dr.id} sur une case de sol`);
   }
-  // Portes collées : jamais deux portes 4-voisines.
-  const doorAt = new Map(level.doors.map((dr) => [pointKey(dr.at), dr]));
+  // Portes collées : jamais deux portes (ou emplacements) 4-voisines.
   for (const dr of level.doors) {
-    for (const n of [N4[1]!, N4[2]!]) {
-      const o = doorAt.get(pointKey(add(dr.at, n)));
-      if (o && o.id !== dr.id) errors.push(`portes ${dr.id} et ${o.id} collées en ${fmt(dr.at)}`);
+    for (const c of cellsOfDoor(dr)) {
+      for (const n of [N4[1]!, N4[2]!]) {
+        const o = doorAt.get(pointKey(add(c, n)));
+        if (o && o.id !== dr.id) errors.push(`portes ${dr.id} et ${o.id} collées en ${fmt(c)}`);
+      }
+    }
+  }
+  // Emplacements de passage (3b §7.1) : chacun traverse exactement le passage — ses `width` cases (1 ou 2)
+  // à partir de `at`, le long de sa ligne, sont du sol d'un même couloir ou boyau, et les deux cases au-delà
+  // sont de la roche. Porte extérieure : emplacement d'une case, seulement dans les modes de grotte.
+  for (const dr of level.doors) {
+    if (!dr.passage) continue;
+    if (dr.outside) {
+      if (!CAVE_MODES.has(p.roomShapes)) errors.push(`porte extérieure emplacement de passage hors des modes de grotte`);
+      if (dr.passage.width !== 1) errors.push(`porte extérieure : emplacement de largeur ${dr.passage.width}`);
+      continue;
+    }
+    const cells = cellsOfDoor(dr);
+    const ax = dr.orientation === 'h' ? N4[1]! : N4[2]!;
+    const before = { x: dr.at.x - ax.x, y: dr.at.y - ax.y };
+    const after = add(cells[cells.length - 1]!, ax);
+    const owner = at(dr.at);
+    const inside = owner?.kind === 'corridor' && cells.every((c) => { const o = at(c); return o?.kind === 'corridor' && o.id === owner.id; });
+    const rock = (c: Point) => !at(c) && !doorAt.has(pointKey(c));
+    if (dr.passage.width < 1 || dr.passage.width > 2 || !inside || !rock(before) || !rock(after)) {
+      errors.push(`emplacement ${dr.id} en ${fmt(dr.at)} ne traverse pas exactement son passage`);
     }
   }
   // Emplacements de porte de chaque salle (§5.3) : une porte de salle n'est posée que sur un mur droit.
@@ -239,7 +269,7 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
   const entrance = level.rooms[0];
   const outside = level.doors.filter((dr) => dr.outside);
   if (outside.length !== 1) errors.push(`${outside.length} portes extérieures`);
-  for (const dr of level.doors) if (!dr.outside && !usedDoors.has(dr.id)) errors.push(`porte ${dr.id} sans connexion`);
+  for (const dr of level.doors) if (!dr.outside && !dr.passage && !usedDoors.has(dr.id)) errors.push(`porte ${dr.id} sans connexion`);
   const out = outside[0];
   if (entrance && out) {
     const r = shapeBounds(entrance.shape);

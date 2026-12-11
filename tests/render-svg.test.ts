@@ -18,7 +18,8 @@ test.each(['plain', 'blueprint'] as const)('%s : SVG bien formé, viewBox = fram
   expect(svg.startsWith('<svg')).toBe(true);
   expect(svg.trimEnd().endsWith('</svg>')).toBe(true);
   expect(svg.match(/class="label"/g)).toHaveLength(10);
-  expect(svg.match(/class="door( door-outside)?"/g)).toHaveLength(level.doors.length);
+  // emplacements de passage vides (3b) : rien n'est dessiné
+  expect(svg.match(/class="door( door-outside)?"/g)).toHaveLength(level.doors.filter((d) => d.kind !== 'none').length);
   expect(svg.match(/class="door door-outside"/g)).toHaveLength(level.doors.filter((d) => d.outside).length);
 });
 
@@ -152,7 +153,7 @@ test('interactive : une zone data-room par salle, un data-door par porte intéri
   const roomIds = [...svg.matchAll(/data-room="(\d+)"/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
   expect(roomIds).toEqual(level.rooms.map((r) => r.id).sort((a, b) => a - b));
   const doorIds = [...svg.matchAll(/data-door="(\d+)"/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
-  expect(doorIds).toEqual(level.doors.filter((d) => !d.outside).map((d) => d.id).sort((a, b) => a - b));
+  expect(doorIds).toEqual(level.doors.filter((d) => !d.outside && d.kind !== 'none').map((d) => d.id).sort((a, b) => a - b));
   // la porte extérieure n'est pas cliquable
   expect(svg).toMatch(/<g class="door door-outside" transform="[^"]*">/);
   expect(svg).toContain('<title>Porte : normale</title>');

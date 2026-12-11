@@ -120,6 +120,8 @@ export function doorsSvg(
   let out = '';
   for (const d of level.doors) {
     if (filter && !filter.has(pointKey(d.at))) continue;
+    // emplacement de passage vide : rien n'est dessiné (3b §7.2) ; la porte extérieure garde son dessin
+    if (d.kind === 'none' && !d.outside) continue;
     const kind: DoorKind = d.outside ? 'normal' : d.kind;
     const { under, rotated, upright } = doorParts(kind, palette, wall);
     // porte dessinée dans le repère d'un mur horizontal, tournée de 90° pour un mur vertical
