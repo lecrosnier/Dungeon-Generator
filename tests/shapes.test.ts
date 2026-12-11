@@ -41,7 +41,7 @@ test('rect : cartouche sur la case du centre (côtés pairs et impairs)', () => 
 const KINDS: RoomShape['kind'][] = ['rect', 'round', 'octagon', 'ell', 'cross'];
 const keys = (s: RoomShape) => new Set(shapeCells(s).map(pointKey));
 
-test.each([5, 7, 9])('ronde %i : symétrique, 4 emplacements au milieu des côtés, cercle tangent', (d) => {
+test.each([7, 9])('ronde %i : symétrique, 4 emplacements au milieu des côtés, cercle tangent', (d) => {
   const s = { kind: 'round', rect: { x: 0, y: 0, w: d, h: d } } as const;
   const m = (d - 1) / 2;
   expect(shapeDoorSlots(s).map((p) => pointKey(p.at))).toEqual([`${m},-1`, `${d},${m}`, `${m},${d}`, `-1,${m}`]);
@@ -197,6 +197,20 @@ test('toutes formes : emplacements hors forme, adjacents du côté indiqué, san
   }
 });
 
+test('makeShape : salles rondes de diamètre 7 ou 9 uniquement, repli 7 si maxSize < 7', () => {
+  const rng = new Rng('ronde');
+  const seen = new Set<number>();
+  for (let n = 0; n < 200; n++) {
+    const r = makeShape('round', rng, 9);
+    expect([7, 9]).toContain(r.rect.w);
+    expect(r.rect.h).toBe(r.rect.w);
+    seen.add(r.rect.w);
+  }
+  expect([...seen].sort()).toEqual([7, 9]);
+  for (const max of [3, 5, 6]) expect(makeShape('round', rng, max).rect.w).toBe(7);
+  expect(makeShape('round', rng, 8).rect.w).toBe(7);
+});
+
 test('makeShape : déterministe, tailles respectées, maxSize petit = repli', () => {
   for (const kind of KINDS) {
     expect(makeShape(kind, new Rng('d'), 9)).toEqual(makeShape(kind, new Rng('d'), 9));
@@ -204,11 +218,11 @@ test('makeShape : déterministe, tailles respectées, maxSize petit = repli', ()
   const rng = new Rng('sz');
   for (let n = 0; n < 100; n++) {
     const r = makeShape('round', rng, 7);
-    expect([5, 7]).toContain(r.rect.w);
+    expect(r.rect.w).toBe(7);
     expect(r.rect.h).toBe(r.rect.w);
     const o = makeShape('octagon', rng, 9);
     expect(o.kind === 'octagon' && o.cut).toBe(octagonCut(o.rect.w));
-    expect(makeShape('round', rng, 3).rect.w).toBe(5);
+    expect(makeShape('round', rng, 3).rect.w).toBe(7);
     expect(makeShape('ell', rng, 6).rect.w).toBeLessThanOrEqual(6);
   }
 });

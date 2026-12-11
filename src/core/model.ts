@@ -4,7 +4,7 @@ export type RoomRole = 'entrance' | 'normal';
 /** Forme d'une salle, dans son rectangle englobant `rect` (en cases). */
 export type RoomShape =
   | { kind: 'rect'; rect: Rect }
-  | { kind: 'round'; rect: Rect } // carré d×d, d ∈ {5,7,9}
+  | { kind: 'round'; rect: Rect } // carré d×d, d ∈ {7,9}
   | { kind: 'octagon'; rect: Rect; cut: number } // carré, coins retirés en escalier de `cut` cases
   | { kind: 'ell'; rect: Rect; notch: Rect } // encoche retirée dans un coin
   | { kind: 'cross'; rect: Rect; notch: { w: number; h: number } }; // quatre encoches de coin

@@ -192,7 +192,7 @@ export function octagonCut(n: number): number {
 
 /**
  * Forme tirée au hasard, positionnée en (0,0), côtés bornés par `maxSize` quand c'est possible
- * (sinon la plus petite taille valide du genre : ronde 5, octogone 5, L 5, croix 5, rectangle 3).
+ * (sinon la plus petite taille valide du genre : ronde 7, octogone 5, L 5, croix 5, rectangle 3).
  * Nombre de tirages fixe par genre : rect 2, round 1, octagon 1, ell 5, cross 4.
  * `rect` n'est pas utilisé par le placement des rectangles (qui garde son propre code).
  */
@@ -201,9 +201,9 @@ export function makeShape(kind: RoomShape['kind'], rng: Rng, maxSize: number): R
   switch (kind) {
     case 'rect': return { kind, rect: { x: 0, y: 0, w: side(3, 8), h: side(3, 8) } };
     case 'round': {
-      const sizes = [5, 7, 9].filter((d) => d <= maxSize);
-      if (sizes.length === 0) sizes.push(5);
-      const d = sizes[rng.int(0, sizes.length - 1)] ?? 5;
+      const sizes = [7, 9].filter((d) => d <= maxSize);
+      if (sizes.length === 0) sizes.push(7);
+      const d = sizes[rng.int(0, sizes.length - 1)] ?? 7;
       return { kind, rect: { x: 0, y: 0, w: d, h: d } };
     }
     case 'octagon': {
