@@ -3,11 +3,11 @@ import { pointKey } from '../src/core/geometry';
 import type { Level, Room, RoomShape } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { canHavePillars } from '../src/core/retouches';
-import { shapeCells } from '../src/core/shapes';
+import { shapeCells, translateShape as translate } from '../src/core/shapes';
 import { generate } from '../src/gen/generate';
 import { getStyle } from '../src/render/styles';
 import { labelRect } from '../src/render/parts/labels';
-import { pillarCenters, pillarStations, pillarsSvg, roomHasPillars } from '../src/render/parts/pillars';
+import { pillarCenters, pillarLayout as layout, pillarStations, pillarsSvg, roomHasPillars } from '../src/render/parts/pillars';
 
 /** Niveau d'une salle (id donné), portes aux cases données. */
 function oneRoom(shape: RoomShape, doors: { x: number; y: number; o?: 'h' | 'v' }[] = [], id = 1): Level {
@@ -78,7 +78,8 @@ test('piliers : rect 5×5 ⇒ une rangée ; 8×6 ⇒ deux rangées ; ronde 7 ⇒
 test('piliers : formes à angles droits ⇒ seulement sur des cases dont les 8 voisines sont dans la salle', () => {
   const ell: RoomShape = { kind: 'ell', rect: { x: 0, y: 0, w: 5, h: 5 }, notch: { x: 0, y: 0, w: 2, h: 2 } };
   const ps = centers(oneRoom(ell));
-  expect(ps).toEqual([[3.5, 2.5]]);
+  // une rangée au milieu de chaque bras de 3 (bande du bas, puis bande de droite) : les piliers suivent le L
+  expect(ps).toEqual([[1.5, 3.5], [3.5, 3.5], [3.5, 1.5]]);
   const cross: RoomShape = { kind: 'cross', rect: { x: 0, y: 0, w: 7, h: 8 }, notch: { w: 2, h: 2 } };
   const cells = new Set(shapeCells(cross).map(pointKey));
   for (const [x, y] of centers(oneRoom(cross))) {
@@ -159,4 +160,88 @@ test('roomHasPillars : vrai seulement si la disposition donne au moins un pilier
   const r = oneRoom(rect(10, 10, 5, 5));
   expect(roomHasPillars(r.rooms[0]!, r)).toBe(true);
   expect(roomHasPillars({ ...r.rooms[0]!, shape: rect(10, 10, 4, 6) }, r)).toBe(false);
+});
+
+/** Toutes les cases de pilier sont dans la salle, à 1 case des murs (8 voisines dans la salle). */
+function expectInside(shape: RoomShape, ps: [number, number][]): void {
+  const cells = new Set(shapeCells(shape).map(pointKey));
+  for (const [x, y] of ps) {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      expect(cells.has(pointKey({ x: Math.floor(x) + dx, y: Math.floor(y) + dy })), `${x},${y}`).toBe(true);
+    }
+  }
+}
+
+/** Symétrie selon les deux axes de l'englobant. */
+function expectMirror(shape: RoomShape, ps: [number, number][]): void {
+  const { x, y, w, h } = shape.rect;
+  const cx = x + w / 2, cy = y + h / 2;
+  const set = new Set(ps.map(([px, py]) => `${px},${py}`));
+  for (const [px, py] of ps) {
+    expect(set.has(`${2 * cx - px},${py}`), `miroir vertical de ${px},${py}`).toBe(true);
+    expect(set.has(`${px},${2 * cy - py}`), `miroir horizontal de ${px},${py}`).toBe(true);
+  }
+}
+
+test('piliers : croix 8×8 et 9×9 ⇒ disposés par bras, symétriques, dans la salle', () => {
+  // englobant 8×8 à encoches 2×1 : les rangées de l'englobant tombent dans les encoches (I-1)
+  for (const shape of [
+    { kind: 'cross', rect: { x: 0, y: 0, w: 8, h: 8 }, notch: { w: 2, h: 1 } },
+    { kind: 'cross', rect: { x: 0, y: 0, w: 8, h: 8 }, notch: { w: 2, h: 2 } },
+    { kind: 'cross', rect: { x: 0, y: 0, w: 9, h: 9 }, notch: { w: 3, h: 3 } },
+    { kind: 'cross', rect: { x: 0, y: 0, w: 9, h: 9 }, notch: { w: 2, h: 3 } },
+    { kind: 'cross', rect: { x: 0, y: 0, w: 9, h: 7 }, notch: { w: 3, h: 2 } },
+  ] as RoomShape[]) {
+    // salle sans cartouche gênant : on mesure la disposition seule, hors exclusions
+    const ps = centers(oneRoom(translate(shape, 10, 10)));
+    expect(ps.length, JSON.stringify(shape)).toBeGreaterThan(0);
+    expectInside(translate(shape, 10, 10), ps);
+  }
+  // croix 9×9 à bras de 3 : un pilier au milieu de chaque bras, symétrique selon les deux axes
+  const plus = translate({ kind: 'cross', rect: { x: 0, y: 0, w: 9, h: 9 }, notch: { w: 3, h: 3 } }, 10, 10);
+  expectMirror(plus, layout(plus));
+  const c88 = translate({ kind: 'cross', rect: { x: 0, y: 0, w: 8, h: 8 }, notch: { w: 2, h: 1 } }, 10, 10);
+  expectMirror(c88, layout(c88));
+});
+
+test('piliers : L courant ⇒ au moins un pilier, dans la salle ; bras de 2 ⇒ aucun', () => {
+  for (const notch of [{ x: 0, y: 0, w: 2, h: 2 }, { x: 4, y: 0, w: 3, h: 3 }, { x: 0, y: 4, w: 4, h: 3 }, { x: 5, y: 4, w: 2, h: 3 }]) {
+    const shape: RoomShape = { kind: 'ell', rect: { x: 10, y: 10, w: 7, h: 7 }, notch: { ...notch, x: notch.x + 10, y: notch.y + 10 } };
+    const ps = centers(oneRoom(shape));
+    expect(ps.length, JSON.stringify(notch)).toBeGreaterThan(0);
+    expectInside(shape, ps);
+  }
+  // L 8×5 à encoche 5×2 : la rangée unique de l'englobant longe l'encoche (aucun pilier avant I-1) ; la bande
+  // du bas (8×3) en porte deux, puis la bande de droite (3×5) un en haut (celui du bas serait collé à 15,5)
+  const low: RoomShape = { kind: 'ell', rect: { x: 10, y: 10, w: 8, h: 5 }, notch: { x: 10, y: 10, w: 5, h: 2 } };
+  expect(layout(low)).toEqual([[12.5, 13.5], [15.5, 13.5], [16.5, 11.5]]);
+  // L symétrique selon la diagonale (5×5, encoche 2×2) : piliers symétriques aussi
+  const diag: RoomShape = { kind: 'ell', rect: { x: 10, y: 10, w: 5, h: 5 }, notch: { x: 10, y: 10, w: 2, h: 2 } };
+  const dset = new Set(layout(diag).map(([x, y]) => `${x},${y}`));
+  for (const [x, y] of layout(diag)) expect(dset.has(`${y},${x}`)).toBe(true);
+  const thin: RoomShape = { kind: 'ell', rect: { x: 0, y: 0, w: 5, h: 7 }, notch: { x: 0, y: 0, w: 3, h: 5 } };
+  expect(centers(oneRoom(thin))).toEqual([]);
+});
+
+test('piliers : croix et L générés (englobant ≥ 5×5, bras ≥ 3) ⇒ presque tous ont des piliers', () => {
+  let n = 0, none = 0;
+  for (let s = 0; s < 60; s++) {
+    const lv = generate(normalizeParams({ seed: `x${s}`, roomCount: 30, roomShapes: 'varied' })).levels[0]!;
+    for (const room of lv.rooms) {
+      if (room.shape.kind !== 'cross' && room.shape.kind !== 'ell') continue;
+      const ps = pillarCenters(room, lv);
+      expectInside(room.shape, ps);
+      // L à un bras de 2 cases : aucune case à 1 case des murs n'existe forcément pas ailleurs ; on ne compte
+      // que les formes dont tous les bras font au moins 3 cases
+      if (room.shape.kind === 'ell') {
+        const { rect: r, notch: k } = room.shape;
+        if (r.w - k.w < 3 || r.h - k.h < 3) continue;
+      }
+      n++;
+      if (ps.length === 0) none++;
+    }
+  }
+  expect(n).toBeGreaterThan(100);
+  // seules les exclusions (porte, cartouche) peuvent encore tout retirer
+  expect(none / n).toBeLessThan(0.03);
 });

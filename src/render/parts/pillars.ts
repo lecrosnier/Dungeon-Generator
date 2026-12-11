@@ -1,5 +1,6 @@
 import { pointKey } from '../../core/geometry';
-import type { Level, Room } from '../../core/model';
+import type { Rect } from '../../core/geometry';
+import type { Level, Room, RoomShape } from '../../core/model';
 import { canHavePillars } from '../../core/retouches';
 import { shapeBounds, shapeCells, shapeLabelCell } from '../../core/shapes';
 import type { StylePalette } from '../styles';
@@ -33,21 +34,43 @@ export function pillarStations(n: number): number[] {
 }
 
 /**
- * Candidats d'une forme à angles droits, sur des centres de cases : une rangée au milieu si le petit côté
- * vaut 5, sinon deux rangées à 1 case des murs (aux cases 1 et 4 pour 6 : une rangée unique ne serait pas
- * symétrique) ; le long du grand axe, `pillarStations`.
+ * Parties rectangulaires d'une forme à angles droits, sur lesquelles on pose les piliers : l'englobant pour un
+ * rectangle ; pour un L, ses deux bandes pleines (toute la largeur hors des rangées de l'encoche, toute la
+ * hauteur hors de ses colonnes) ; pour une croix, sa barre horizontale et sa barre verticale.
  */
-function orthogonalCandidates(room: Room): [number, number][] {
-  const { x, y, w, h } = shapeBounds(room.shape);
+function orthogonalParts(shape: RoomShape): Rect[] {
+  const { x, y, w, h } = shapeBounds(shape);
+  switch (shape.kind) {
+    case 'ell': {
+      const n = shape.notch;
+      const top = n.y === y, left = n.x === x;
+      return [
+        { x, y: top ? y + n.h : y, w, h: h - n.h },
+        { x: left ? x + n.w : x, y, w: w - n.w, h },
+      ];
+    }
+    case 'cross': {
+      const { w: a, h: b } = shape.notch;
+      return [
+        { x, y: y + b, w, h: h - 2 * b },
+        { x: x + a, y, w: w - 2 * a, h },
+      ];
+    }
+    default:
+      return [{ x, y, w, h }];
+  }
+}
+
+/**
+ * Grille d'une partie rectangulaire, sur des centres de cases : une rangée au milieu si le petit côté vaut 5
+ * (ou 3), sinon deux rangées à 1 case des murs (aux cases 1 et 4 pour 6 : une rangée unique ne serait pas
+ * symétrique) ; le long du grand axe, `pillarStations`. Gardées : les cases à 1 case des murs de la salle.
+ */
+function partCandidates(part: Rect, clear: (cx: number, cy: number) => boolean): [number, number][] {
+  const { x, y, w, h } = part;
   const long = Math.max(w, h), short = Math.min(w, h);
-  const rows = short === 5 ? [2] : [1, short - 2];
+  const rows = short === 5 ? [2] : [...new Set([1, short - 2])];
   const along = pillarStations(long);
-  const cells = new Set(shapeCells(room.shape).map(pointKey));
-  // à 1 case des murs : les 8 voisines de la case du pilier sont dans la salle
-  const clear = (cx: number, cy: number): boolean => {
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!cells.has(pointKey({ x: cx + dx, y: cy + dy }))) return false;
-    return true;
-  };
   const out: [number, number][] = [];
   for (const r of rows) {
     for (const a of along) {
@@ -58,9 +81,50 @@ function orthogonalCandidates(room: Room): [number, number][] {
   return out;
 }
 
+/**
+ * Candidats d'une forme à angles droits : la grille de chaque partie rectangulaire (`orthogonalParts`), la
+ * partie qui en donne le plus d'abord (puis la plus grande). Un pilier d'une partie suivante n'est ajouté que
+ * s'il n'est pas collé (écart < 2 cases sur les deux axes) à un pilier déjà posé : là où les bras se croisent,
+ * leurs grilles ne s'entassent pas. Deux parties à égalité (L ou croix symétrique selon la diagonale : leurs
+ * grilles sont transposées) sont traitées ensemble et symétriquement : un pilier de l'une est gardé s'il est
+ * aussi dans l'autre ou s'il n'est collé à aucun pilier de l'autre ; si cela n'en laisse aucun, la première
+ * l'emporte comme ci-dessus. Rectangle : une seule partie, l'englobant (disposition inchangée).
+ */
+function orthogonalCandidates(shape: RoomShape): [number, number][] {
+  const cells = new Set(shapeCells(shape).map(pointKey));
+  // à 1 case des murs : les 8 voisines de la case du pilier sont dans la salle
+  const clear = (cx: number, cy: number): boolean => {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!cells.has(pointKey({ x: cx + dx, y: cy + dy }))) return false;
+    return true;
+  };
+  const same = (p: [number, number], q: [number, number]): boolean => p[0] === q[0] && p[1] === q[1];
+  const near = (p: [number, number], q: [number, number]): boolean => Math.abs(p[0] - q[0]) < 2 && Math.abs(p[1] - q[1]) < 2;
+  const grids = orthogonalParts(shape)
+    .map((part) => ({ area: part.w * part.h, ps: partCandidates(part, clear) }))
+    .sort((a, b) => b.ps.length - a.ps.length || b.area - a.area);
+  // piliers posés et indice de leur grille : une grille ne se rejette pas elle-même (rangées 1 et 2 d'un bras de 4)
+  const out: { p: [number, number]; g: number }[] = [];
+  const accept = (p: [number, number], g: number, symmetric: boolean, tied: number[]): boolean => {
+    if (out.some((o) => same(o.p, p))) return false;
+    if (out.some((o) => o.g !== g && (!symmetric || !tied.includes(o.g)) && near(o.p, p))) return false;
+    // symétrique : collé à un pilier d'une grille à égalité qui ne le contient pas ⇒ rejeté
+    return !symmetric || !tied.some((o) => o !== g && !grids[o]!.ps.some((q) => same(p, q)) && grids[o]!.ps.some((q) => near(p, q)));
+  };
+  for (let i = 0; i < grids.length; ) {
+    const tied: number[] = [];
+    for (let k = i; k < grids.length && grids[k]!.ps.length === grids[i]!.ps.length && grids[k]!.area === grids[i]!.area; k++) tied.push(k);
+    const mark = out.length;
+    for (const g of tied) for (const p of grids[g]!.ps) if (accept(p, g, tied.length > 1, tied)) out.push({ p, g });
+    // le traitement symétrique n'a rien posé (grilles toutes collées) : grilles dans l'ordre, la première l'emporte
+    if (out.length === mark && tied.length > 1) for (const g of tied) for (const p of grids[g]!.ps) if (accept(p, g, false, tied)) out.push({ p, g });
+    i += tied.length;
+  }
+  return out.map((o) => o.p);
+}
+
 /** Candidats d'une salle ronde ou octogonale : cercle à mi-chemin du centre et du mur, 6 (côté ≤ 7) ou 8. */
-function ringCandidates(room: Room): [number, number][] {
-  const { x, y, w, h } = shapeBounds(room.shape);
+function ringCandidates(shape: RoomShape): [number, number][] {
+  const { x, y, w, h } = shapeBounds(shape);
   const cx = x + w / 2, cy = y + h / 2, r = Math.min(w, h) / 4;
   const n = Math.min(w, h) <= 7 ? 6 : 8;
   const out: [number, number][] = [];
@@ -72,6 +136,12 @@ function ringCandidates(room: Room): [number, number][] {
   return out;
 }
 
+/** Disposition des piliers d'une forme (§6), en cases, avant les retraits dus aux portes et au cartouche. */
+export function pillarLayout(shape: RoomShape): [number, number][] {
+  const ring = shape.kind === 'round' || shape.kind === 'octagon';
+  return ring ? ringCandidates(shape) : orthogonalCandidates(shape);
+}
+
 /**
  * Centres des piliers d'une salle (§6), en cases, déterministes et sans aléa. Retirés : les piliers dont la
  * case est la case du cartouche ou 4-voisine d'une porte, et ceux qui chevaucheraient le cartouche.
@@ -79,8 +149,7 @@ function ringCandidates(room: Room): [number, number][] {
  */
 export function pillarCenters(room: Room, level: Level): [number, number][] {
   if (!canHavePillars(room)) return [];
-  const ring = room.shape.kind === 'round' || room.shape.kind === 'octagon';
-  const candidates = ring ? ringCandidates(room) : orthogonalCandidates(room);
+  const candidates = pillarLayout(room.shape);
   const doors = new Set(level.doors.map((d) => pointKey(d.at)));
   const label = shapeLabelCell(room.shape);
   const lr = labelRect(room);
