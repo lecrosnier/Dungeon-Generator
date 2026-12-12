@@ -170,3 +170,32 @@ test('5a : none+classic inchangé', () => {
     ]
   `);
 });
+
+// 5b : les 4 thèmes de 5a gardent exactement leur rendu (empreintes figées sur 650e3f0, avant les 7 thèmes).
+test('5b : rendu des thèmes de 5a inchangé', () => {
+  const prints = ['a', 'theme'].flatMap((seed) => {
+    const level = generate(normalizeParams({ seed, roomCount: 12, roomShapes: 'varied' })).levels[0]!;
+    return (['crypt', 'dwarf', 'sewer', 'dragon'] as const).flatMap((theme) =>
+      (['ink-woven', 'plain'] as const).map((style) => `${seed}/${theme}/${style} ${fp(renderLevel(level, seed, normalizeRender({ style, theme, state: 'classic' })))}`));
+  });
+  expect(prints).toMatchInlineSnapshot(`
+    [
+      "a/crypt/ink-woven a829e7ee234a5fc3e6035cffd86afc48",
+      "a/crypt/plain 1e16a964e76dd8e13d0aacc17e157340",
+      "a/dwarf/ink-woven a544c7023d282f6ccd7cb3c65483ce56",
+      "a/dwarf/plain 7fc9836ae71a14ff015713050a53550d",
+      "a/sewer/ink-woven 303ba031c02a66ba36678273e9150040",
+      "a/sewer/plain 167fa1d84f47f605625abe64e1b93ed8",
+      "a/dragon/ink-woven 16b9ee9ea0189250af81963d70473ea2",
+      "a/dragon/plain 9f54f716190619b0b3dce61a14c493cb",
+      "theme/crypt/ink-woven b6073435f879e3ca98caef44533e7afc",
+      "theme/crypt/plain e998424ad9d5f7e7e2725fddca7eff1a",
+      "theme/dwarf/ink-woven 6714484d4794c7d64066ebd03aa9fd64",
+      "theme/dwarf/plain 9d07ea6d74f1710e0ea981fce7c7e20b",
+      "theme/sewer/ink-woven f43489c23f2aff45a5513d81bfea6377",
+      "theme/sewer/plain 22508c915e123679ada6a754b84b1e76",
+      "theme/dragon/ink-woven b37228f3d501ee5c593c819b1c519a1e",
+      "theme/dragon/plain 50cc388d9c3b3c949e663abca16fa9bc",
+    ]
+  `);
+});

@@ -90,7 +90,7 @@ test('tirages isolés : sans décor ni eau, le SVG est celui de Thème = Aucun',
       for (const theme of THEME_IDS) expect(withoutDecor(render({ style, state, theme })), `${style}/${state}/${theme}`).toBe(none);
     }
   }
-});
+}, 20_000); // 11 thèmes × 4 styles × 3 états
 
 test('couverture : chaque objet du catalogue et des recettes a un symbole', () => {
   const used = new Set(THEME_IDS.flatMap((t) => getTheme(t).functions.flatMap((f) => f.recipe.map((r) => r.prop))));

@@ -1,0 +1,45 @@
+import type { Theme } from '../types';
+
+export const wizard: Theme = {
+  id: 'wizard',
+  floodCorridors: false,
+  functions: [
+    { id: 'guarded-vestibule', place: ['E'], repeat: false, recipe: [
+      { prop: 'statue', rule: 'wall', count: [2, 4] },
+    ] },
+    { id: 'library', place: [], repeat: true, recipe: [
+      { prop: 'bookshelf', rule: 'wall', count: [3, 6] },
+      { prop: 'desk', rule: 'center', count: [1, 1] },
+    ] },
+    { id: 'laboratory', place: [], repeat: false, recipe: [
+      { prop: 'table', rule: 'center', count: [1, 1] },
+      { prop: 'cauldron', rule: 'wall', count: [1, 2] },
+      { prop: 'shelf', rule: 'wall', count: [1, 3] },
+    ] },
+    { id: 'ingredient-store', place: [], repeat: false, recipe: [
+      { prop: 'shelf', rule: 'wall', count: [2, 3] },
+      { prop: 'barrel', rule: 'wall', count: [1, 3] },
+      { prop: 'urn', rule: 'wall', count: [1, 3] },
+    ] },
+    { id: 'menagerie', place: [], repeat: false, recipe: [
+      { prop: 'cage', rule: 'wall', count: [3, 6] },
+    ] },
+    { id: 'summoning-circle', place: [], repeat: false, recipe: [
+      { prop: 'summoning-circle', rule: 'center', count: [1, 1] },
+      { prop: 'candles', rule: 'corner', count: [2, 4] },
+    ] },
+    { id: 'apartments', place: [], repeat: false, recipe: [
+      { prop: 'bed', rule: 'wall', count: [1, 1] },
+      { prop: 'desk', rule: 'wall', count: [1, 1] },
+      { prop: 'chest', rule: 'wall', count: [1, 1] },
+    ] },
+    { id: 'observatory', place: [], repeat: false, recipe: [
+      { prop: 'telescope', rule: 'center', count: [1, 1] },
+      { prop: 'desk', rule: 'wall', count: [1, 1] },
+    ] },
+    { id: 'vault', place: ['F', 'P'], repeat: false, recipe: [
+      { prop: 'chest', rule: 'wall', count: [2, 4] },
+      { prop: 'coins', rule: 'scatter', count: [2, 4] },
+    ] },
+  ],
+};

@@ -72,11 +72,14 @@ function recipeFits(level: Level, roomId: number, fn: RoomFunction, pillarRooms:
   return false;
 }
 
-test('balayage de 200 plans : invariants du placeur', () => {
+// 50 plans par thème (5a : 200 plans pour 4 thèmes ; 5b : 550 pour 11)
+const SWEEP = 50 * THEME_IDS.length;
+
+test('balayage de 50 plans par thème : invariants du placeur', () => {
   // durée du placeur seul : la génération des plans, plus lente sous la charge de la suite, n'est pas comptée
   let placing = 0;
   let total = 0;
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < SWEEP; i++) {
     const { level, theme, seed, functions, pillarRooms, water } = planOf(i);
     const partial = new Set(buildGeometry(level).partialCells.map(pointKey));
     const t0 = performance.now();
@@ -145,8 +148,9 @@ test('balayage de 200 plans : invariants du placeur', () => {
     }
   }
   expect(total).toBeGreaterThan(1000);
-  expect(placing).toBeLessThan(5_000);
-}, 30_000);
+  // 5a : 5 s pour 200 plans, soit 25 ms par plan
+  expect(placing).toBeLessThan(25 * SWEEP);
+}, 90_000);
 
 test('petites salles : au moins un objet', () => {
   let fits = 0;
@@ -174,6 +178,7 @@ test('petites salles : au moins un objet', () => {
 });
 
 test('empreintes : tout objet des recettes a une empreinte, variantes connues', () => {
+  expect(THEME_IDS).toHaveLength(11);
   for (const id of THEME_IDS) {
     for (const fn of getTheme(id).functions) for (const r of fn.recipe) expect(PROP_FOOTPRINT[r.prop], r.prop).toBeDefined();
   }
