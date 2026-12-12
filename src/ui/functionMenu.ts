@@ -8,6 +8,8 @@ import type { FunctionMenu } from '../decor/names';
  */
 
 let closeCurrent: (() => void) | null = null;
+/** Cartouche dont le menu vient d'être fermé par un pointerdown dessus : le clic qui suit ne le rouvre pas. */
+let justClosed: { anchor: Element; at: number } | null = null;
 
 export function closeFunctionMenu(): void {
   closeCurrent?.();
@@ -15,14 +17,20 @@ export function closeFunctionMenu(): void {
 
 /** Ouvre le menu près de `anchor` ; `onChoose` reçoit l'id choisi, ou `null` pour « Automatique ». */
 export function openFunctionMenu(anchor: Element, menu: FunctionMenu, onChoose: (id: string | null) => void): void {
+  const swallowed = justClosed;
+  justClosed = null;
+  if (swallowed && swallowed.anchor === anchor && performance.now() - swallowed.at < 1000) return;
   closeFunctionMenu();
 
   const root = document.createElement('div');
   root.className = 'fn-menu';
   root.setAttribute('role', 'menu');
+  // focalisable : un clic sur le titre ou la marge garde le clavier (Échap, flèches) dans le menu
+  root.tabIndex = -1;
   const title = document.createElement('div');
   title.className = 'fn-menu-title';
   title.id = 'fn-menu-title';
+  title.setAttribute('role', 'presentation');
   title.textContent = menu.title;
   root.setAttribute('aria-labelledby', title.id);
   root.append(title);
@@ -78,7 +86,10 @@ export function openFunctionMenu(anchor: Element, menu: FunctionMenu, onChoose: 
     ev.preventDefault();
   }
   const onPointerDown = (ev: PointerEvent): void => {
-    if (!(ev.target instanceof Node && root.contains(ev.target))) close();
+    if (ev.target instanceof Node && root.contains(ev.target)) return;
+    // pointerdown sur le cartouche de ce menu : on ferme, et le clic qui suit ne doit pas rouvrir
+    if (ev.target instanceof Node && anchor.contains(ev.target)) justClosed = { anchor, at: performance.now() };
+    close();
   };
   const onScroll = (ev: Event): void => {
     if (!(ev.target instanceof Node && root.contains(ev.target))) close();
