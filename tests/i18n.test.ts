@@ -45,7 +45,7 @@ test('clés i18n présentes : grottes, portes de passage, grandes salles, limite
   expect(t('tooltip.addDoor')).toBe('Ajouter une porte');
   expect(t('tooltip.door', { kind: t('doorKind.barricade') })).toBe('Porte : barricade');
   expect(fr['doorKind.none']).toBeTruthy();
-  expect(t('help.preview')).toBe('Cliquez une salle pour ajouter des piliers, une porte ou un passage pour changer son type.');
+  expect(t('help.preview')).toBe('Cliquez une salle pour ajouter des piliers ou son numéro pour changer sa fonction, une porte ou un passage pour changer son type.');
   expect(t('label.zoneBounds')).toBe('Limites de zone');
   expect(t('option.zoneBounds.discreet')).toBe('Discrètes');
   expect(t('option.zoneBounds.marked')).toBe('Marquées');

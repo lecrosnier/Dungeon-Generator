@@ -1,6 +1,7 @@
 import type { Rect } from '../core/geometry';
 import type { Level } from '../core/model';
-import { applyDoorRetouches, type Retouches } from '../core/retouches';
+import { applyDoorRetouches, NO_RETOUCHES, type Retouches } from '../core/retouches';
+import { roomNames } from '../export/legend';
 import { Rng } from '../core/rng';
 import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from './fontData';
 import { f } from './fmt';
@@ -11,7 +12,7 @@ import { decorSvg } from './parts/decor';
 import { doorsSvg } from './parts/doors';
 import { floorPathD } from './parts/floor';
 import { gridSvg } from './parts/grid';
-import { roomZonesSvg } from './parts/hits';
+import { labelZonesSvg, roomZonesSvg } from './parts/hits';
 import { labelsSvg } from './parts/labels';
 import { pillarsSvg } from './parts/pillars';
 import { wallsPath } from './parts/walls';
@@ -27,8 +28,8 @@ export interface RenderRequest {
   retouches?: Retouches;
   /**
    * Aperçu seulement (faux par défaut ; les exports ne le passent jamais) : zones de clic des salles taillées
-   * (`data-room`), portes retouchables cliquables (`data-door`, emplacements de passage vides compris) et
-   * info-bulles.
+   * (`data-room`), portes retouchables cliquables (`data-door`, emplacements de passage vides compris),
+   * cartouches cliquables avec un thème (`data-label-room`) et info-bulles.
    */
   interactive?: boolean;
 }
@@ -62,6 +63,11 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     floorFilter: req.floorFilter,
   });
 
+  // noms des fonctions, pour les info-bulles de l'aperçu (5a §7) ; vides sans thème
+  const names = req.interactive
+    ? roomNames(level, seed, options.theme, req.retouches ?? NO_RETOUCHES)
+    : new Map<number, string>();
+
   const font = req.embedFont
     ? `<style>@font-face{font-family:'${LABEL_FONT_FAMILY}';font-weight:800;src:url(data:font/ttf;base64,${LABEL_FONT_TTF_BASE64}) format('truetype');}</style>`
     : '';
@@ -81,9 +87,11 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     // planches des passages sous les murs, qui en cachent les bouts (3b §7.2)
     barricadesSvg(level, palette, req.floorFilter, style.wall),
     wallsPath(geom, base.fork('walls'), { ...style.wall, color: palette.ink }),
-    req.interactive ? roomZonesSvg(level, req.retouches?.pillars ?? []) : '',
+    req.interactive ? roomZonesSvg(level, req.retouches?.pillars ?? [], names) : '',
     doorsSvg(level, palette, req.floorFilter, style.wall, req.interactive),
     labelsSvg(level, palette, req.floorFilter),
+    // clic sur le numéro (5a §8) : au-dessus des cartouches et des zones de salle
+    req.interactive ? labelZonesSvg(level, names) : '',
   ];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(view.x)} ${f(view.y)} ${f(view.w)} ${f(view.h)}" width="${f(view.w * px)}" height="${f(view.h * px)}">`
     + parts.filter(Boolean).join('\n') + '</svg>';

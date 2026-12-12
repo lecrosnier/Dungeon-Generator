@@ -8,6 +8,8 @@ import { getStyle } from '../src/render/styles';
 import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from '../src/render/fontData';
 import { pointKey } from '../src/core/geometry';
 import type { Level } from '../src/core/model';
+import { roomNames } from '../src/export/legend';
+import { functionName, getTheme } from '../src/decor/themes';
 
 const level = generate(normalizeParams({ seed: 'r', roomCount: 10 })).levels[0]!;
 
@@ -188,4 +190,41 @@ test('interactive : data-door sur les emplacements vides, absent sans interactiv
     expect(svg).toContain(`<g class="door door-none" data-door="${d.id}" transform="translate(${d.at.x} ${d.at.y})">`
       + `<rect ${size} fill="transparent"/><title>Ajouter une porte</title></g>`);
   }
+});
+
+test('interactive avec thème : un data-label-room par salle, info-bulle nommée, après les zones de piliers', () => {
+  const o = normalizeRender({ style: 'plain', theme: 'dwarf' });
+  const svg = renderLevel(level, 'r', o, { interactive: true });
+  const ids = [...svg.matchAll(/data-label-room="(\d+)"/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
+  expect(ids).toEqual(level.rooms.map((r) => r.id).sort((a, b) => a - b));
+  const names = roomNames(level, 'r', 'dwarf', { pillars: [], doors: new Map(), functions: new Map() });
+  for (const r of level.rooms) {
+    expect(svg).toMatch(new RegExp(`data-label-room="${r.id}"[^>]*><title>${r.id}\\. ${names.get(r.id)} — cliquer pour changer</title>`));
+    // info-bulle de piliers préfixée par le nom
+    expect(new RegExp(`data-room="${r.id}"[^>]*><title>([^<]*)</title>`).exec(svg)?.[1]?.startsWith(`${r.id}. ${names.get(r.id)} — `)).toBe(true);
+  }
+  // le clic sur le numéro l'emporte : zones des cartouches après celles des salles
+  expect(svg.indexOf('data-label-room')).toBeGreaterThan(svg.lastIndexOf('data-room='));
+  // une retouche de fonction change le nom
+  const r1 = level.rooms[0]!;
+  const other = [...new Set(getTheme('dwarf').functions.map((x) => x.id))].find((id) => functionName('dwarf', id) !== names.get(r1.id))!;
+  const svg2 = renderLevel(level, 'r', o, { interactive: true, retouches: { pillars: [], doors: new Map(), functions: new Map([[r1.id, other]]) } });
+  expect(svg2).toContain(`<title>${r1.id}. ${functionName('dwarf', other)} — cliquer pour changer</title>`);
+  expect(svg2).not.toMatch(/\d\.\d{3,}/);
+});
+
+test('sans thème ou en export : aucun data-label-room', () => {
+  expect(renderLevel(level, 'r', normalizeRender({ style: 'plain' }), { interactive: true })).not.toContain('data-label-room');
+  const themed = normalizeRender({ style: 'plain', theme: 'crypt' });
+  const exp = renderLevel(level, 'r', themed);
+  expect(exp).not.toContain('data-label-room');
+  expect(exp).not.toContain('<title>');
+});
+
+test('grottes : zone du numéro sans zone de piliers', () => {
+  const caves = generate(normalizeParams({ seed: 'g', roomCount: 8, roomShapes: 'caves' })).levels[0]!;
+  const svg = renderLevel(caves, 'g', normalizeRender({ theme: 'dragon' }), { interactive: true });
+  const ids = [...svg.matchAll(/data-label-room="(\d+)"/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
+  expect(ids).toEqual(caves.rooms.map((r) => r.id).sort((a, b) => a - b));
+  expect(svg).not.toMatch(/data-room="/);
 });

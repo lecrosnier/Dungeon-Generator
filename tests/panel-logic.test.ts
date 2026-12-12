@@ -20,3 +20,19 @@ test('panneau : cinq formes ; Connexion préférée et Nombre de couloirs grisé
   // Mixte : les salles taillées peuvent être rondes
   expect(lockedInShapes('mixed')).toEqual({ connection: true, round: false });
 });
+
+test('panneau : menus Thème et État, lus et écrits avec le rendu', async () => {
+  const { PANEL_THEMES, PANEL_STATES, renderFromControls, renderToControls } = await import('../src/ui/panel');
+  const { normalizeRender } = await import('../src/render/options');
+  const { t } = await import('../src/i18n');
+  expect(PANEL_THEMES).toEqual(['none', 'crypt', 'dwarf', 'sewer', 'dragon']);
+  expect(PANEL_STATES).toEqual(['classic', 'bare', 'ruined', 'webs']);
+  expect(PANEL_THEMES.map((k) => t(`option.theme.${k}`))).toEqual(['Aucun', 'Crypte', 'Forteresse naine', 'Égouts inondés', 'Antre de dragon']);
+  expect(PANEL_STATES.map((k) => t(`option.state.${k}`))).toEqual(['Classique', 'Épuré', "À l'abandon", "Toiles d'araignées"]);
+  const r = normalizeRender({ style: 'plain', theme: 'sewer', state: 'webs' });
+  const c = renderToControls(r);
+  expect(c.theme).toBe('sewer');
+  expect(c.state).toBe('webs');
+  expect(renderFromControls(c)).toEqual(r);
+  expect(renderFromControls({ ...c, theme: 'none', state: 'classic' })).toEqual({ ...r, theme: 'none', state: 'classic' });
+});

@@ -1,5 +1,6 @@
 import { paramsToQuery } from './core/params';
-import { cycleDoorRetouche, retouchesToQuery, togglePillars, type Retouches } from './core/retouches';
+import { cycleDoorRetouche, cycleFunction, retouchesToQuery, togglePillars, type Retouches } from './core/retouches';
+import { getTheme } from './decor/themes';
 import { renderToQuery } from './render/options';
 import { roomHasPillars } from './render/parts/pillars';
 import { t } from './i18n';
@@ -54,14 +55,19 @@ function showRetouches(view: View, r: Retouches): void {
 }
 
 // Clics dans l'aperçu (§6, §7.3, 3b §7.4) : une porte ou un emplacement de passage change de type (cycle de
-// passage ou de 3a selon `nextKindFor`), une salle taillée gagne ou perd ses piliers.
+// passage ou de 3a selon `nextKindFor`), une salle taillée gagne ou perd ses piliers ; avec un thème, le numéro
+// d'une salle fait défiler sa fonction (5a §8).
 preview.addEventListener('click', (e) => {
   const level = current?.dungeon.levels[0];
-  const target = e.target instanceof Element ? e.target.closest('[data-door], [data-room]') : null;
+  const target = e.target instanceof Element ? e.target.closest('[data-label-room], [data-door], [data-room]') : null;
   if (!current || !level || !target) return;
+  const label = target.getAttribute('data-label-room');
   const door = target.getAttribute('data-door');
   const room = target.getAttribute('data-room');
-  const next = door !== null
+  const theme = current.render.theme;
+  const next = label !== null
+    ? (theme === 'none' ? current.retouches : cycleFunction(current.retouches, level, getTheme(theme), current.params.seed, Number(label)))
+    : door !== null
     ? cycleDoorRetouche(current.retouches, level, Number(door))
     : room !== null ? togglePillars(current.retouches, level, Number(room), roomHasPillars) : current.retouches;
   if (next !== current.retouches) showRetouches(current, next);
