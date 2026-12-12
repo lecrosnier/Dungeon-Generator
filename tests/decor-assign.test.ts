@@ -85,7 +85,7 @@ test('textes : chaque fonction a sa clé fr', () => {
 /** Listes de la spec 5a §11 (ordre, marqueurs, * ; `water` de la spec 5b §4). */
 const LISTS_5B: Record<string, string[]> = {
   castle: ['guard-room E', 'cells P', 'torture-chamber', 'armory', 'barracks *', 'storeroom *', 'jailer-office', 'well-room', 'audience-hall G', 'treasury F,P'],
-  cave: ['entrance-cave E', 'den *', 'mushroom-farm', 'underground-lake G ~', 'chasm', 'crystal-gallery', 'lair F'],
+  cave: ['entrance-cave E', 'den *', 'mushroom-farm *', 'underground-lake G ~', 'chasm', 'crystal-gallery', 'lair F'],
   temple: ['narthex E', 'nave G', 'sacristy', 'monk-cells P *', 'refectory', 'library', 'reliquary', 'crypt', 'sanctuary F'],
   goblin: ['guard-post E', 'dormitory *', 'larder', 'wolf-kennel', 'feast-hall G', 'dungeon P', 'shaman-hut', 'chief-hall F', 'loot F,P'],
   // la liste de la spec n'a pas de fonction * ; la bibliothèque se répète (sinon l'attribution échoue au-delà de 9 salles)

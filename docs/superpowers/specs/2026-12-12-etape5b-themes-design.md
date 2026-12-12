@@ -37,7 +37,7 @@ Les recettes sont **mes propositions**. Les objets marqués *nouveau* sont à de
 **Caverne** (`cave`)
 - grotte d'entrée (E) : rochers *nouveau* ;
 - tanière\* : nid *nouveau*, ossements ;
-- champignonnière : champignons *nouveau* en semis ;
+- champignonnière\* : champignons *nouveau* en semis ;
 - lac souterrain (G) : bassin d'eau (`pool`) ;
 - gouffre : gouffre *nouveau* (trou sombre de 2×2) au centre, rochers ;
 - galerie de cristaux : cristaux *nouveau* contre les murs et en semis ;
