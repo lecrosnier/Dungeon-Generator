@@ -16,7 +16,8 @@ function pickList(theme: Theme, n: number): RoomFunction[] {
   if (n <= all.length) return all.slice(0, n);
   const out = [...all];
   const repeatable = all.filter((f) => f.repeat);
-  for (let i = 0; out.length < n && repeatable.length > 0; i++) out.push(repeatable[i % repeatable.length]!);
+  if (repeatable.length === 0) throw new Error(`Thème ${theme.id} : aucune fonction répétable pour ${n} salles`);
+  for (let i = 0; out.length < n; i++) out.push(repeatable[i % repeatable.length]!);
   return out;
 }
 
@@ -30,6 +31,7 @@ function best(pool: readonly Info[], cmp: (a: Info, b: Info) => number): Info {
 
 const bigFirst = (a: Info, b: Info): number => Number(!!b.room.big) - Number(!!a.room.big);
 
+/** Les « tiers » (G+F, P, F+P) se calculent sur les salles encore libres à cette passe. */
 function choose(marker: Placement, fn: RoomFunction, free: readonly Info[]): Info {
   switch (marker) {
     case 'G': {
@@ -42,6 +44,11 @@ function choose(marker: Placement, fn: RoomFunction, free: readonly Info[]): Inf
       return best(pool, (a, b) => bigFirst(a, b) || b.area - a.area);
     }
     case 'F':
+      if (fn.place.includes('P')) {
+        const k = Math.max(1, Math.ceil(free.length / 3));
+        const small = [...free].sort((a, b) => a.area - b.area || a.room.id - b.room.id).slice(0, k);
+        return best(small, (a, b) => b.room.depth - a.room.depth || a.area - b.area);
+      }
       return best(free, (a, b) => bigFirst(a, b) || b.room.depth - a.room.depth || b.area - a.area);
     case 'E':
       return best(free, (a, b) =>

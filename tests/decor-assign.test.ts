@@ -41,8 +41,22 @@ test('placement G, E, F', () => {
   expect(dwarf.get(0)).toBe('guard-room'); // E
   const noBig = rooms.map((r) => ({ ...r, big: undefined }));
   expect(assignFunctions(levelOf(noBig as Room[]), getTheme('dwarf'), 's').get(3)).toBe('great-hall'); // aire max
-  const f = assignFunctions(levelOf([room(0, 5, 0), room(1, 8, 1), room(2, 5, 7), room(3, 5, 3), room(4, 5, 2), room(5, 5, 4)]), getTheme('dragon'), 's');
-  expect(f.get(2)).toBe('dragon-hoard'); // G,F : tiers le plus profond
+  const f = assignFunctions(levelOf([room(0, 5, 0), room(1, 8, 1), room(2, 5, 7), room(3, 5, 3), room(4, 5, 2), room(5, 9, 4)]), getTheme('dragon'), 's');
+  expect(f.get(5)).toBe('dragon-hoard'); // G,F : tiers le plus profond, puis la plus grande aire dedans
+});
+
+test('F : la plus profonde ; F+P : la plus profonde parmi le tiers de plus petite aire', () => {
+  const rooms = [room(0, 5, 0), room(1, 12, 1), room(2, 8, 2), room(3, 7, 3), room(4, 6, 4), room(5, 9, 9), room(6, 4, 6), room(7, 3, 5)];
+  const m = assignFunctions(levelOf(rooms), getTheme('crypt'), 's');
+  expect(m.get(1)).toBe('necropolis'); // la plus grande
+  expect(m.get(5)).toBe('lord-tomb'); // F seul : la plus profonde, distincte de la plus grande
+  expect(m.get(6)).toBe('funeral-treasury'); // F+P : tiers des plus petites (7, 6), la plus profonde
+});
+
+test('thème sans fonction répétable : erreur claire', () => {
+  const t = { ...getTheme('dwarf'), functions: getTheme('dwarf').functions.map((f) => ({ ...f, repeat: false })) };
+  const rooms = Array.from({ length: 13 }, (_, i) => room(i, 5, i));
+  expect(() => assignFunctions(levelOf(rooms), t, 's')).toThrow(/répétable/);
 });
 
 test('déterminisme et overrides', () => {
