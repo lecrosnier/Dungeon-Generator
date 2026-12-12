@@ -9,7 +9,7 @@ import { THEME_IDS } from '../src/decor/ids';
 import { floorOwners, openingsOf, roomOpenings } from '../src/decor/openings';
 import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, RoomPlacer, type PlacedProp } from '../src/decor/place';
 import { Rng } from '../src/core/rng';
-import type { PropId, RoomFunction } from '../src/decor/types';
+import type { PropId, RecipeItem, RoomFunction, Theme } from '../src/decor/types';
 import { getTheme } from '../src/decor/themes';
 import { waterCells } from '../src/decor/water';
 import { buildGeometry } from '../src/render/geometry';
@@ -347,6 +347,107 @@ test('nécropole 6×6 et plus : au moins 2 rangées de sarcophages', () => {
     const sarco = props.filter((p) => p.prop === 'sarcophagus');
     const rows = new Set(sarco.map((p) => (w >= h ? p.y : p.x)));
     expect(rows.size, `${w}×${h}`).toBeGreaterThanOrEqual(2);
+  }
+});
+
+// très grandes salles (spec 5a §6.1) : salle 18×17 avec une porte à l'ouest
+const HUGE = { x: 2, y: 2, w: 18, h: 17 };
+const hugeLevel = () => levelOf([HUGE], [[{ x: 0, y: 10 }]], [{ x: 1, y: 10 }]);
+/** Facteur de taille `k = max(1, floor(casesLibres / 40))` de la salle 0. */
+function sizeFactor(level: Level): number {
+  const placer = new RoomPlacer(level, level.rooms[0]!, new Rng('k'), new Set(), floorOwners(level), false, new Set());
+  return Math.max(1, Math.floor(placer.freeCount / 40));
+}
+const oneFn = (recipe: RecipeItem[]): Theme => ({ id: 'dwarf', floodCorridors: false, functions: [{ id: 'x', place: [], repeat: false, recipe }] });
+const apart = (a: PlacedProp, b: PlacedProp) => a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y;
+
+test('très grandes salles : les nombres tirés sont multipliés par k, la couverture dépasse 20 %', () => {
+  const level = hugeLevel();
+  const k = sizeFactor(level);
+  expect(k).toBe(7);
+  const theme = oneFn([
+    { prop: 'bedroll', rule: 'wall', count: [4, 8] },
+    { prop: 'barrel', rule: 'wall', count: [2, 3] },
+    { prop: 'bones', rule: 'scatter', count: [1, 2] },
+  ]);
+  const free = new RoomPlacer(level, level.rooms[0]!, new Rng('k'), new Set(), floorOwners(level), false, new Set()).freeCount;
+  for (const s of ['a', 'b', 'c', 'd']) {
+    const props = placeDecor(level, theme, new Map([[0, 'x']]), [], new Set(), s);
+    const count = (p: PropId) => props.filter((q) => q.prop === p).length;
+    expect(count('barrel'), s).toBeGreaterThanOrEqual(2 * k);
+    expect(count('barrel'), s).toBeLessThanOrEqual(3 * k);
+    expect(count('bedroll'), s).toBeGreaterThanOrEqual(4 * k);
+    expect(count('bedroll'), s).toBeLessThanOrEqual(8 * k);
+    expect(count('bones'), s).toBeGreaterThanOrEqual(k);
+    expect(count('bones'), s).toBeLessThanOrEqual(2 * k);
+    const cover = props.reduce((n, p) => n + p.w * p.h, 0);
+    // sans le facteur, au plus 8 × 2 + 3 + 2 = 21 cases, soit 7 %
+    expect(cover / free, s).toBeGreaterThan(0.2);
+  }
+});
+
+test('très grandes salles : un élément d\'angle déborde le long des murs', () => {
+  const level = hugeLevel();
+  const k = sizeFactor(level);
+  const props = placeDecor(level, oneFn([{ prop: 'statue', rule: 'corner', count: [3, 3] }]), new Map([[0, 'x']]), [], new Set(), 's');
+  expect(props).toHaveLength(3 * k);
+  const xs = [HUGE.x, HUGE.x + HUGE.w - 1], ys = [HUGE.y, HUGE.y + HUGE.h - 1];
+  expect(props.filter((p) => xs.includes(p.x) && ys.includes(p.y))).toHaveLength(4);
+  for (const p of props) expect(xs.includes(p.x) || ys.includes(p.y), `${p.x},${p.y} contre un mur`).toBe(true);
+});
+
+test('très grandes salles : salle en croix (12 angles), le débordement d\'angle ne dépasse pas le nombre tiré', () => {
+  const level = levelOf([{ x: 2, y: 2, w: 18, h: 18 }], [[{ x: 0, y: 10 }]], [{ x: 1, y: 10 }]);
+  level.rooms[0]!.shape = { kind: 'cross', rect: { x: 2, y: 2, w: 18, h: 18 }, notch: { w: 5, h: 5 } };
+  const k = sizeFactor(level);
+  expect(k).toBeGreaterThanOrEqual(2);
+  for (const s of ['a', 'b', 'c']) {
+    const props = placeDecor(level, oneFn([{ prop: 'statue', rule: 'corner', count: [3, 3] }]), new Map([[0, 'x']]), [], new Set(), s);
+    expect(props.length, s).toBe(3 * k);
+  }
+});
+
+test('très grandes salles : les objets centraux uniques restent seuls', () => {
+  const level = hugeLevel();
+  for (const prop of ['throne', 'altar', 'sarcophagus', 'summoning-circle', 'fountain', 'telescope']) {
+    const props = placeDecor(level, oneFn([{ prop, rule: 'center', count: [1, 1] }]), new Map([[0, 'x']]), [], new Set(), 's');
+    expect(props.map((p) => p.prop), prop).toEqual([prop]);
+  }
+  const throne = placeDecor(level, getTheme('dwarf'), new Map([[0, 'throne-room']]), [], new Set(), 's');
+  expect(throne.filter((p) => p.prop === 'throne')).toHaveLength(1);
+});
+
+test('très grandes salles : tables à bancs du grand hall en rangées au centre, sans se toucher', () => {
+  const level = hugeLevel();
+  const k = sizeFactor(level);
+  const gx = HUGE.x + HUGE.w / 2, gy = HUGE.y + HUGE.h / 2;
+  for (const s of ['a', 'b', 'c']) {
+    const props = placeDecor(level, getTheme('dwarf'), new Map([[0, 'great-hall']]), [], new Set(), s);
+    const tables = props.filter((p) => p.prop === 'table-benches');
+    expect(tables, s).toHaveLength(k);
+    for (const [i, a] of tables.entries()) {
+      // au plus près du centre
+      expect(Math.hypot(a.x + a.w / 2 - gx, a.y + a.h / 2 - gy), `${s} : table ${i} loin du centre`).toBeLessThan(8);
+      for (const b of tables.slice(i + 1)) {
+        expect(apart(a, b), `${s} : tables qui se touchent`).toBe(true);
+        // alignées : deux tables qui partagent des lignes (ou des colonnes) ont la même
+        if (a.y < b.y + b.h && b.y < a.y + a.h) expect(a.y, s).toBe(b.y);
+        if (a.x < b.x + b.w && b.x < a.x + a.w) expect(a.x, s).toBe(b.x);
+      }
+    }
+    // plusieurs rangées et plusieurs colonnes
+    expect(new Set(tables.map((t) => t.y)).size, s).toBeGreaterThanOrEqual(2);
+    expect(new Set(tables.map((t) => t.x)).size, s).toBeGreaterThanOrEqual(2);
+  }
+});
+
+test('salles de moins de 80 cases libres : k = 1, nombres de la recette inchangés', () => {
+  const level = levelOf([{ x: 2, y: 2, w: 9, h: 8 }], [[{ x: 0, y: 5 }]], [{ x: 1, y: 5 }]);
+  expect(sizeFactor(level)).toBe(1);
+  for (const s of ['a', 'b', 'c']) {
+    const props = placeDecor(level, getTheme('dwarf'), new Map([[0, 'great-hall']]), [], new Set(), s);
+    expect(props.filter((p) => p.prop === 'table-benches' || p.prop === 'table'), s).toHaveLength(1);
+    expect(props.filter((p) => p.prop === 'statue').length, s).toBeLessThanOrEqual(4);
   }
 });
 

@@ -114,6 +114,11 @@ Une fonction peut porter deux marqueurs, comme `G, F` ou `F, P`. Elle est alors 
 - **Allée de circulation.** Le placeur garde la salle traversable : après chaque objet, toutes les ouvertures de la salle doivent rester reliées entre elles par des cases libres. Un objet qui couperait ce chemin est refusé.
 - **Tirage.** Un sous-flux par salle, `fork('decor').fork('room-<id>')`. Changer la fonction d'une salle ne change donc que le décor de cette salle.
 - **Densité.** La pose s'arrête dès que les objets couvrent environ 50 % des cases libres, sauf pour les éléments marqués `'fill'` (rangées de sarcophages, eau). *(Réglée au point d'arrêt : 25 % laissait des salles presque vides.)*
+- **Très grandes salles** (ajouté en 5b, à la demande de l'utilisateur : le décor couvrait 1 à 9 % du sol des salles de 200 à 300 cases) :
+  - **facteur de taille** `k = max(1, floor(casesLibres / 40))`, où `casesLibres` est le nombre de cases libres strictes de la salle ; les salles de moins de 80 cases libres ont `k = 1` et ne changent pas ;
+  - le nombre tiré pour un élément `wall`, `row`, `scatter` ou `corner` est multiplié par `k` (la limite de densité de 50 % reste) ;
+  - un élément `corner` dont le nombre multiplié dépasse les 4 angles continue le long des murs (règle `wall`) pour le reste ;
+  - un élément `center` est multiplié par `k` sauf s'il est **unique** : trône, autel, sarcophage, cercle d'invocation, fontaine, lunette (`throne`, `altar`, `sarcophagus`, `summoning-circle`, `fountain`, `telescope`). Les copies d'un élément central non unique se posent au plus près du centre, alignées en rangées, sans se toucher.
 - **Repli des petites salles** (ajouté en 5b, à la demande de l'utilisateur) : si une salle n'a aucune case libre, on retire la marge d'une demi-case autour du cartouche et l'exclusion des cases voisines des ouvertures. Le cartouche lui-même, les ouvertures, l'eau, les piliers et l'allée de circulation restent exigés. Les petites salles de 3×3 reçoivent ainsi un objet dans un angle.
 - **Au moins un objet par salle.** Si la recette n'a rien posé dans une salle, le placeur réessaie ses éléments un par un, sans limite de densité, jusqu'à en poser un. Une salle reste vide seulement si aucune empreinte ne tient (ni sa variante plus petite).
 
@@ -224,13 +229,13 @@ Marqueurs : E près de l'entrée, F au fond, G la plus grande salle, P une petit
 **Thèmes de 5a, avec leurs recettes indicatives :**
 
 - **Crypte** (`crypt`) :
-  - chapelle d'entrée (E) : autel, bougies ;
+  - chapelle d'entrée (E) : autel au centre, braseros aux angles, bougies en semis ;
   - ossuaire\* : ossements et crânes contre les murs ;
   - caveaux\* (P) : cercueils contre les murs ;
   - salle d'embaumement : table, urnes ;
   - salle des offrandes : urnes, bougies, coffre ;
   - nécropole (G) : rangées de sarcophages ;
-  - tombeau du seigneur (F) : un sarcophage au centre, statues aux angles ;
+  - tombeau du seigneur (F) : un sarcophage au centre, statues aux angles, urnes contre les murs, bougies en semis ;
   - trésor funéraire (F, P) : coffres, urnes.
 - **Forteresse naine** (`dwarf`) :
   - salle des gardes (E) : table, tonneau ;
@@ -242,8 +247,8 @@ Marqueurs : E près de l'entrée, F au fond, G la plus grande salle, P une petit
   - entrepôt\* : tonneaux et caisses ;
   - brasserie : grands tonneaux ;
   - cuisine : table, tonneaux ;
-  - chapelle des ancêtres : statues, autel ;
-  - salle du trône (F) : trône au centre, statues ;
+  - chapelle des ancêtres : statues, autel, braseros aux angles, bougies en semis ;
+  - salle du trône (F) : trône au centre, braseros aux angles, statues, 1 ou 2 coffres contre les murs ;
   - trésor (F, P) : coffres, tas de pièces.
 - **Égouts inondés** (`sewer`) :
   - déversoir (E) : grille ;
@@ -261,6 +266,8 @@ Marqueurs : E près de l'entrée, F au fond, G la plus grande salle, P une petit
   - réserve de proies : carcasses, chaînes ;
   - couvée : œufs ;
   - trésor du dragon (G, F) : tas de pièces au centre, coffres autour, traces de brûlure.
+
+*(Décor autour des objets centraux uniques : chapelle d'entrée, tombeau du seigneur, chapelle des ancêtres et salle du trône enrichis à la demande de l'utilisateur, après la vérification des très grandes salles où ces salles restaient couvertes à 4 %.)*
 
 **Thèmes de 5b, avec les listes seules :**
 

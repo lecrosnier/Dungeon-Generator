@@ -46,6 +46,8 @@ export const goblin: Theme = {
     ] },
     { id: 'chief-hall', place: ['F'], repeat: false, recipe: [
       { prop: 'throne', rule: 'center', count: [1, 1] },
+      { prop: 'brazier', rule: 'corner', count: [2, 4] },
+      { prop: 'firepit', rule: 'scatter', count: [1, 1] },
       { prop: 'skull', rule: 'wall', count: [2, 4] },
       { prop: 'weapon-rack', rule: 'wall', count: [1, 2] },
       { prop: 'chest', rule: 'wall', count: [1, 2] },

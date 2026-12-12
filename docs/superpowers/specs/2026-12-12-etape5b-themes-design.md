@@ -31,7 +31,7 @@ Les recettes sont **mes propositions**. Les objets marqués *nouveau* sont à de
 - réserve\* : tonneaux, caisses ;
 - bureau du geôlier : bureau *nouveau*, étagère, coffre ;
 - puits : puits *nouveau* au centre ;
-- salle d'audience (G) : trône, statues contre les murs ;
+- salle d'audience (G) : trône, braseros aux angles, bancs d'église en rangées (l'assistance face au trône), statues contre les murs, bougies ;
 - trésor (F, P) : coffres, tas de pièces.
 
 **Caverne** (`cave`)
@@ -52,7 +52,7 @@ Les recettes sont **mes propositions**. Les objets marqués *nouveau* sont à de
 - bibliothèque : bibliothèques *nouveau* contre les murs, bureau ;
 - salle des reliques : urnes, coffre, statues ;
 - crypte : sarcophages, cercueils ;
-- sanctuaire (F) : autel au centre, statues aux angles, bougies.
+- sanctuaire (F) : autel au centre, braseros et statues aux angles, bougies contre les murs et en semis, urnes.
 
 **Repaire gobelin** (`goblin`, « gobelins/orcs »)
 - poste de garde (E) : caisses, ossements ;
@@ -62,7 +62,7 @@ Les recettes sont **mes propositions**. Les objets marqués *nouveau* sont à de
 - salle des fêtes (G) : grande table avec bancs, foyer, tonneaux ;
 - cachot (P) : grilles de cellule, chaînes ;
 - hutte du chaman : totem *nouveau*, chaudron *nouveau*, crânes ;
-- salle du chef (F) : trône, ossements, crânes ;
+- salle du chef (F) : trône, braseros aux angles, foyer (multiplié dans les très grandes salles), crânes, râtelier d'armes, coffre, ossements ;
 - butin (F, P) : coffres, tas de pièces, caisses.
 
 **Tour de sorcier** (`wizard`)
@@ -71,9 +71,9 @@ Les recettes sont **mes propositions**. Les objets marqués *nouveau* sont à de
 - laboratoire : table, chaudron, étagères ;
 - réserve d'ingrédients : étagères, tonneaux, urnes ;
 - ménagerie : cages ;
-- cercle d'invocation : cercle d'invocation *nouveau* (3×3) au centre, bougies ;
+- cercle d'invocation : cercle d'invocation *nouveau* (3×3) au centre, bougies aux angles et en semis, brasero, 1 ou 2 bibliothèques contre les murs, crânes en semis ;
 - appartements : lit, bureau, coffre ;
-- observatoire : lunette *nouveau* au centre, bureau ;
+- observatoire : lunette *nouveau* au centre, bureau, bibliothèques et coffre contre les murs ;
 - chambre forte (F, P) : coffres, tas de pièces.
 
 **Mine abandonnée** (`mine`)
@@ -88,13 +88,15 @@ Les recettes sont **mes propositions**. Les objets marqués *nouveau* sont à de
 
 **Ruines elfiques** (`elven`)
 - portique (E) : statues ;
-- jardin intérieur (G) : arbres *nouveau*, fontaine *nouveau* (2×2) au centre ;
+- jardin intérieur (G) : fontaine *nouveau* (2×2) au centre, arbres *nouveau* en semis (plus nombreux), statues contre les murs ;
 - salle des chants : statues, bougies ;
 - bibliothèque : bibliothèques, bureau ;
 - bains : bassin d'eau (`pool`) ;
 - appartements\* : lit, coffre ;
 - salle du conseil : table ronde *nouveau* (3×3) au centre, statues ;
-- sanctuaire lunaire (F) : autel, fontaine, statues aux angles.
+- sanctuaire lunaire (F) : fontaine au centre, autel et statues contre les murs, arbres aux angles, bougies en semis.
+
+*(Décor autour des objets centraux uniques : salle d'audience, sanctuaire, salle du chef, cercle d'invocation, observatoire, jardin intérieur et sanctuaire lunaire enrichis à la demande de l'utilisateur, après la vérification des très grandes salles où ces salles restaient peu couvertes.)*
 
 ## 5. Nouveaux objets (24)
 

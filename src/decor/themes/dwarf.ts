@@ -41,10 +41,14 @@ export const dwarf: Theme = {
     { id: 'ancestor-chapel', place: [], repeat: false, recipe: [
       { prop: 'statue', rule: 'wall', count: [2, 4] },
       { prop: 'altar', rule: 'center', count: [1, 1] },
+      { prop: 'brazier', rule: 'corner', count: [2, 4] },
+      { prop: 'candles', rule: 'scatter', count: [2, 3] },
     ] },
     { id: 'throne-room', place: ['F'], repeat: false, recipe: [
       { prop: 'throne', rule: 'center', count: [1, 1] },
+      { prop: 'brazier', rule: 'corner', count: [2, 4] },
       { prop: 'statue', rule: 'wall', count: [2, 4] },
+      { prop: 'chest', rule: 'wall', count: [1, 2] },
     ] },
     { id: 'treasury', place: ['F', 'P'], repeat: false, recipe: [
       { prop: 'chest', rule: 'wall', count: [2, 4] },

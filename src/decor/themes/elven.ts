@@ -10,8 +10,8 @@ export const elven: Theme = {
     ] },
     { id: 'inner-garden', place: ['G'], repeat: false, recipe: [
       { prop: 'fountain', rule: 'center', count: [1, 1] },
-      { prop: 'tree', rule: 'scatter', count: [5, 9] },
-      { prop: 'statue', rule: 'wall', count: [1, 2] },
+      { prop: 'tree', rule: 'scatter', count: [7, 12] },
+      { prop: 'statue', rule: 'wall', count: [3, 5] },
     ] },
     { id: 'hall-of-songs', place: [], repeat: false, recipe: [
       { prop: 'statue', rule: 'wall', count: [3, 5] },
@@ -40,8 +40,9 @@ export const elven: Theme = {
     { id: 'moon-sanctuary', place: ['F'], repeat: false, recipe: [
       { prop: 'fountain', rule: 'center', count: [1, 1] },
       { prop: 'altar', rule: 'wall', count: [1, 1] },
-      { prop: 'statue', rule: 'corner', count: [2, 4] },
-      { prop: 'tree', rule: 'scatter', count: [1, 2] },
+      { prop: 'tree', rule: 'corner', count: [2, 4] },
+      { prop: 'statue', rule: 'wall', count: [2, 3] },
+      { prop: 'candles', rule: 'scatter', count: [2, 4] },
     ] },
   ],
 };

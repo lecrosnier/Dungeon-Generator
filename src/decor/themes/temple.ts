@@ -52,8 +52,10 @@ export const temple: Theme = {
     ] },
     { id: 'sanctuary', place: ['F'], repeat: false, recipe: [
       { prop: 'altar', rule: 'center', count: [1, 1] },
+      { prop: 'brazier', rule: 'corner', count: [2, 2] },
       { prop: 'statue', rule: 'corner', count: [2, 4] },
       { prop: 'candles', rule: 'wall', count: [3, 5] },
+      { prop: 'candles', rule: 'scatter', count: [2, 3] },
       { prop: 'urn', rule: 'wall', count: [1, 2] },
     ] },
   ],
