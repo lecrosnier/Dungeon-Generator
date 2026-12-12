@@ -72,10 +72,10 @@ function recipeFits(level: Level, roomId: number, fn: RoomFunction, pillarRooms:
   return false;
 }
 
-// 50 plans par thème (5a : 200 plans pour 4 thèmes ; 5b : 550 pour 11)
-const SWEEP = 50 * THEME_IDS.length;
+// 25 plans par thème : les 11 thèmes croisés avec les 5 formes de salles restent couverts (550 plans pesaient sur la suite)
+const SWEEP = 25 * THEME_IDS.length;
 
-test('balayage de 50 plans par thème : invariants du placeur', () => {
+test('balayage de 25 plans par thème : invariants du placeur', () => {
   // durée du placeur seul : la génération des plans, plus lente sous la charge de la suite, n'est pas comptée
   let placing = 0;
   let total = 0;

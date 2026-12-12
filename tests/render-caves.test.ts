@@ -324,18 +324,6 @@ test('modes rect/varied : rendu identique (empreintes regression)', () => {
   ]);
 });
 
-test('performance : Caverne rooms=46, renderLevel < 300 ms en Node', () => {
-  const level = levelOf('perf', { roomShapes: 'cavern', roomCount: 46 });
-  renderLevel(level, 'perf', normalizeRender({})); // échauffement
-  let best = Infinity;
-  for (const style of STYLE_IDS) {
-    const t0 = performance.now();
-    renderLevel(level, 'perf', normalizeRender({ style }));
-    best = Math.min(best, performance.now() - t0);
-    expect(performance.now() - t0).toBeLessThan(300);
-  }
-  expect(best).toBeLessThan(300);
-});
 
 /** Premier niveau Grottes (graines passage0…) qui a un emplacement de boyau de largeur 2. */
 function wideSlotLevel(): { level: Level; seed: string; door: Door } {

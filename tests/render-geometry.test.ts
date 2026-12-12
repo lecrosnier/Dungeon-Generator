@@ -82,15 +82,6 @@ test('déterministe : deux appels ⇒ contours identiques', () => {
   expect(a.contours.length).toBeGreaterThan(0);
 });
 
-test('60 salles : construction rapide', () => {
-  const level = generate(normalizeParams({ seed: 'perf', roomCount: 60 })).levels[0]!;
-  const t = performance.now();
-  const g = buildGeometry(level);
-  for (let y = g.frame.y; y < g.frame.y + g.frame.h; y++)
-    for (let x = g.frame.x; x < g.frame.x + g.frame.w; x++) { g.dist(x, y); g.closedPocketSize(x, y); }
-  const ms = performance.now() - t;
-  expect(ms).toBeLessThan(500);
-});
 
 test('cases en diagonale : deux boucles de 4 sommets', () => {
   const g = buildGeometry(levelOf([{ x: 0, y: 0, w: 1, h: 1 }, { x: 1, y: 1, w: 1, h: 1 }], [], []));

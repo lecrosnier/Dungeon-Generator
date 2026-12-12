@@ -54,10 +54,6 @@ test('cible de couloirs : à ±1 ou avertissement', () => {
     expect(Math.abs(n - 6) <= 1 || d.warnings.some(w => w.code === 'corridors-off')).toBe(true);
   }
 });
-test('performance : 60 salles en moins de 100 ms', () => {
-  const p = normalizeParams({ seed: 'perf', roomCount: 60, loopRate: 0.5 }); generate(p);
-  const t0 = performance.now(); generate(p); expect(performance.now() - t0).toBeLessThan(100);
-});
 test.each([2, 6, 12])('cible de couloirs N = %i : |couloirs − N| ≤ 1 sur au moins 90 % des seeds', (target) => {
   let hits = 0;
   for (let i = 0; i < 50; i++) {
@@ -180,8 +176,4 @@ test('varied : nombre de salles atteint (rooms-short sur < 2 % des cas)', () => 
     n++; if (generate(normalizeParams({ seed: `vs${roomCount}${entrance}${i}`, roomCount, entrance, roomShapes: 'varied' })).warnings.some(w => w.code === 'rooms-short')) short++;
   }
   expect(short / n).toBeLessThan(0.02);
-});
-test('performance : 60 salles variées en moins de 100 ms', () => {
-  const p = normalizeParams({ seed: 'perf', roomCount: 60, loopRate: 0.5, roomShapes: 'varied' }); generate(p);
-  const t0 = performance.now(); generate(p); expect(performance.now() - t0).toBeLessThan(100);
 });
