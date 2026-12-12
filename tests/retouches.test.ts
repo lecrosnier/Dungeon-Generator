@@ -3,9 +3,10 @@ import type { DoorKind, Level } from '../src/core/model';
 import { normalizeParams, paramsFromQuery } from '../src/core/params';
 import {
   DOOR_CYCLE, NO_RETOUCHES, PASSAGE_CYCLE, applyDoorRetouches, canHavePillars, cycleDoorRetouche, nextDoorKind, nextKindFor,
-  cycleFunction, retouchesFromQuery, retouchesToQuery, togglePillars,
+  retouchesFromQuery, retouchesToQuery, togglePillars,
   type Retouches,
 } from '../src/core/retouches';
+import { cycleFunction } from '../src/decor/names';
 import { exportSvg } from '../src/export/svgFile';
 import { generate, hashDungeon } from '../src/gen/generate';
 import { normalizeRender } from '../src/render/options';
@@ -424,23 +425,50 @@ test('fn sans thème ignoré', () => {
   expect(retouchesFromQuery(`fn=${lv.rooms[0]!.id}.${crypt.functions[0]!.id}`, lv).functions.size).toBe(0);
 });
 
-test('cycleFunction : parcourt la liste puis revient à Automatique', () => {
-  const lv = fnLevel();
-  const id = lv.rooms[1]!.id;
-  const drawn = assignFunctions(lv, crypt, 's', new Map()).get(id)!;
-  const ids = [...new Set(crypt.functions.map((f) => f.id))];
-  const expected = ids.slice(ids.indexOf(drawn) + 1).filter((f) => f !== drawn);
+function walk(lv: Level, id: number): string[] {
   let r = NO_RETOUCHES;
   const seen: string[] = [];
-  for (let i = 0; i < ids.length + 1; i++) {
+  for (let i = 0; i < 100; i++) {
     r = cycleFunction(r, lv, crypt, 's', id);
     const f = r.functions.get(id);
     if (f === undefined) break;
     seen.push(f);
   }
-  expect(seen).toEqual(expected);
   expect(r.functions.size).toBe(0);
-  expect(cycleFunction(r, lv, crypt, 's', 9999)).toBe(r);
+  return seen;
+}
+
+test('cycleFunction : parcourt toutes les fonctions en liste tournée puis revient à Automatique', () => {
+  const lv = fnLevel();
+  const id = lv.rooms[1]!.id;
+  const drawn = assignFunctions(lv, crypt, 's', new Map()).get(id)!;
+  const ids = [...new Set(crypt.functions.map((f) => f.id))];
+  const i = ids.indexOf(drawn);
+  expect(walk(lv, id)).toEqual([...ids.slice(i + 1), ...ids.slice(0, i)]);
+  expect(cycleFunction(NO_RETOUCHES, lv, crypt, 's', 9999)).toBe(NO_RETOUCHES);
+});
+
+test('cycleFunction : une fonction tirée en fin de liste ne bloque plus le cycle', () => {
+  const lv = fnLevel();
+  const ids = [...new Set(crypt.functions.map((f) => f.id))];
+  const last = ids[ids.length - 1]!;
+  let found: number | undefined;
+  for (let k = 0; k < 400 && found === undefined; k++) {
+    const m = assignFunctions(lv, crypt, `s${k}`, new Map());
+    for (const [rid, fn] of m) if (fn === last) { found = rid; }
+    if (found !== undefined) {
+      const seen: string[] = [];
+      let r = NO_RETOUCHES;
+      for (let i = 0; i < 100; i++) {
+        r = cycleFunction(r, lv, crypt, `s${k}`, found);
+        const f = r.functions.get(found);
+        if (f === undefined) break;
+        seen.push(f);
+      }
+      expect(seen).toEqual(ids.slice(0, -1));
+    }
+  }
+  expect(found).toBeDefined();
 });
 
 test('cycleFunction conserve piliers et portes', () => {

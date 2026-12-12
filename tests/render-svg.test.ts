@@ -8,7 +8,7 @@ import { getStyle } from '../src/render/styles';
 import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from '../src/render/fontData';
 import { pointKey } from '../src/core/geometry';
 import type { Level } from '../src/core/model';
-import { roomNames } from '../src/export/legend';
+import { roomNames } from '../src/decor/names';
 import { functionName, getTheme } from '../src/decor/themes';
 
 const level = generate(normalizeParams({ seed: 'r', roomCount: 10 })).levels[0]!;

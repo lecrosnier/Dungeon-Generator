@@ -1,7 +1,7 @@
 import type { Rect } from '../core/geometry';
 import type { Level } from '../core/model';
 import { applyDoorRetouches, NO_RETOUCHES, type Retouches } from '../core/retouches';
-import { roomNames } from '../export/legend';
+import { roomNames } from '../decor/names';
 import { Rng } from '../core/rng';
 import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from './fontData';
 import { f } from './fmt';

@@ -1,7 +1,6 @@
 import type { Door, DoorKind, Level, Room } from './model';
-import { assignFunctions } from '../decor/assign';
-import type { Theme } from '../decor/types';
 import { shapeBounds } from './shapes';
+import type { Theme } from '../decor/types';
 
 /**
  * Retouches du MJ, par-dessus le plan généré (§6, §7.3) : salles à piliers et types de portes imposés.
@@ -161,21 +160,4 @@ export function cycleDoorRetouche(r: Retouches, level: Level, doorId: number): R
   if (next === door.kind) doors.delete(doorId);
   else doors.set(doorId, next);
   return { ...r, doors };
-}
-
-/**
- * Clic de fonction : passe à la fonction suivante de la liste du thème (ids uniques, dans l'ordre), depuis la
- * fonction affichée (retouche ou tirage). Après la dernière, ou en retombant sur la fonction tirée, la retouche
- * est retirée (« Automatique »). Salle inconnue ⇒ inchangé.
- */
-export function cycleFunction(r: Retouches, level: Level, theme: Theme, seed: string, roomId: number): Retouches {
-  if (!level.rooms.some((x) => x.id === roomId)) return r;
-  const drawn = assignFunctions(level, theme, seed, new Map()).get(roomId);
-  const shown = r.functions.get(roomId) ?? drawn;
-  const ids = [...new Set(theme.functions.map((f) => f.id))];
-  const next = ids[ids.indexOf(shown ?? '') + 1];
-  const functions = new Map(r.functions);
-  if (next === undefined || next === drawn) functions.delete(roomId);
-  else functions.set(roomId, next);
-  return { ...r, functions };
 }

@@ -1,5 +1,6 @@
 import { paramsToQuery } from './core/params';
-import { cycleDoorRetouche, cycleFunction, retouchesToQuery, togglePillars, type Retouches } from './core/retouches';
+import { cycleFunction } from './decor/names';
+import { cycleDoorRetouche, retouchesToQuery, togglePillars, type Retouches } from './core/retouches';
 import { getTheme } from './decor/themes';
 import { renderToQuery } from './render/options';
 import { roomHasPillars } from './render/parts/pillars';

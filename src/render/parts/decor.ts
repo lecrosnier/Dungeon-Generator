@@ -122,7 +122,7 @@ export function decorSvg(
     }
     waterSvg = `${clip}<g class="water" clip-path="url(#decor-clip)">`
       + `<path d="${cells}" fill="${ink}" fill-opacity="${WATER_FILL}"/>`
-      + `<path d="${d}" fill="none" stroke="${ink}" stroke-opacity="${WAVE_OPACITY}" stroke-width="0.035" stroke-linecap="round"/>`
+      + `<path d="${d}" fill="none" stroke="${ink}" stroke-opacity="${WAVE_OPACITY}" stroke-width="0.04" stroke-linecap="round"/>`
       + '</g>';
   }
 

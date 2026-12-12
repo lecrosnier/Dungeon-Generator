@@ -10,7 +10,8 @@ import type { Retouches } from '../core/retouches';
 import { WOVEN_FILL_DISTANCE, WOVEN_MAX_POCKET } from '../render/parts/hatching';
 import { renderLevel } from '../render/svg';
 import { t } from '../i18n';
-import { legendPage, roomNames } from './legend';
+import { roomNames } from '../decor/names';
+import { legendPage } from './legend';
 import { clipPathData, rectNear } from './clip';
 import {
   FOOTER_MM, MARGIN_MM, assemblyOverlay, footerText, gmPage, roomPages, tilePages, toLatin1,
