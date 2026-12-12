@@ -186,7 +186,7 @@ Le plan lui-même (SVG, PNG pour VTT, plan dans le PDF) n'affiche **que les num�
 - **Clic sur le numéro d'une salle (son cartouche)** : ouvre aussitôt un petit menu à côté du numéro (demande de l'utilisateur après la première version, où l'on faisait défiler les fonctions sans les voir) :
   - en titre, « Salle 3 — Ossuaire » (la fonction affichée) ;
   - « Automatique (Ossuaire) » en premier, avec entre parenthèses la fonction tirée ; le choisir retire la retouche ;
-  - puis toutes les fonctions du thème, sans doublon, dans l'ordre de la liste ; la fonction affichée est cochée ;
+  - puis toutes les fonctions du thème, sans doublon, dans l'ordre de la liste ; un seul choix est coché : « Automatique » si la salle n'a pas de retouche, sinon la fonction retenue ;
   - un choix applique la retouche et ferme le menu ; Échap, un clic hors du menu, un nouveau rendu ou le défilement ferment le menu sans rien changer ;
   - au clavier : flèches haut/bas, Entrée pour choisir.
 - **Clic ailleurs dans la salle** : bascule les piliers, comme aujourd'hui. Les objets évitent les cases des piliers.
