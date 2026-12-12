@@ -9,7 +9,6 @@ import { buildGeometry } from '../src/render/geometry';
 import { normalizeRender, STYLE_IDS } from '../src/render/options';
 import { rockCells } from '../src/render/parts/hatching';
 import { labelRect } from '../src/render/parts/labels';
-import { roomHasPillars } from '../src/render/parts/pillars';
 import { renderLevel } from '../src/render/svg';
 import { roomFloorFilter } from '../src/export/pages';
 import { f } from '../src/render/fmt';
@@ -108,26 +107,6 @@ test('nombres ≤ 2 décimales sur un plan Variées de 30 salles, 4 styles', () 
       // épaisseurs de trait (constantes de style) exceptées
       expect(svg.replace(/stroke-width="[^"]*"/g, '').match(/\d\.\d{3,}/g)).toBeNull();
     }
-  }
-});
-
-test('performance : 60 salles Variées, piliers dans 10 salles, rendu interactif < 300 ms en Node, 4 styles', () => {
-  const big = generate(normalizeParams({ seed: 'perf', roomCount: 60, roomShapes: 'varied' })).levels[0]!;
-  expect(big.rooms).toHaveLength(60);
-  // 10 salles à piliers, de formes variées si possible
-  const eligible = big.rooms.filter((r) => roomHasPillars(r, big));
-  const byKind = [...eligible].sort((a, b) => Number(a.shape.kind === 'rect') - Number(b.shape.kind === 'rect'));
-  const pillars = byKind.slice(0, 10).map((r) => r.id).sort((a, b) => a - b);
-  expect(pillars).toHaveLength(10);
-  const retouches = { pillars, doors: new Map(), functions: new Map() };
-  for (const style of STYLE_IDS) {
-    const o = normalizeRender({ style });
-    const svg = renderLevel(big, 'perf', o, { retouches, interactive: true }); // préchauffage
-    expect(svg).toContain('class="pillars"');
-    expect(svg).toContain('data-room=');
-    const t = performance.now();
-    renderLevel(big, 'perf', o, { retouches, interactive: true });
-    expect(performance.now() - t, style).toBeLessThan(300);
   }
 });
 

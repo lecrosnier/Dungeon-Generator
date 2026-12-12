@@ -72,11 +72,64 @@ function recipeFits(level: Level, roomId: number, fn: RoomFunction, pillarRooms:
   return false;
 }
 
-test('balayage de 200 plans : invariants du placeur', () => {
+/**
+ * Oracle indépendant du placeur : une empreinte de la recette (ou d'une variante plus petite) tient-elle sur
+ * des cases permises (`ban` faux ; l'eau pour la seule grille d'égout) sans séparer les ouvertures, en
+ * respectant la règle de pose (`wall` : tout l'arrière contre la paroi ; `corner` : un coin de l'empreinte dans
+ * un angle, dos au nord ou au sud ; autres règles : n'importe où, toute rotation) ? Renvoie la pose trouvée.
+ */
+function footprintFits(
+  fn: RoomFunction, cells: readonly Point[], ban: (c: Point) => boolean, water: ReadonlySet<string>,
+  openings: readonly Point[], pillars: ReadonlySet<string>, partial: ReadonlySet<string>,
+): string | null {
+  const ok = new Set(cells.filter((c) => !ban(c)).map(pointKey));
+  const full = new Set(cells.map(pointKey).filter((k) => !partial.has(k)));
+  const wall = (x: number, y: number) => !full.has(`${x},${y}`);
+  const pass = new Set(cells.map(pointKey).filter((k) => !pillars.has(k) && (!partial.has(k) || openings.some((o) => pointKey(o) === k))));
+  const before = openingComponents(openings, pass);
+  const range = (a: number, n: number) => Array.from({ length: n }, (_, j) => a + j);
+  for (const item of fn.recipe) {
+    for (let prop: PropId | undefined = item.prop; prop; prop = PROP_FOOTPRINT[prop]!.smaller) {
+      const fp = PROP_FOOTPRINT[prop]!;
+      for (const rot of [0, 90, 180, 270] as const) {
+        const [w, h] = rot === 90 || rot === 270 ? [fp.h, fp.w] : [fp.w, fp.h];
+        for (const c of cells) {
+          const xs = range(c.x, w), ys = range(c.y, h);
+          if (item.rule === 'wall') {
+            const back = rot === 0 ? xs.every((x) => wall(x, c.y - 1))
+              : rot === 90 ? ys.every((y) => wall(c.x + w, y))
+                : rot === 180 ? xs.every((x) => wall(x, c.y + h))
+                  : ys.every((y) => wall(c.x - 1, y));
+            if (!back) continue;
+          }
+          if (item.rule === 'corner') {
+            if (rot === 90 || rot === 270) continue;
+            const y = rot === 0 ? c.y : c.y + h - 1, dy = rot === 0 ? -1 : 1;
+            if (!wall(c.x, y + dy) && !wall(c.x + w - 1, y + dy)) continue;
+            if (!(wall(c.x, y + dy) && wall(c.x - 1, y)) && !(wall(c.x + w - 1, y + dy) && wall(c.x + w, y))) continue;
+          }
+          const keys = ys.flatMap((y) => xs.map((x) => `${x},${y}`));
+          if (!keys.every((k) => ok.has(k) && (prop === 'grate' || !water.has(k)))) continue;
+          const left = new Set(pass);
+          for (const k of keys) left.delete(k);
+          if (openingComponents(openings, left) === before) return `${prop} (${item.rule}, ${rot}°) en ${c.x},${c.y}`;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+// 25 plans par thème : les 11 thèmes croisés avec les 5 formes de salles restent couverts (550 plans pesaient sur la suite)
+const SWEEP = 25 * THEME_IDS.length;
+
+test('balayage de 25 plans par thème : invariants du placeur', () => {
   // durée du placeur seul : la génération des plans, plus lente sous la charge de la suite, n'est pas comptée
   let placing = 0;
   let total = 0;
-  for (let i = 0; i < 200; i++) {
+  let ringPillarRooms = 0;
+  let emptyRooms = 0, relaxedRooms = 0;
+  for (let i = 0; i < SWEEP; i++) {
     const { level, theme, seed, functions, pillarRooms, water } = planOf(i);
     const partial = new Set(buildGeometry(level).partialCells.map(pointKey));
     const t0 = performance.now();
@@ -102,15 +155,47 @@ test('balayage de 200 plans : invariants du placeur', () => {
         for (const [dx, dy] of N4) nearOpening.add(pointKey({ x: o.x + dx, y: o.y + dy }));
       }
       const lr = labelRect(room);
-      const inLabel = (c: Point) => c.x < lr.x + lr.w + 0.5 && c.x + 1 > lr.x - 0.5 && c.y < lr.y + lr.h + 0.5 && c.y + 1 > lr.y - 0.5;
-      const pillars = new Set(pillarRooms.includes(room.id)
-        ? pillarCenters(room, level).map(([cx, cy]) => pointKey({ x: Math.floor(cx), y: Math.floor(cy) })) : []);
+      const inLabelBy = (m: number) => (c: Point) => c.x < lr.x + lr.w + m && c.x + 1 > lr.x - m && c.y < lr.y + lr.h + m && c.y + 1 > lr.y - m;
+      const centres = pillarRooms.includes(room.id) ? pillarCenters(room, level) : [];
+      // case du centre de chaque pilier : seules elles bloquent le passage
+      const pillars = new Set(centres.map(([cx, cy]) => pointKey({ x: Math.floor(cx), y: Math.floor(cy) })));
+      // toutes les cases touchées par le disque d'un pilier : le placeur y interdit tout accessoire
+      const pillarTouched = new Set<string>();
+      if (centres.length > 0 && (room.shape.kind === 'round' || room.shape.kind === 'octagon')) ringPillarRooms++;
+      for (const [cx, cy] of centres) {
+        for (const x of [Math.floor(cx - 0.25), Math.floor(cx + 0.25)]) {
+          for (const y of [Math.floor(cy - 0.25), Math.floor(cy + 0.25)]) pillarTouched.add(pointKey({ x, y }));
+        }
+      }
+      // cases libres strictes : ni case partielle, ni ouverture ou voisine, ni cartouche avec sa marge d'une
+      // demi-case, ni pilier, ni eau ; la densité se compte sur elles
+      const strictBan = (c: Point) => {
+        const k = pointKey(c);
+        return partial.has(k) || nearOpening.has(k) || inLabelBy(0.5)(c) || pillarTouched.has(k);
+      };
+      const free = cells.filter((c) => !strictBan(c) && !water.has(pointKey(c))).length;
+      // repli des petites salles (spec 5a §6.1) : sans case libre stricte, seuls la case d'ouverture et le
+      // cartouche sans marge restent interdits, avec les cases partielles, les piliers et l'eau
+      const openingKeys = new Set(openings.map(pointKey));
+      const relaxed = free === 0;
+      const ban = relaxed
+        ? (c: Point) => { const k = pointKey(c); return partial.has(k) || openingKeys.has(k) || inLabelBy(0)(c) || pillarTouched.has(k); }
+        : strictBan;
       const mine = props.filter((p) => p.roomId === room.id);
       const fn = theme.functions.find((f) => f.id === functions.get(room.id));
       const fnItems = fn?.recipe ?? [];
       // au moins un objet par salle, dès qu'une empreinte de la recette tient dans la salle vide
       if (fn && mine.length === 0) {
         expect(recipeFits(level, room.id, fn, pillarRooms, water, partial), `plan ${i}, salle ${room.id} (${fn.id}) vide`).toBe(false);
+        // et, d'après l'oracle qui modélise le repli, il ne reste vraiment aucune place pour la recette
+        if (fn.recipe.length > 0) {
+          expect(footprintFits(fn, cells, ban, water, openings, pillars, partial), `plan ${i}, salle ${room.id} (${fn.id}) vide, repli ${relaxed}`).toBeNull();
+          emptyRooms++;
+        }
+      } else if (fn && relaxed) {
+        // l'oracle n'est pas vide de sens : il trouve la place des salles repliées qui ont reçu un objet
+        expect(footprintFits(fn, cells, ban, water, openings, pillars, partial), `plan ${i}, salle ${room.id} (${fn.id}) repliée`).not.toBeNull();
+        relaxedRooms++;
       }
       const fillProps = new Set<string>();
       for (const r of fnItems) {
@@ -122,9 +207,7 @@ test('balayage de 200 plans : invariants du placeur', () => {
           const where = `plan ${i}, salle ${room.id}, ${p.prop} en ${k}`;
           expect(inRoom.has(k), `${where} : hors salle`).toBe(true);
           expect(partial.has(k), `${where} : case partielle`).toBe(false);
-          expect(nearOpening.has(k), `${where} : ouverture`).toBe(false);
-          expect(inLabel(c), `${where} : cartouche`).toBe(false);
-          expect(pillars.has(k), `${where} : pilier`).toBe(false);
+          expect(ban(c), `${where} : case interdite (ouverture, cartouche, pilier ou case partielle)`).toBe(false);
           if (p.prop !== 'grate') expect(water.has(k), `${where} : eau`).toBe(false);
         }
       }
@@ -134,19 +217,18 @@ test('balayage de 200 plans : invariants du placeur', () => {
       for (const p of mine) for (const c of cellsOf(p)) pass.delete(pointKey(c));
       expect(openingComponents(openings, pass), `plan ${i}, salle ${room.id} : ouvertures séparées`).toBe(before);
       // densité hors éléments fill
-      const free = cells.filter((c) => {
-        const k = pointKey(c);
-        return !partial.has(k) && !nearOpening.has(k) && !inLabel(c) && !pillars.has(k) && !water.has(k);
-      }).length;
       const nonFill = mine.filter((p) => !fillProps.has(p.prop));
       const cover = nonFill.reduce((s, p) => s + p.w * p.h, 0);
       const maxFoot = Math.max(0, ...nonFill.map((p) => p.w * p.h));
       expect(cover, `plan ${i}, salle ${room.id} : densité`).toBeLessThanOrEqual(DECOR_DENSITY * free + maxFoot);
     }
   }
+  expect(relaxedRooms, 'salles repliées couvertes').toBeGreaterThan(20);
   expect(total).toBeGreaterThan(1000);
-  expect(placing).toBeLessThan(5_000);
-}, 30_000);
+  expect(ringPillarRooms, 'salles rondes/octogonales à piliers couvertes').toBeGreaterThan(0);
+  // 5a : 5 s pour 200 plans, soit 25 ms par plan
+  expect(placing).toBeLessThan(25 * SWEEP);
+}, 90_000);
 
 test('petites salles : au moins un objet', () => {
   let fits = 0;
@@ -173,7 +255,57 @@ test('petites salles : au moins un objet', () => {
   expect(props.map((p) => p.prop)).toEqual(['grate']);
 });
 
+test('repli des petites salles : une salle 3×3 avec porte reçoit un objet, hors cartouche et ouvertures', () => {
+  // salle 3×3 en (2,2) : la marge d'une demi-case du cartouche couvre toute la salle, il ne reste aucune case
+  // libre sans le repli ; avec lui, seuls la case du cartouche (3,3) et les ouvertures restent interdites
+  const doors: [Point[][], Point[]][] = [
+    [[[{ x: 0, y: 3 }]], [{ x: 1, y: 3 }]], // porte à l'ouest
+    [[[{ x: 3, y: 0 }]], [{ x: 3, y: 1 }]], // porte au nord
+    [[[{ x: 0, y: 3 }], [{ x: 6, y: 3 }]], [{ x: 1, y: 3 }, { x: 5, y: 3 }]], // deux portes, ouest et est
+  ];
+  const isCorner = (c: Point) => (c.x === 2 || c.x === 4) && (c.y === 2 || c.y === 4);
+  let cornered = 0, tried = 0;
+  for (const [corridors, doorCells] of doors) {
+    const level = levelOf([{ x: 2, y: 2, w: 3, h: 3 }], corridors, doorCells);
+    const room = level.rooms[0]!;
+    const openings = openingsOf(room, floorOwners(level));
+    const openingKeys = new Set(openings.map(pointKey));
+    const pass = new Set(shapeCells(room.shape).map(pointKey));
+    const before = openingComponents(openings, pass);
+    for (const id of THEME_IDS) {
+      const theme = getTheme(id);
+      for (const fn of theme.functions.filter((f) => f.recipe.length > 0)) {
+        // une empreinte d'une case dans la recette (ou une variante plus petite) : elle tient dans la salle
+        const oneCell = fn.recipe.some((r) => {
+          for (let q: PropId | undefined = r.prop; q; q = PROP_FOOTPRINT[q]!.smaller) if (PROP_FOOTPRINT[q]!.w * PROP_FOOTPRINT[q]!.h === 1) return true;
+          return false;
+        });
+        for (const s of ['a', 'b']) {
+          const props = placeDecor(level, theme, new Map([[0, fn.id]]), [], new Set(), s);
+          const where = `${doorCells.length} porte(s) ${id}/${fn.id}/${s}`;
+          if (oneCell) expect(props.length, `${where} : vide`).toBeGreaterThan(0);
+          const left = new Set(pass);
+          for (const p of props) {
+            for (const c of cellsOf(p)) {
+              const k = pointKey(c);
+              expect(k, `${where} : ${p.prop} sur le cartouche`).not.toBe('3,3');
+              expect(openingKeys.has(k), `${where} : ${p.prop} sur une ouverture`).toBe(false);
+              left.delete(k);
+            }
+          }
+          expect(openingComponents(openings, left), `${where} : ouvertures séparées`).toBe(before);
+          if (props.some((p) => cellsOf(p).some(isCorner))) cornered++;
+          tried++;
+        }
+      }
+    }
+  }
+  // le plus souvent, l'objet garanti occupe un angle de la salle
+  expect(cornered).toBeGreaterThan(tried / 2);
+});
+
 test('empreintes : tout objet des recettes a une empreinte, variantes connues', () => {
+  expect(THEME_IDS).toHaveLength(11);
   for (const id of THEME_IDS) {
     for (const fn of getTheme(id).functions) for (const r of fn.recipe) expect(PROP_FOOTPRINT[r.prop], r.prop).toBeDefined();
   }

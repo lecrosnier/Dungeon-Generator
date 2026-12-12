@@ -114,6 +114,7 @@ Une fonction peut porter deux marqueurs, comme `G, F` ou `F, P`. Elle est alors 
 - **Allée de circulation.** Le placeur garde la salle traversable : après chaque objet, toutes les ouvertures de la salle doivent rester reliées entre elles par des cases libres. Un objet qui couperait ce chemin est refusé.
 - **Tirage.** Un sous-flux par salle, `fork('decor').fork('room-<id>')`. Changer la fonction d'une salle ne change donc que le décor de cette salle.
 - **Densité.** La pose s'arrête dès que les objets couvrent environ 50 % des cases libres, sauf pour les éléments marqués `'fill'` (rangées de sarcophages, eau). *(Réglée au point d'arrêt : 25 % laissait des salles presque vides.)*
+- **Repli des petites salles** (ajouté en 5b, à la demande de l'utilisateur) : si une salle n'a aucune case libre, on retire la marge d'une demi-case autour du cartouche et l'exclusion des cases voisines des ouvertures. Le cartouche lui-même, les ouvertures, l'eau, les piliers et l'allée de circulation restent exigés. Les petites salles de 3×3 reçoivent ainsi un objet dans un angle.
 - **Au moins un objet par salle.** Si la recette n'a rien posé dans une salle, le placeur réessaie ses éléments un par un, sans limite de densité, jusqu'à en poser un. Une salle reste vide seulement si aucune empreinte ne tient (ni sa variante plus petite).
 
 ### 6.2 Symboles

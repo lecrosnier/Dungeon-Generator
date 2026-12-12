@@ -74,6 +74,31 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   'statue-broken': { w: 1, h: 1 },
   'table-broken': { w: 3, h: 1 },
   'urn-broken': { w: 1, h: 1 },
+  // objets de l'étape 5b (spec 5b §5)
+  'torture-rack': { w: 1, h: 2 },
+  brazier: { w: 1, h: 1 },
+  desk: { w: 2, h: 1 },
+  well: { w: 1, h: 1 },
+  boulder: { w: 1, h: 1 },
+  nest: { w: 2, h: 2, smaller: 'bones' },
+  mushrooms: { w: 1, h: 1 },
+  chasm: { w: 2, h: 2, smaller: 'boulder' },
+  crystals: { w: 1, h: 1 },
+  pew: { w: 3, h: 1 },
+  bed: { w: 1, h: 2, smaller: 'bedroll' },
+  bookshelf: { w: 2, h: 1 },
+  firepit: { w: 1, h: 1 },
+  cage: { w: 1, h: 1 },
+  totem: { w: 1, h: 1 },
+  cauldron: { w: 1, h: 1 },
+  'summoning-circle': { w: 3, h: 3, smaller: 'candles' },
+  telescope: { w: 1, h: 1 },
+  minecart: { w: 1, h: 1 },
+  ore: { w: 1, h: 1 },
+  'tool-rack': { w: 2, h: 1 },
+  tree: { w: 1, h: 1 },
+  fountain: { w: 2, h: 2, smaller: 'urn' },
+  'round-table': { w: 3, h: 3, smaller: 'table' },
 };
 
 /** Seule la grille d'égout se pose dans l'eau. */
@@ -134,29 +159,42 @@ export class RoomPlacer {
     this.bounds = shapeBounds(room.shape);
     this.full = new Set(this.cells.map(pointKey).filter((k) => !partial.has(k)));
     this.openings = openingsOf(room, owners);
-    const blocked = new Set<string>();
-    for (const o of this.openings) {
-      blocked.add(pointKey(o));
-      for (const [dx, dy] of N4) blocked.add(pointKey({ x: o.x + dx, y: o.y + dy }));
-    }
-    for (const k of labelCells(room)) blocked.add(k);
+    // cases touchées par un pilier : interdites aux objets ; seule la case de son centre bloque le passage
+    // (un pilier d'une demi-case laisse passer à côté de lui dans les cases qu'il ne fait qu'effleurer)
     const pillarCells = new Set<string>();
+    const pillarCores = new Set<string>();
     if (pillars) {
       for (const [cx, cy] of pillarCenters(room, level)) {
+        pillarCores.add(pointKey({ x: Math.floor(cx), y: Math.floor(cy) }));
         for (const x of [Math.floor(cx - 0.25), Math.floor(cx + 0.25)]) {
           for (const y of [Math.floor(cy - 0.25), Math.floor(cy + 0.25)]) pillarCells.add(pointKey({ x, y }));
         }
       }
     }
-    this.free = new Set();
-    this.wetFree = new Set();
-    for (const k of this.full) {
-      if (blocked.has(k) || pillarCells.has(k)) continue;
-      (water.has(k) ? this.wetFree : this.free).add(k);
-    }
-    this.freeCount = this.free.size;
+    const freeCells = (relaxed: boolean) => {
+      const blocked = labelCells(room, relaxed ? 0 : 0.5);
+      for (const o of this.openings) {
+        blocked.add(pointKey(o));
+        if (!relaxed) for (const [dx, dy] of N4) blocked.add(pointKey({ x: o.x + dx, y: o.y + dy }));
+      }
+      const dry = new Set<string>(), wet = new Set<string>();
+      for (const k of this.full) {
+        if (blocked.has(k) || pillarCells.has(k)) continue;
+        (water.has(k) ? wet : dry).add(k);
+      }
+      return { dry, wet };
+    };
+    let cells = freeCells(false);
+    // la densité se compte sur les cases libres strictes : une salle repliée ne reçoit que ses éléments `fill`
+    // et l'objet garanti par « au moins un objet par salle »
+    this.freeCount = cells.dry.size;
+    // repli des petites salles (spec 5a §6.1) : sans case libre, ni marge autour du cartouche ni exclusion des
+    // voisines des ouvertures ; cartouche, ouvertures, eau, piliers et allée de circulation restent exigés
+    if (cells.dry.size === 0) cells = freeCells(true);
+    this.free = cells.dry;
+    this.wetFree = cells.wet;
     const openingKeys = new Set(this.openings.map(pointKey));
-    this.pass = new Set(this.cells.map(pointKey).filter((k) => !pillarCells.has(k) && (!partial.has(k) || openingKeys.has(k))));
+    this.pass = new Set(this.cells.map(pointKey).filter((k) => !pillarCores.has(k) && (!partial.has(k) || openingKeys.has(k))));
     for (const k of occupied) {
       if (!this.full.has(k)) continue;
       this.occupied.add(k);
@@ -335,7 +373,8 @@ function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () 
  * Décor d'un niveau (spec §6.1) : chaque salle reçoit les objets de la recette de sa fonction, éléments
  * traités dans l'ordre, sur le sous-flux `fork('decor').fork('room-<id>')`. Les objets évitent les cases
  * partielles, les ouvertures et leurs voisines, le cartouche (marge d'une demi-case), les piliers des salles
- * `pillarRooms` et l'eau (sauf la grille d'égout) ; ils laissent les ouvertures reliées entre elles. La pose
+ * `pillarRooms` et l'eau (sauf la grille d'égout) ; ils laissent les ouvertures reliées entre elles. Une salle
+ * sans aucune case libre perd la marge du cartouche et l'exclusion des voisines des ouvertures (repli). La pose
  * s'arrête à `DECOR_DENSITY` des cases libres, sauf pour les éléments `fill` ; si la recette n'a rien posé, ses
  * éléments sont réessayés un par un sans limite de densité jusqu'à en poser un. Une empreinte qui ne tient pas
  * est remplacée par sa variante `smaller`, sinon omise. `partial` : cases partielles du niveau

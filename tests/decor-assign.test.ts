@@ -81,3 +81,38 @@ test('textes : chaque fonction a sa clé fr', () => {
     for (const f of getTheme(id).functions) expect((fr as Record<string, string>)[`function.${id}.${f.id}`]).toBeTruthy();
   }
 });
+
+/** Listes de la spec 5a §11 (ordre, marqueurs, * ; `water` de la spec 5b §4). */
+const LISTS_5B: Record<string, string[]> = {
+  castle: ['guard-room E', 'cells P', 'torture-chamber', 'armory', 'barracks *', 'storeroom *', 'jailer-office', 'well-room', 'audience-hall G', 'treasury F,P'],
+  cave: ['entrance-cave E', 'den *', 'mushroom-farm *', 'underground-lake G ~', 'chasm', 'crystal-gallery', 'lair F'],
+  temple: ['narthex E', 'nave G', 'sacristy', 'monk-cells P *', 'refectory', 'library', 'reliquary', 'crypt', 'sanctuary F'],
+  goblin: ['guard-post E', 'dormitory *', 'larder', 'wolf-kennel', 'feast-hall G', 'dungeon P', 'shaman-hut', 'chief-hall F', 'loot F,P'],
+  // la liste de la spec n'a pas de fonction * ; la bibliothèque se répète (sinon l'attribution échoue au-delà de 9 salles); mushroom-farm * : point d'arrêt
+  wizard: ['guarded-vestibule E', 'library *', 'laboratory', 'ingredient-store', 'menagerie', 'summoning-circle', 'apartments', 'observatory', 'vault F,P'],
+  mine: ['pithead E', 'extraction-gallery *', 'ore-depot *', 'tool-store', 'miners-dormitory', 'foundry', 'collapsed-shaft', 'cursed-vein F'],
+  elven: ['portico E', 'inner-garden G', 'hall-of-songs', 'library', 'baths ~', 'apartments *', 'council-chamber', 'moon-sanctuary F'],
+};
+
+test('5b : ordre du menu des thèmes', () => {
+  expect(THEME_IDS).toEqual(['castle', 'crypt', 'sewer', 'cave', 'temple', 'dwarf', 'goblin', 'dragon', 'wizard', 'mine', 'elven']);
+});
+
+test.each(Object.keys(LISTS_5B))('5b : fonctions du thème %s', (id) => {
+  const theme = getTheme(id as (typeof THEME_IDS)[number]);
+  expect(theme.id).toBe(id);
+  expect(theme.floodCorridors).toBe(false);
+  const got = theme.functions.map((f) => [f.id, f.place.join(','), f.water ? '~' : '', f.repeat ? '*' : ''].filter(Boolean).join(' '));
+  const want = LISTS_5B[id]!.map((s) => {
+    const parts = s.split(' ');
+    const water = parts.includes('~') ? '~' : '';
+    const rep = parts.includes('*') ? '*' : '';
+    const place = parts.slice(1).filter((p) => p !== '~' && p !== '*').join(',');
+    return [parts[0], place, water, rep].filter(Boolean).join(' ');
+  });
+  expect(got).toEqual(want);
+  expect(theme.functions.some((f) => f.repeat)).toBe(true);
+  for (const f of theme.functions) if (f.water) expect(f.water).toBe('pool');
+  for (const f of theme.functions) if (!f.water) expect(f.recipe.length, f.id).toBeGreaterThan(0);
+  expect((fr as Record<string, string>)[`option.theme.${id}`]).toBeTruthy();
+});

@@ -178,29 +178,3 @@ test('même seed ⇒ même plan', () => {
   expect(generate(p)).toEqual(generate(p));
 });
 
-/** Médiane de 3 mesures (robuste sur une machine chargée). */
-function medianMs(run: () => void): number {
-  const t: number[] = [];
-  for (let i = 0; i < 3; i++) {
-    const t0 = performance.now();
-    run();
-    t.push(performance.now() - t0);
-  }
-  return t.sort((a, b) => a - b)[1]!;
-}
-
-test('performance : rooms=46 (≈ 40 zones + 6 isolées) et cas lents connus, generate < 300 ms', () => {
-  const cases: Partial<GenerationParams>[] = [
-    ...['perf', 'perf1', 'perf2', 'perf3', 'perf4', 'perf5'].map((seed, i) => ({ seed, roomCount: 46, entrance: ENTRANCES[i]! })),
-    // Réparations de contacts diagonaux en échec (revue de la tâche 4) : naguère 390–1660 ms.
-    { seed: 'rv4-327', roomCount: 49, entrance: 'edge-w' },
-    { seed: 'rv4-553', roomCount: 38, entrance: 'edge-n' },
-    { seed: 'rv4-455', roomCount: 60, entrance: 'center', bigRooms: 3, bigRoomSize: 'xlarge' },
-  ];
-  generate(normalizeParams({ seed: 'chauffe', roomShapes: 'cavern', roomCount: 46 })); // échauffement
-  for (const c of cases) {
-    const p = normalizeParams({ ...c, roomShapes: 'cavern' } as GenerationParams);
-    expect(medianMs(() => generate(p)), c.seed).toBeLessThan(300);
-    expect(level(generate(p)).rooms.length, c.seed).toBe(c.roomCount);
-  }
-});

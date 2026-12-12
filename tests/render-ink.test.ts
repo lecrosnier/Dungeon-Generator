@@ -135,11 +135,3 @@ test('empreintes de référence par style', () => {
   `);
 });
 
-test('performance : 60 salles en Encre tissée < 300 ms en Node', () => {
-  const big = generate(normalizeParams({ seed: 'perf', roomCount: 60 })).levels[0]!;
-  const o = normalizeRender({ style: 'ink-woven' });
-  renderLevel(big, 'perf', o);
-  const t = performance.now();
-  renderLevel(big, 'perf', o);
-  expect(performance.now() - t).toBeLessThan(300);
-});

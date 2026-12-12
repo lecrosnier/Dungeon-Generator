@@ -25,9 +25,9 @@ test('panneau : menus Thème et État, lus et écrits avec le rendu', async () =
   const { PANEL_THEMES, PANEL_STATES, renderFromControls, renderToControls } = await import('../src/ui/panel');
   const { normalizeRender } = await import('../src/render/options');
   const { t } = await import('../src/i18n');
-  expect(PANEL_THEMES).toEqual(['none', 'crypt', 'dwarf', 'sewer', 'dragon']);
+  expect(PANEL_THEMES).toEqual(['none', 'castle', 'crypt', 'sewer', 'cave', 'temple', 'dwarf', 'goblin', 'dragon', 'wizard', 'mine', 'elven']);
   expect(PANEL_STATES).toEqual(['classic', 'bare', 'ruined', 'webs']);
-  expect(PANEL_THEMES.map((k) => t(`option.theme.${k}`))).toEqual(['Aucun', 'Crypte', 'Forteresse naine', 'Égouts inondés', 'Antre de dragon']);
+  expect(PANEL_THEMES.map((k) => t(`option.theme.${k}`))).toEqual(['Aucun', 'Château', 'Crypte', 'Égouts inondés', 'Caverne', 'Temple abandonné', 'Forteresse naine', 'Repaire gobelin', 'Antre de dragon', 'Tour de sorcier', 'Mine abandonnée', 'Ruines elfiques']);
   expect(PANEL_STATES.map((k) => t(`option.state.${k}`))).toEqual(['Classique', 'Épuré', "À l'abandon", "Toiles d'araignées"]);
   const r = normalizeRender({ style: 'plain', theme: 'sewer', state: 'webs' });
   const c = renderToControls(r);
