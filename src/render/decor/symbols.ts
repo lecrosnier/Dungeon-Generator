@@ -179,6 +179,43 @@ function arcPts(cu: number, cv: number, r: number, a0: number, a1: number, n = 8
   });
 }
 
+/** Point à l'angle `a` (radians) et au rayon `r` autour de `(cu, cv)`. */
+const polar = (cu: number, cv: number, r: number, a: number): Pt => [cu + Math.cos(a) * r, cv + Math.sin(a) * r];
+
+/** Étoile à `n` branches (flamme vue de dessus) : rayons alternés `r1` et `r2`. */
+function starPts(cu: number, cv: number, r1: number, r2: number, n: number, a0 = -Math.PI / 2): Pt[] {
+  return Array.from({ length: 2 * n }, (_, i) => polar(cu, cv, i % 2 ? r2 : r1, a0 + (i * Math.PI) / n));
+}
+
+/** Rectangle `w × h` centré en `(cu, cv)`, tourné de `a` radians. */
+function turnedRect(cu: number, cv: number, w: number, h: number, a: number): Pt[] {
+  const c = Math.cos(a), sn = Math.sin(a);
+  return ([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]] as const)
+    .map(([x, y]): Pt => [cu + x * c - y * sn, cv + x * sn + y * c]);
+}
+
+/** Flamme : étoile pleine à l'encre légère sur un aplat de braises. */
+function flame(s: Pen, cu: number, cv: number, r: number): void {
+  s.path(s.poly(starPts(cu, cv, r, r * 0.45, 5)), `fill="${s.ink}" fill-opacity="0.55" ${s.thin()}`);
+}
+
+/** Rayons du gouffre : bord irrégulier (fixe ; la forme varie avec la rotation et le décalage des styles encrés). */
+const CHASM_R = [0.78, 0.62, 0.74, 0.84, 0.66, 0.8, 0.58, 0.72, 0.86, 0.7, 0.6, 0.76, 0.82, 0.64];
+
+/** Décalage des lobes de l'arbre (fixes ; la forme varie avec la rotation et le décalage des styles encrés). */
+const TREE_LOBES = [0.02, -0.02, 0.01, 0.03, -0.03, 0, 0.02, -0.01, 0.03, -0.02];
+
+/** Éclat de cristal : losange allongé de `(cu, cv)` vers l'angle `a`, arête médiane. */
+function shard(s: Pen, cu: number, cv: number, len: number, wid: number, a: number): void {
+  const base = polar(cu, cv, 0.02, a), tip = polar(cu, cv, len, a);
+  const mid = polar(cu, cv, len * 0.62, a);
+  const n: Pt = [-Math.sin(a) * wid, Math.cos(a) * wid];
+  const left: Pt = [mid[0] + n[0], mid[1] + n[1]], right: Pt = [mid[0] - n[0], mid[1] - n[1]];
+  s.path(s.poly([base, left, tip, right]));
+  s.tone(s.poly([base, right, tip]), 0.3);
+  s.line(s.poly([base, tip], false), true);
+}
+
 export const SYMBOLS: Record<PropId, PropDraw> = {
   altar: draw((s) => {
     s.path(s.rectD(0.1, 0.18, 1.8, 0.7));
@@ -388,5 +425,257 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     // hache
     s.line(s.poly([[1.52, 0.34], [1.52, 0.92]], false));
     s.path(`M${s.pt(1.52, 0.48)}L${s.pt(1.76, 0.4)}Q${s.pt(1.88, 0.6)} ${s.pt(1.76, 0.8)}L${s.pt(1.52, 0.72)}Z`);
+  }),
+  // objets de l'étape 5b (spec 5b §5)
+  'torture-rack': draw((s) => {
+    s.path(s.rectD(0.2, 0.14, 0.6, 1.72));
+    for (const v of [0.7, 0.9, 1.1, 1.3]) s.line(s.poly([[0.2, v], [0.8, v]], false), true);
+    // cordes tendues entre les deux treuils
+    for (const u of [0.38, 0.62]) {
+      s.line(s.poly([[u, 0.36], [u, 0.6]], false));
+      s.line(s.poly([[u, 1.4], [u, 1.64]], false));
+    }
+    // treuils aux deux bouts, plus larges que le cadre
+    for (const v of [0.2, 1.64]) s.path(s.rectD(0.06, v, 0.88, 0.16));
+  }),
+  brazier: draw((s) => {
+    for (const a of [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6]) {
+      s.line(s.poly([polar(0.5, 0.5, 0.3, a), polar(0.5, 0.5, 0.42, a)], false));
+      s.dot(...polar(0.5, 0.5, 0.42, a), 0.045);
+    }
+    s.circle(0.5, 0.5, 0.31);
+    s.circle(0.5, 0.5, 0.22, `fill="${s.ink}" fill-opacity="0.2" ${s.thin()}`);
+    flame(s, 0.5, 0.5, 0.17);
+  }),
+  desk: draw((s) => {
+    s.path(s.rectD(0.1, 0.14, 1.8, 0.56));
+    // livre ouvert, encrier et plume, chandelle
+    s.path(s.rectD(0.42, 0.26, 0.6, 0.34));
+    s.line(s.poly([[0.72, 0.26], [0.72, 0.6]], false));
+    for (const v of [0.36, 0.46]) {
+      s.line(s.poly([[0.5, v], [0.64, v]], false), true);
+      s.line(s.poly([[0.8, v], [0.94, v]], false), true);
+    }
+    s.circle(1.38, 0.42, 0.08, `fill="${s.ink}" fill-opacity="0.6"`);
+    s.line(s.poly([[1.38, 0.42], [1.58, 0.24]], false));
+    s.circle(1.72, 0.44, 0.09);
+    s.dot(1.72, 0.44, 0.045);
+    // tabouret devant le bureau
+    s.path(s.rectD(0.84, 0.76, 0.32, 0.18));
+  }),
+  well: draw((s) => {
+    s.circle(0.5, 0.5, 0.42, `stroke-width="${f(s.sw * 1.3)}"`);
+    s.circle(0.5, 0.5, 0.26, `fill="${s.ink}" fill-opacity="0.55"`);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * 2 * Math.PI;
+      s.line(s.poly([polar(0.5, 0.5, 0.26, a), polar(0.5, 0.5, 0.42, a)], false), true);
+    }
+  }),
+  boulder: draw((s) => {
+    const big: Pt[] = [[0.12, 0.36], [0.32, 0.14], [0.64, 0.12], [0.86, 0.34], [0.82, 0.66], [0.56, 0.8], [0.22, 0.72]];
+    s.path(s.poly(big));
+    s.tone(s.poly([[0.86, 0.34], [0.82, 0.66], [0.56, 0.8], [0.22, 0.72], [0.5, 0.56]]), 0.2);
+    s.line(s.poly([[0.32, 0.14], [0.42, 0.34], [0.5, 0.56]], false), true);
+    s.line(s.poly([[0.64, 0.12], [0.6, 0.34]], false), true);
+    s.path(s.poly([[0.64, 0.78], [0.82, 0.72], [0.92, 0.86], [0.74, 0.92]]));
+    s.path(s.poly([[0.1, 0.8], [0.22, 0.78], [0.26, 0.9], [0.12, 0.92]]));
+  }),
+  nest: draw((s) => {
+    s.circle(1, 1, 0.86, `fill="${s.ink}" fill-opacity="0.12" stroke="none"`);
+    s.circle(1, 1, 0.52, `fill="${s.paper}" ${s.thin()}`);
+    // brindilles croisées tout autour
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * 2 * Math.PI;
+      s.line(s.poly([polar(1, 1, 0.56, a), polar(1, 1, 0.84, a + 0.42)], false), i % 2 === 1);
+    }
+    s.ellipse(0.82, 0.88, 0.15, 0.19);
+    s.ellipse(1.18, 0.9, 0.15, 0.19);
+    s.ellipse(1, 1.2, 0.15, 0.19);
+  }),
+  mushrooms: draw((s) => {
+    // chapeaux vus de dessus, tachetés de papier
+    const caps: [number, number, number][] = [[0.74, 0.28, 0.15], [0.26, 0.76, 0.14], [0.36, 0.36, 0.25], [0.68, 0.68, 0.21]];
+    for (const [u, v, r] of caps) {
+      s.circle(u, v, r, `fill="${s.ink}" fill-opacity="0.45"`);
+      const spots: Pt[] = r > 0.2
+        ? [[-0.5, -0.3], [0.35, -0.5], [0.4, 0.35], [-0.25, 0.5], [0, 0]]
+        : [[-0.3, -0.3], [0.35, 0.3]];
+      for (const [du, dv] of spots) s.circle(u + du * r, v + dv * r, 0.045, `fill="${s.paper}" stroke="none"`);
+    }
+  }),
+  chasm: draw((s) => {
+    const pts = CHASM_R.map((r, i) => polar(1, 1, r, (i / CHASM_R.length) * 2 * Math.PI));
+    s.path(s.poly(pts), `fill="${s.ink}"`);
+    // hachures du bord : la pente qui descend dans le trou
+    for (let i = 0; i < CHASM_R.length; i++) {
+      const a = (i / CHASM_R.length) * 2 * Math.PI;
+      s.line(s.poly([polar(1, 1, CHASM_R[i]!, a), polar(1, 1, CHASM_R[i]! + 0.12, a)], false), true);
+    }
+  }),
+  crystals: draw((s) => {
+    shard(s, 0.5, 0.6, 0.52, 0.12, -Math.PI / 2 - 0.12);
+    shard(s, 0.5, 0.6, 0.42, 0.11, -Math.PI / 2 + 0.95);
+    shard(s, 0.5, 0.6, 0.44, 0.11, -Math.PI / 2 - 1.15);
+    shard(s, 0.5, 0.6, 0.32, 0.1, Math.PI / 2 + 0.55);
+    shard(s, 0.5, 0.6, 0.3, 0.09, Math.PI / 2 - 0.75);
+  }),
+  pew: draw((s) => {
+    // dossier, puis planche du siège, flancs aux deux bouts
+    s.path(s.rectD(0.12, 0.2, 2.76, 0.14), `fill="${s.ink}" fill-opacity="0.35"`);
+    s.path(s.rectD(0.12, 0.34, 2.76, 0.38));
+    s.path(s.rectD(0.06, 0.16, 0.1, 0.62));
+    s.path(s.rectD(2.84, 0.16, 0.1, 0.62));
+  }),
+  bed: draw((s) => {
+    s.path(s.rectD(0.12, 0.1, 0.76, 1.8));
+    s.path(s.rectD(0.12, 0.1, 0.76, 0.1), `fill="${s.ink}" fill-opacity="0.35"`);
+    s.path(s.chamferD(0.24, 0.28, 0.52, 0.28, 0.08));
+    const blanket = s.rectD(0.12, 0.7, 0.76, 1.2);
+    s.tone(blanket, 0.15);
+    s.line(s.poly([[0.12, 0.7], [0.88, 0.7]], false));
+    s.line(s.poly([[0.12, 0.84], [0.88, 0.84]], false), true);
+  }),
+  bookshelf: draw((s) => {
+    s.path(s.rectD(0.08, 0.14, 1.84, 0.46));
+    const books: [number, number][] = [
+      [0.14, 0.26], [0.26, 0.36], [0.36, 0.5], [0.5, 0.6], [0.66, 0.8], [0.8, 0.92], [0.92, 1.04],
+      [1.1, 1.22], [1.22, 1.36], [1.36, 1.46], [1.46, 1.6], [1.68, 1.78], [1.78, 1.88],
+    ];
+    books.forEach(([u0, u1], i) => {
+      const d = s.rectD(u0, 0.2, u1 - u0, i % 3 === 1 ? 0.28 : 0.34);
+      if (i % 2) s.path(d, `fill="${s.ink}" fill-opacity="0.4" ${s.thin()}`);
+      else s.path(d, s.thin());
+    });
+  }),
+  firepit: draw((s) => {
+    s.circle(0.5, 0.5, 0.3, `fill="${s.ink}" fill-opacity="0.2" stroke="none"`);
+    for (let i = 0; i < 9; i++) s.circle(...polar(0.5, 0.5, 0.35, (i / 9) * 2 * Math.PI), 0.08);
+    s.path(s.poly(turnedRect(0.5, 0.5, 0.42, 0.09, 0.6)));
+    s.path(s.poly(turnedRect(0.5, 0.5, 0.42, 0.09, -0.6)));
+    flame(s, 0.5, 0.5, 0.15);
+  }),
+  cage: draw((s) => {
+    s.circle(0.5, 0.5, 0.4, `fill="${s.ink}" fill-opacity="0.08" stroke-width="${f(s.sw * 1.3)}"`);
+    for (const u of [0.26, 0.42, 0.58, 0.74]) {
+      const h = Math.sqrt(0.4 * 0.4 - (u - 0.5) ** 2);
+      s.line(s.poly([[u, 0.5 - h], [u, 0.5 + h]], false));
+    }
+    s.line(s.poly([[0.1, 0.5], [0.9, 0.5]], false), true);
+    s.circle(0.5, 0.5, 0.07);
+  }),
+  totem: draw((s) => {
+    // poteau sculpté vu de face : ailes en haut, deux visages, socle
+    s.path(s.poly([[0.08, 0.2], [0.36, 0.16], [0.36, 0.3], [0.12, 0.34]]));
+    s.path(s.poly([[0.92, 0.2], [0.64, 0.16], [0.64, 0.3], [0.88, 0.34]]));
+    s.path(s.rectD(0.34, 0.08, 0.32, 0.76));
+    s.path(s.rectD(0.24, 0.84, 0.52, 0.1));
+    for (const v of [0.26, 0.56]) {
+      s.dot(0.44, v, 0.045).dot(0.56, v, 0.045);
+      s.line(s.rectD(0.42, v + 0.1, 0.16, 0.08), true);
+    }
+    s.line(s.poly([[0.34, 0.46], [0.66, 0.46]], false), true);
+  }),
+  cauldron: draw((s) => {
+    for (const a of [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6]) s.dot(...polar(0.5, 0.5, 0.38, a), 0.06);
+    s.line(s.poly(arcPts(0.5, 0.5, 0.42, Math.PI - 0.35, Math.PI + 0.35, 4), false));
+    s.line(s.poly(arcPts(0.5, 0.5, 0.42, -0.35, 0.35, 4), false));
+    s.circle(0.5, 0.5, 0.34, `stroke-width="${f(s.sw * 1.4)}"`);
+    s.circle(0.5, 0.5, 0.25, `fill="${s.ink}" fill-opacity="0.35" ${s.thin()}`);
+    s.circle(0.42, 0.44, 0.06, s.thin()).circle(0.58, 0.56, 0.05, s.thin()).circle(0.56, 0.38, 0.04, s.thin());
+  }),
+  'summoning-circle': draw((s) => {
+    s.circle(1.5, 1.5, 1.36, `fill="none"`);
+    s.circle(1.5, 1.5, 1.16, `fill="none"`);
+    const star = Array.from({ length: 5 }, (_, i) => polar(1.5, 1.5, 1.16, -Math.PI / 2 + (i * 4 * Math.PI) / 5));
+    s.line(s.poly(star));
+    // runes entre les deux cercles, bougies aux pointes
+    for (let i = 0; i < 15; i++) {
+      const a = (i / 15) * 2 * Math.PI + 0.2;
+      s.line(s.poly([polar(1.5, 1.5, 1.2, a), polar(1.5, 1.5, 1.32, a + 0.06)], false), true);
+    }
+    for (let i = 0; i < 5; i++) {
+      const [u, v] = polar(1.5, 1.5, 1.16, -Math.PI / 2 + (i * 2 * Math.PI) / 5);
+      s.circle(u, v, 0.09);
+      s.dot(u, v, 0.045);
+    }
+  }),
+  telescope: draw((s) => {
+    // trépied fin sous une lunette épaisse, en diagonale
+    for (const a of [-Math.PI / 2 - 0.5, Math.PI / 6 + 0.3, (5 * Math.PI) / 6 - 0.2]) {
+      s.line(s.poly([[0.5, 0.5], polar(0.5, 0.5, 0.34, a)], false), true);
+      s.dot(...polar(0.5, 0.5, 0.34, a), 0.045);
+    }
+    const a = -Math.PI / 4, c = Math.cos(a), sn = Math.sin(a);
+    const at = (t: number, w: number): Pt => [0.5 + c * t - sn * w, 0.5 + sn * t + c * w];
+    s.path(s.poly([at(-0.4, 0.07), at(0.28, 0.12), at(0.28, -0.12), at(-0.4, -0.07)]));
+    s.path(s.poly([at(0.28, 0.15), at(0.42, 0.15), at(0.42, -0.15), at(0.28, -0.15)]), `fill="${s.ink}" fill-opacity="0.45"`);
+    s.path(s.poly([at(-0.44, 0.06), at(-0.36, 0.06), at(-0.36, -0.06), at(-0.44, -0.06)]), `fill="${s.ink}" fill-opacity="0.45"`);
+    s.line(s.poly([at(0, 0.1), at(0, -0.1)], false), true);
+    s.dot(0.5, 0.5, 0.05);
+  }),
+  minecart: draw((s) => {
+    for (const [u, v] of [[0.08, 0.22], [0.8, 0.22], [0.08, 0.64], [0.8, 0.64]] as const) s.path(s.rectD(u, v, 0.12, 0.16), `fill="${s.ink}" fill-opacity="0.6"`);
+    s.path(s.rectD(0.18, 0.12, 0.64, 0.76), `stroke-width="${f(s.sw * 1.3)}"`);
+    s.line(s.rectD(0.27, 0.21, 0.46, 0.58), true);
+    s.path(s.poly([[0.32, 0.34], [0.46, 0.28], [0.52, 0.42], [0.38, 0.48]]), `fill="${s.ink}" fill-opacity="0.35" ${s.thin()}`);
+    s.path(s.poly([[0.52, 0.5], [0.66, 0.46], [0.68, 0.62], [0.54, 0.66]]), `fill="${s.ink}" fill-opacity="0.35" ${s.thin()}`);
+    s.path(s.poly([[0.32, 0.56], [0.44, 0.56], [0.44, 0.7], [0.32, 0.7]]), `fill="${s.ink}" fill-opacity="0.35" ${s.thin()}`);
+  }),
+  ore: draw((s) => {
+    s.tone(s.blobD([[0.14, 0.4], [0.42, 0.12], [0.8, 0.24], [0.9, 0.62], [0.6, 0.9], [0.18, 0.78]]), 0.12);
+    const stones: Pt[][] = [
+      [[0.22, 0.36], [0.42, 0.24], [0.54, 0.4], [0.4, 0.54], [0.22, 0.5]],
+      [[0.54, 0.26], [0.74, 0.3], [0.78, 0.5], [0.58, 0.52]],
+      [[0.26, 0.58], [0.46, 0.56], [0.52, 0.76], [0.3, 0.8]],
+      [[0.56, 0.58], [0.8, 0.6], [0.72, 0.8], [0.54, 0.78]],
+    ];
+    for (const st of stones) s.path(s.poly(st));
+    // pépites à l'encre
+    for (const [u, v] of [[0.36, 0.4], [0.66, 0.4], [0.4, 0.68], [0.66, 0.68]] as const) {
+      s.path(s.poly([[u, v - 0.06], [u + 0.05, v], [u, v + 0.06], [u - 0.05, v]]), `fill="${s.ink}" stroke="none"`);
+    }
+  }),
+  'tool-rack': draw((s) => {
+    s.path(s.rectD(0.1, 0.16, 1.8, 0.18));
+    // pioche
+    s.line(s.poly([[0.42, 0.34], [0.42, 0.9]], false));
+    s.path(`M${s.pt(0.16, 0.56)}Q${s.pt(0.42, 0.4)} ${s.pt(0.68, 0.56)}L${s.pt(0.66, 0.62)}Q${s.pt(0.42, 0.5)} ${s.pt(0.18, 0.62)}Z`);
+    // pelle
+    s.line(s.poly([[1, 0.34], [1, 0.62]], false));
+    s.path(`M${s.pt(0.88, 0.62)}L${s.pt(1.12, 0.62)}L${s.pt(1.12, 0.8)}Q${s.pt(1, 0.96)} ${s.pt(0.88, 0.8)}Z`);
+    // marteau
+    s.line(s.poly([[1.56, 0.34], [1.56, 0.9]], false));
+    s.path(s.rectD(1.4, 0.62, 0.32, 0.16), `fill="${s.ink}" fill-opacity="0.6"`);
+  }),
+  tree: draw((s) => {
+    // couronne festonnée aux lobes inégaux (fixes), petit feston intérieur
+    const lobes = TREE_LOBES.length;
+    const at = (i: number) => polar(0.5, 0.5, 0.36 + TREE_LOBES[i % lobes]! * 0.4, (i / lobes) * 2 * Math.PI);
+    let d = `M${s.pt(...at(0))}`;
+    for (let i = 0; i < lobes; i++) {
+      d += `Q${s.pt(...polar(0.5, 0.5, 0.47 + TREE_LOBES[i]!, ((i + 0.5) / lobes) * 2 * Math.PI))} ${s.pt(...at(i + 1))}`;
+    }
+    s.path(d + 'Z', `fill="${s.ink}" fill-opacity="0.15"`);
+    // houppier intérieur, décentré : un petit feston fermé
+    const inner = (i: number) => polar(0.46, 0.46, 0.17, (i / 6) * 2 * Math.PI + 0.3);
+    let e = `M${s.pt(...inner(0))}`;
+    for (let i = 0; i < 6; i++) e += `Q${s.pt(...polar(0.46, 0.46, 0.25, ((i + 0.5) / 6) * 2 * Math.PI + 0.3))} ${s.pt(...inner(i + 1))}`;
+    s.line(e + 'Z', true);
+  }),
+  fountain: draw((s) => {
+    s.circle(1, 1, 0.88, `stroke-width="${f(s.sw * 1.3)}"`);
+    s.circle(1, 1, 0.74, `fill="${s.ink}" fill-opacity="0.14" ${s.thin()}`);
+    for (const a of [0.5, 2.6, 4.6]) s.line(s.poly(arcPts(1, 1, 0.56, a, a + 0.9, 5), false), true);
+    s.circle(1, 1, 0.3);
+    s.circle(1, 1, 0.18, `fill="${s.ink}" fill-opacity="0.25" ${s.thin()}`);
+    s.dot(1, 1, 0.06);
+  }),
+  'round-table': draw((s) => {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * 2 * Math.PI + Math.PI / 8;
+      s.path(s.poly(turnedRect(...polar(1.5, 1.5, 1.2, a), 0.24, 0.36, a)));
+    }
+    s.circle(1.5, 1.5, 0.94);
+    s.circle(1.5, 1.5, 0.8, s.thin());
   }),
 };
