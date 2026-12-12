@@ -1,0 +1,347 @@
+import { pointKey, type Point, type Rect } from '../core/geometry';
+import type { Level, Room } from '../core/model';
+import { Rng } from '../core/rng';
+import { shapeBounds, shapeCells } from '../core/shapes';
+import { buildGeometry } from '../render/geometry';
+import { labelRect } from '../render/parts/labels';
+import { pillarCenters } from '../render/parts/pillars';
+import { floorOwners, openingsOf } from './openings';
+import type { PropId, RecipeItem, Theme } from './types';
+
+/** Part des cases libres couverte par les objets, hors éléments `fill` (spec §6.1). */
+export const DECOR_DENSITY = 0.25;
+
+type Rot = 0 | 90 | 180 | 270;
+
+/**
+ * Objet posé, en coordonnées de cases : `(x, y)` est le coin haut gauche de l'empreinte posée, `w × h` sa
+ * taille après rotation. `rot` est la rotation horaire du symbole, dessiné par défaut dos au mur nord
+ * (face au sud) : 0 dos au nord, 90 dos à l'est, 180 dos au sud, 270 dos à l'ouest.
+ */
+export interface PlacedProp {
+  prop: PropId;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot: Rot;
+  roomId: number;
+}
+
+/**
+ * Empreinte de chaque objet du catalogue, à la rotation 0 : `w` le long du mur (ou de la rangée), `h` en
+ * profondeur ; `smaller` : variante essayée quand l'empreinte ne tient pas.
+ */
+export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: PropId }> = {
+  altar: { w: 2, h: 1 },
+  anvil: { w: 1, h: 1 },
+  barrel: { w: 1, h: 1 },
+  bedroll: { w: 1, h: 2 },
+  bones: { w: 1, h: 1 },
+  candles: { w: 1, h: 1 },
+  carcass: { w: 2, h: 1, smaller: 'bones' },
+  'cell-bars': { w: 2, h: 2 },
+  chains: { w: 1, h: 1 },
+  chest: { w: 1, h: 1 },
+  coffin: { w: 1, h: 2 },
+  coins: { w: 2, h: 2, smaller: 'coin-pile' },
+  'coin-pile': { w: 1, h: 1 },
+  crate: { w: 1, h: 1 },
+  eggs: { w: 1, h: 1 },
+  forge: { w: 2, h: 1 },
+  grate: { w: 1, h: 1 },
+  refuse: { w: 1, h: 1 },
+  sarcophagus: { w: 1, h: 2, smaller: 'coffin' },
+  scorch: { w: 2, h: 2 },
+  shelf: { w: 2, h: 1 },
+  skull: { w: 1, h: 1 },
+  statue: { w: 1, h: 1 },
+  table: { w: 3, h: 1 },
+  'table-benches': { w: 3, h: 3, smaller: 'table' },
+  throne: { w: 1, h: 1 },
+  urn: { w: 1, h: 1 },
+  valve: { w: 1, h: 1 },
+  'weapon-rack': { w: 2, h: 1 },
+};
+
+/** Seule la grille d'égout se pose dans l'eau. */
+const WATER_PROPS: ReadonlySet<PropId> = new Set(['grate']);
+const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+const SIDE_VEC = { n: [0, -1], e: [1, 0], s: [0, 1], w: [-1, 0] } as const;
+/** Rotation d'un objet dos au mur de ce côté. */
+const SIDE_ROT = { n: 0, e: 90, s: 180, w: 270 } as const;
+
+interface Candidate extends Rect {
+  rot: Rot;
+}
+
+const oriented = (prop: PropId, rot: Rot): { w: number; h: number } => {
+  const fp = PROP_FOOTPRINT[prop]!;
+  return rot === 90 || rot === 270 ? { w: fp.h, h: fp.w } : { w: fp.w, h: fp.h };
+};
+
+const rectCellsOf = (r: Rect): Point[] => {
+  const out: Point[] = [];
+  for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) out.push({ x, y });
+  return out;
+};
+
+/** Placeur d'une salle : cases libres, allée de circulation, densité. */
+class RoomPlacer {
+  readonly out: PlacedProp[] = [];
+  private readonly cells: Point[];
+  /** Cases entières de la salle (ni partielles ni hors salle) : le reste compte comme paroi. */
+  private readonly full: Set<string>;
+  private readonly free: Set<string>;
+  private readonly wetFree: Set<string>;
+  private readonly occupied = new Set<string>();
+  private readonly openings: Point[];
+  private readonly pass: Set<string>;
+  private readonly components: number;
+  private readonly bounds: Rect;
+  readonly freeCount: number;
+  /** Cases couvertes par les objets hors éléments `fill`. */
+  covered = 0;
+  /** L'élément en cours compte-t-il dans la densité ? */
+  countsCover = true;
+
+  constructor(
+    level: Level,
+    private readonly room: Room,
+    private readonly rng: Rng,
+    partial: ReadonlySet<string>,
+    owners: ReadonlyMap<string, number>,
+    pillars: boolean,
+    water: ReadonlySet<string>,
+  ) {
+    this.cells = shapeCells(room.shape);
+    this.bounds = shapeBounds(room.shape);
+    this.full = new Set(this.cells.map(pointKey).filter((k) => !partial.has(k)));
+    this.openings = openingsOf(room, owners);
+    const blocked = new Set<string>();
+    for (const o of this.openings) {
+      blocked.add(pointKey(o));
+      for (const [dx, dy] of N4) blocked.add(pointKey({ x: o.x + dx, y: o.y + dy }));
+    }
+    const lr = labelRect(room);
+    for (const c of this.cells) {
+      if (c.x < lr.x + lr.w + 0.5 && c.x + 1 > lr.x - 0.5 && c.y < lr.y + lr.h + 0.5 && c.y + 1 > lr.y - 0.5) blocked.add(pointKey(c));
+    }
+    const pillarCells = new Set<string>();
+    if (pillars) {
+      for (const [cx, cy] of pillarCenters(room, level)) {
+        for (const x of [Math.floor(cx - 0.25), Math.floor(cx + 0.25)]) {
+          for (const y of [Math.floor(cy - 0.25), Math.floor(cy + 0.25)]) pillarCells.add(pointKey({ x, y }));
+        }
+      }
+    }
+    this.free = new Set();
+    this.wetFree = new Set();
+    for (const k of this.full) {
+      if (blocked.has(k) || pillarCells.has(k)) continue;
+      (water.has(k) ? this.wetFree : this.free).add(k);
+    }
+    this.freeCount = this.free.size;
+    const openingKeys = new Set(this.openings.map(pointKey));
+    this.pass = new Set(this.cells.map(pointKey).filter((k) => !pillarCells.has(k) && (!partial.has(k) || openingKeys.has(k))));
+    this.components = this.openingComponents();
+  }
+
+  /** Nombre de composantes de cases praticables qui contiennent une ouverture. */
+  private openingComponents(): number {
+    const seen = new Set<string>();
+    let n = 0;
+    for (const o of this.openings) {
+      const k0 = pointKey(o);
+      if (seen.has(k0) || !this.pass.has(k0)) continue;
+      n++;
+      seen.add(k0);
+      const stack = [o];
+      while (stack.length > 0) {
+        const c = stack.pop()!;
+        for (const [dx, dy] of N4) {
+          const q = { x: c.x + dx, y: c.y + dy }, k = pointKey(q);
+          if (this.pass.has(k) && !seen.has(k)) { seen.add(k); stack.push(q); }
+        }
+      }
+    }
+    return n;
+  }
+
+  private isWall(x: number, y: number): boolean {
+    return !this.full.has(`${x},${y}`);
+  }
+
+  /** Pose l'objet si son empreinte est libre et ne sépare aucune ouverture des autres. */
+  tryPlace(prop: PropId, c: Candidate): boolean {
+    const keys = rectCellsOf(c).map(pointKey);
+    const wetOk = WATER_PROPS.has(prop);
+    if (!keys.every((k) => !this.occupied.has(k) && (this.free.has(k) || (wetOk && this.wetFree.has(k))))) return false;
+    if (this.openings.length > 1) {
+      for (const k of keys) this.pass.delete(k);
+      if (this.openingComponents() > this.components) {
+        for (const k of keys) this.pass.add(k);
+        return false;
+      }
+    } else {
+      for (const k of keys) this.pass.delete(k);
+    }
+    for (const k of keys) this.occupied.add(k);
+    if (this.countsCover) this.covered += c.w * c.h;
+    this.out.push({ prop, x: c.x, y: c.y, w: c.w, h: c.h, rot: c.rot, roomId: this.room.id });
+    return true;
+  }
+
+  /** `wall` : dos à la paroi, toute l'arrière de l'empreinte contre elle ; ordre tiré au sort. */
+  wallCandidates(prop: PropId): Candidate[] {
+    const out: Candidate[] = [];
+    for (const c of this.cells) {
+      if (!this.free.has(pointKey(c)) && !this.wetFree.has(pointKey(c))) continue;
+      for (const side of ['n', 'e', 's', 'w'] as const) {
+        const [dx, dy] = SIDE_VEC[side];
+        if (!this.isWall(c.x + dx, c.y + dy)) continue;
+        const rot = SIDE_ROT[side];
+        const { w, h } = oriented(prop, rot);
+        const x = side === 'e' ? c.x - w + 1 : c.x;
+        const y = side === 's' ? c.y - h + 1 : c.y;
+        const r = { x, y, w, h, rot };
+        const back = rectCellsOf(r).filter((p) => (dx !== 0 ? p.x === c.x : p.y === c.y));
+        if (back.every((p) => this.isWall(p.x + dx, p.y + dy))) out.push(r);
+      }
+    }
+    return this.rng.shuffle(out);
+  }
+
+  /** `corner` : un coin de l'empreinte dans un angle convexe (deux parois perpendiculaires). */
+  cornerCandidates(prop: PropId): Candidate[] {
+    const out: Candidate[] = [];
+    for (const c of this.cells) {
+      for (const v of ['n', 's'] as const) {
+        for (const hz of ['w', 'e'] as const) {
+          if (!this.isWall(c.x, c.y + SIDE_VEC[v][1]) || !this.isWall(c.x + SIDE_VEC[hz][0], c.y)) continue;
+          const rot = SIDE_ROT[v];
+          const { w, h } = oriented(prop, rot);
+          out.push({ x: hz === 'e' ? c.x - w + 1 : c.x, y: v === 's' ? c.y - h + 1 : c.y, w, h, rot });
+        }
+      }
+    }
+    return this.rng.shuffle(out);
+  }
+
+  /** `center` : au plus près du centre de gravité, le grand côté de l'objet suivant celui de la salle. */
+  centerCandidates(prop: PropId): Candidate[] {
+    const n = this.cells.length;
+    const gx = this.cells.reduce((s, c) => s + c.x + 0.5, 0) / n;
+    const gy = this.cells.reduce((s, c) => s + c.y + 0.5, 0) / n;
+    const fp = PROP_FOOTPRINT[prop]!;
+    const tall = this.bounds.h > this.bounds.w;
+    const main: Rot = (tall ? fp.w > fp.h : fp.h > fp.w) ? 90 : 0;
+    const rots: Rot[] = fp.w === fp.h ? [main] : [main, main === 0 ? 90 : 0];
+    const out: { c: Candidate; d: number; pref: number }[] = [];
+    rots.forEach((rot, pref) => {
+      const { w, h } = oriented(prop, rot);
+      for (const c of this.cells) {
+        out.push({ c: { x: c.x, y: c.y, w, h, rot }, d: Math.hypot(c.x + w / 2 - gx, c.y + h / 2 - gy), pref });
+      }
+    });
+    out.sort((a, b) => a.pref - b.pref || a.d - b.d || a.c.y - b.c.y || a.c.x - b.c.x);
+    return out.map((o) => o.c);
+  }
+
+  /** `scatter` : n'importe quelle case libre, rotation au hasard. */
+  scatterCandidates(prop: PropId): Candidate[] {
+    const rots: Rot[] = [0, 90, 180, 270];
+    return this.rng.shuffle(this.cells).map((c) => {
+      const rot = this.rng.pick(rots);
+      return { x: c.x, y: c.y, ...oriented(prop, rot), rot };
+    });
+  }
+
+  /**
+   * `row` : rangées parallèles au grand côté de la salle, une case d'allée entre deux rangées, objets côte à
+   * côte le long de la rangée. Renvoie le nombre d'objets posés (au plus `max`).
+   */
+  placeRows(prop: PropId, max: number, allowed: () => boolean): number {
+    const b = this.bounds;
+    const horizontal = b.w >= b.h;
+    const rot: Rot = horizontal ? 0 : 90;
+    const { w, h } = oriented(prop, rot);
+    const depth = horizontal ? h : w, step = horizontal ? w : h;
+    const [lo, hi] = horizontal ? [b.y, b.y + b.h] : [b.x, b.x + b.w];
+    const [alo, ahi] = horizontal ? [b.x, b.x + b.w] : [b.y, b.y + b.h];
+    let placed = 0;
+    for (let o = lo; o + depth <= hi && placed < max;) {
+      let inBand = 0;
+      for (let a = alo; a + step <= ahi && placed < max && allowed();) {
+        const c = horizontal ? { x: a, y: o, w, h, rot } : { x: o, y: a, w, h, rot };
+        if (this.tryPlace(prop, c)) { placed++; inBand++; a += step; } else a++;
+      }
+      o += inBand > 0 ? depth + 1 : 1;
+    }
+    return placed;
+  }
+
+  candidates(item: RecipeItem, prop: PropId): Candidate[] {
+    switch (item.rule) {
+      case 'wall': return this.wallCandidates(prop);
+      case 'corner': return this.cornerCandidates(prop);
+      case 'center': return this.centerCandidates(prop);
+      case 'scatter': return this.scatterCandidates(prop);
+      case 'row': return [];
+    }
+  }
+}
+
+/**
+ * Décor d'un niveau (spec §6.1) : chaque salle reçoit les objets de la recette de sa fonction, éléments
+ * traités dans l'ordre, sur le sous-flux `fork('decor').fork('room-<id>')`. Les objets évitent les cases
+ * partielles, les ouvertures et leurs voisines, le cartouche (marge d'une demi-case), les piliers des salles
+ * `pillarRooms` et l'eau (sauf la grille d'égout) ; ils laissent les ouvertures reliées entre elles. La pose
+ * s'arrête à `DECOR_DENSITY` des cases libres, sauf pour les éléments `fill`. Une empreinte qui ne tient pas
+ * est remplacée par sa variante `smaller`, sinon omise. `partial` : cases partielles du niveau
+ * (`buildGeometry(level).partialCells`), à passer si on les a déjà ; calculées sinon.
+ */
+export function placeDecor(
+  level: Level,
+  theme: Theme,
+  functions: ReadonlyMap<number, string>,
+  pillarRooms: readonly number[],
+  water: ReadonlySet<string>,
+  seed: string,
+  partial?: ReadonlySet<string>,
+): PlacedProp[] {
+  const decor = new Rng(seed).fork('decor');
+  let owners: Map<string, number> | null = null;
+  const out: PlacedProp[] = [];
+  for (const room of level.rooms) {
+    const fn = theme.functions.find((f) => f.id === functions.get(room.id));
+    if (!fn || fn.recipe.length === 0) continue;
+    partial ??= new Set(buildGeometry(level).partialCells.map(pointKey));
+    owners ??= floorOwners(level);
+    const rng = decor.fork(`room-${room.id}`);
+    const placer = new RoomPlacer(level, room, rng, partial, owners, pillarRooms.includes(room.id), water);
+    const dense = () => placer.covered >= DECOR_DENSITY * placer.freeCount;
+    for (const item of fn.recipe) {
+      const fill = item.count === 'fill';
+      const n = item.count === 'fill' ? Infinity : rng.int(item.count[0], item.count[1]);
+      const allowed = fill ? () => true : () => !dense();
+      placer.countsCover = !fill;
+      if (item.rule === 'row') {
+        let prop: PropId | undefined = item.prop;
+        while (prop !== undefined && placer.placeRows(prop, n, allowed) === 0) prop = PROP_FOOTPRINT[prop]!.smaller;
+      } else {
+        const lists = new Map<PropId, Candidate[]>();
+        const list = (p: PropId) => lists.get(p) ?? lists.set(p, placer.candidates(item, p)).get(p)!;
+        for (let k = 0; k < n && allowed(); k++) {
+          let ok = false;
+          for (let prop: PropId | undefined = item.prop; prop !== undefined && !ok; prop = PROP_FOOTPRINT[prop]!.smaller) {
+            ok = list(prop).some((c) => placer.tryPlace(prop!, c));
+          }
+          if (!ok) break;
+        }
+      }
+    }
+    out.push(...placer.out);
+  }
+  return out;
+}
