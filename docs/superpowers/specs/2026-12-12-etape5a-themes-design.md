@@ -12,7 +12,7 @@ L'utilisateur a validé les points suivants.
 - **Choix du thème :** le panneau propose Thème = Aucun ou l'un des 11 lieux, et État = l'un des 4 états. Par défaut, Aucun + Classique donne exactement le rendu actuel. Le thème et l'état sont enregistrés dans le lien.
 - **Le tracé ne change jamais :** même seed, mêmes salles, mêmes couloirs. Le décor a son propre tirage aléatoire. L'eau des égouts est dessinée sans changer les passages.
 - **Ce qu'on voit :** chaque salle porte les objets de sa fonction, placés selon des règles simples (le long des murs, en rangées, au centre, dans les angles). Les objets laissent libres les abords des portes et le numéro de la salle. Le nom de la fonction apparaît, par exemple « 3. Armurerie ». Les grottes et les zones de caverne reçoivent aussi des fonctions.
-- **Retouche au clic :** un clic fait défiler les fonctions possibles de la salle ; le décor suit, et le choix est enregistré dans le lien. On ne déplace pas les objets un par un.
+- **Retouche au clic :** un clic sur le numéro ouvre un menu des fonctions possibles de la salle ; le décor suit, et le choix est enregistré dans le lien. On ne déplace pas les objets un par un.
 - **Densité :** une seule densité, réglée à l'œil.
 
 **Approche retenue par l'utilisateur :** A, des fonctions attribuées au plan et des recettes de décor (§3).
@@ -183,10 +183,16 @@ Le plan lui-même (SVG, PNG pour VTT, plan dans le PDF) n'affiche **que les num�
 
 ## 8. Interaction
 
-- **Clic sur le numéro d'une salle (son cartouche)** : passe à la fonction suivante dans la liste complète du thème, sans doublon, en boucle. Après la dernière vient « Automatique », qui retire la retouche et rend la fonction attribuée par le tirage.
+- **Clic sur le numéro d'une salle (son cartouche)** : ouvre aussitôt un petit menu à côté du numéro (demande de l'utilisateur après la première version, où l'on faisait défiler les fonctions sans les voir) :
+  - en titre, « Salle 3 — Ossuaire » (la fonction affichée) ;
+  - « Automatique (Ossuaire) » en premier, avec entre parenthèses la fonction tirée ; le choisir retire la retouche ;
+  - puis toutes les fonctions du thème, sans doublon, dans l'ordre de la liste ; la fonction affichée est cochée ;
+  - un choix applique la retouche et ferme le menu ; Échap, un clic hors du menu, un nouveau rendu ou le défilement ferment le menu sans rien changer ;
+  - au clavier : flèches haut/bas, Entrée pour choisir.
 - **Clic ailleurs dans la salle** : bascule les piliers, comme aujourd'hui. Les objets évitent les cases des piliers.
 - **Thème = Aucun** : le cartouche n'est pas cliquable.
 - **Info-bulle du cartouche** : « 3. Armurerie — cliquer pour changer ».
+- **Survol du cartouche** : le curseur est une main et le cartouche est surligné, pour montrer qu'il est cliquable.
 - Les zones de caverne et les grottes reçoivent aussi le clic sur leur numéro. Elles ne proposent toujours pas de piliers.
 
 ## 9. Panneau
