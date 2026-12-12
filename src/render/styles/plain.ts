@@ -8,6 +8,7 @@ export const plainStyle: RenderStyle = {
   id: 'plain',
   palette: { ink: '#000000', paper: '#ffffff', rock: '#e4e4e4', grid: '#555555' },
   wall: { width: 0.15, jitter: 0 },
+  decorStroke: 0.05,
   layers(ctx) {
     const { geom } = ctx;
     const band = rockCellsAt(geom, 1);

@@ -27,9 +27,11 @@ export interface RenderStyle {
   palette: StylePalette;
   /** Murs : épaisseur et amplitude du décalage des sommets (en cases). */
   wall: { width: number; jitter: number };
+  /** Épaisseur du trait des objets du décor (5a), en cases. */
+  decorStroke: number;
   /** Calques sous le sol (roche grisée, hachures, aplats…). */
   layers(ctx: StyleContext): string;
-  /** Dessiné après la grille, avant les murs (débris). */
+  /** Dessiné après la grille, avant les murs (débris) ; lit `options.state` (rien en Épuré). */
   overlay?(ctx: StyleContext): string;
 }
 

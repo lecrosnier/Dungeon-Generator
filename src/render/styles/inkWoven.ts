@@ -1,4 +1,4 @@
-import { debrisSvg } from '../parts/debris';
+import { debrisFactor, debrisSvg } from '../parts/debris';
 import { rockCells, wovenHatchD } from '../parts/hatching';
 import { rockToneSvg } from '../parts/rockTone';
 import { HATCH_INK } from './inkChaotic';
@@ -9,6 +9,7 @@ export const inkWoven: RenderStyle = {
   id: 'ink-woven',
   palette: { ink: '#000000', paper: '#ffffff', rock: '#c9c9c9', grid: '#444444' },
   wall: { width: 0.3, jitter: 0.09 },
+  decorStroke: 0.06,
   layers(ctx) {
     const cells = rockCells(ctx.geom, 'ink-woven', ctx.rng.fork('rock'));
     const tone = ctx.options.rockTone ? rockToneSvg(cells) : '';
@@ -17,6 +18,6 @@ export const inkWoven: RenderStyle = {
     return tone + hatch;
   },
   overlay(ctx) {
-    return debrisSvg(ctx.level, ctx.geom, ctx.rng.fork('debris'), HATCH_INK);
+    return ctx.options.state === 'bare' ? '' : debrisSvg(ctx.level, ctx.geom, ctx.rng.fork('debris'), HATCH_INK, debrisFactor(ctx.options.state));
   },
 };

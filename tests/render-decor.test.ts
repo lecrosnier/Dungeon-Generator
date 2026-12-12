@@ -1,0 +1,143 @@
+import { expect, test } from 'vitest';
+import { pointKey } from '../src/core/geometry';
+import { normalizeParams } from '../src/core/params';
+import type { Retouches } from '../src/core/retouches';
+import { THEME_IDS, type StateId } from '../src/decor/ids';
+import { PROP_FOOTPRINT } from '../src/decor/place';
+import { getTheme } from '../src/decor/themes';
+import { roomPages } from '../src/export/pages';
+import { generate } from '../src/gen/generate';
+import { SYMBOLS } from '../src/render/decor/symbols';
+import { buildGeometry } from '../src/render/geometry';
+import { normalizeRender, STYLE_IDS, type RenderOptions } from '../src/render/options';
+import { decorLayout, decorSvg } from '../src/render/parts/decor';
+import { roomHasPillars } from '../src/render/parts/pillars';
+import { getStyle } from '../src/render/styles';
+import { renderLevel } from '../src/render/svg';
+
+const params = normalizeParams({ seed: 'decor', roomCount: 20, roomShapes: 'varied' });
+const level = generate(params).levels[0]!;
+const seed = params.seed;
+const pillars = level.rooms.filter((r) => roomHasPillars(r, level)).map((r) => r.id).filter((id) => id % 2 === 0);
+const retouches: Retouches = { pillars, doors: new Map() };
+const render = (o: Partial<RenderOptions>, floorFilter?: ReadonlySet<string>) =>
+  renderLevel(level, seed, normalizeRender(o), { retouches, floorFilter });
+/** Retire les lignes du décor et de l'eau (une partie du rendu par ligne). */
+const withoutDecor = (svg: string) =>
+  svg.split('\n').filter((l) => !l.includes('class="decor"') && !l.includes('class="water"')).join('\n');
+
+test('th=crypt ajoute le décor, th=sewer ajoute l\'eau', () => {
+  expect(render({ theme: 'none' })).not.toContain('class="decor"');
+  expect(render({ theme: 'crypt' })).toContain('<g class="decor"');
+  const sewer = render({ theme: 'sewer' });
+  expect(sewer).toContain('<g class="water"');
+  expect(render({ theme: 'crypt' })).not.toContain('class="water"');
+});
+
+test('ordre de dessin : limites de zone, eau, débris, piliers, décor, barricades, murs', () => {
+  const svg = render({ theme: 'sewer', style: 'ink-woven' });
+  const at = (s: string) => svg.indexOf(s);
+  expect(at('class="water"')).toBeGreaterThan(at('class="floor"'));
+  expect(at('class="water"')).toBeLessThan(at('class="debris"'));
+  expect(at('class="debris"')).toBeLessThan(at('class="pillars"'));
+  expect(at('class="pillars"')).toBeLessThan(at('class="decor"'));
+  expect(at('class="decor"')).toBeLessThan(at('class="walls"'));
+});
+
+test('Épuré : ni débris, ni décor, ni eau', () => {
+  for (const theme of ['none', ...THEME_IDS] as const) {
+    const svg = render({ theme, state: 'bare', style: 'ink-woven' });
+    expect(svg).not.toContain('class="debris"');
+    expect(svg).not.toContain('class="decor"');
+    expect(svg).not.toContain('class="water"');
+  }
+  expect(render({ state: 'bare', style: 'ink-chaotic' })).not.toContain('class="debris"');
+  expect(render({ state: 'classic', style: 'ink-woven' })).toContain('class="debris"');
+});
+
+test('À l\'abandon : débris deux fois plus nombreux (environ)', () => {
+  const count = (state: StateId) => {
+    const debris = /<g class="debris"[^>]*>(.*?)<\/g>/.exec(render({ state, style: 'ink-woven' }))![1]!;
+    return (debris.match(/<circle/g) ?? []).length;
+  };
+  const classic = count('classic'), ruined = count('ruined');
+  expect(ruined).toBeGreaterThan(classic * 1.6);
+  expect(ruined).toBeLessThan(classic * 2.4);
+});
+
+test('décor et eau découpés au sol ; aucun objet hors d\'une case de sol', () => {
+  for (const theme of THEME_IDS) {
+    const svg = render({ theme });
+    expect(svg).toMatch(/<clipPath id="decor-clip"><path d="[^"]+"\/><\/clipPath>/);
+    expect(svg).toMatch(/<g class="decor" clip-path="url\(#decor-clip\)"/);
+    if (theme === 'sewer') expect(svg).toMatch(/<g class="water" clip-path="url\(#decor-clip\)"/);
+    const geom = buildGeometry(level);
+    const { props } = decorLayout(level, normalizeRender({ theme }), seed, { pillars, functionOverrides: new Map(), geom });
+    expect(props.length).toBeGreaterThan(0);
+    for (const p of props) {
+      expect(geom.isFloor(Math.floor(p.x + p.w / 2), Math.floor(p.y + p.h / 2)), `${theme} ${p.prop}`).toBe(true);
+    }
+  }
+});
+
+test('tirages isolés : sans décor ni eau, le SVG est celui de Thème = Aucun', () => {
+  for (const style of STYLE_IDS) {
+    for (const state of ['classic', 'ruined'] as const) {
+      const none = render({ style, state, theme: 'none' });
+      for (const theme of THEME_IDS) expect(withoutDecor(render({ style, state, theme })), `${style}/${state}/${theme}`).toBe(none);
+    }
+  }
+});
+
+test('couverture : chaque objet du catalogue et des recettes a un symbole', () => {
+  const used = new Set(THEME_IDS.flatMap((t) => getTheme(t).functions.flatMap((f) => f.recipe.map((r) => r.prop))));
+  for (const id of [...Object.keys(PROP_FOOTPRINT), ...used]) expect(SYMBOLS[id], id).toBeTypeOf('function');
+});
+
+test('symboles : nombres à 2 décimales, rendu à toutes les rotations, sans remplissage noir en Plan bleu', () => {
+  const bp = getStyle('blueprint').palette;
+  for (const [id, draw] of Object.entries(SYMBOLS)) {
+    const fp = PROP_FOOTPRINT[id]!;
+    for (const rot of [0, 90, 180, 270] as const) {
+      const [w, h] = rot % 180 === 0 ? [fp.w, fp.h] : [fp.h, fp.w];
+      const svg = draw({ prop: id, x: 3, y: 4, w, h, rot, roomId: 0 }, bp.ink, bp.paper, 0.05, null);
+      expect(svg.length, id).toBeGreaterThan(0);
+      expect(svg, id).not.toMatch(/\d\.\d{3}/);
+      expect(svg, id).not.toMatch(/#000|black/);
+    }
+  }
+});
+
+test('déterminisme : même requête, même SVG', () => {
+  for (const theme of THEME_IDS) expect(render({ theme })).toBe(render({ theme }));
+});
+
+test('page par salle : seuls les objets et l\'eau des cases filtrées', () => {
+  const page = roomPages(level, 'a4', 10, true).find((p) => p.floorFilter)!;
+  const filter = page.floorFilter!;
+  let shown = 0;
+  for (const theme of THEME_IDS) {
+    const opts = normalizeRender({ theme });
+    const geom = buildGeometry(level, filter);
+    const full = decorLayout(level, opts, seed, { pillars, functionOverrides: new Map(), geom: buildGeometry(level) });
+    const part = decorLayout(level, opts, seed, { pillars, functionOverrides: new Map(), geom, floorFilter: filter });
+    const inFilter = (p: { x: number; y: number; w: number; h: number }) => {
+      for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) if (!filter.has(pointKey({ x, y }))) return false;
+      return true;
+    };
+    expect(part.props).toEqual(full.props.filter(inFilter));
+    shown += part.props.length;
+    expect([...part.water].sort()).toEqual([...full.water].filter((k) => filter.has(k)).sort());
+    const style = getStyle('ink-woven');
+    const svg = decorSvg(level, opts, seed, { pillars, functionOverrides: new Map(), palette: style.palette, style, geom, floorFilter: filter });
+    expect(svg.props === '').toBe(part.props.length === 0);
+  }
+  expect(shown).toBeGreaterThan(0);
+});
+
+test('Thème = Aucun, État = Classique : chaînes vides', () => {
+  const style = getStyle('plain');
+  const geom = buildGeometry(level);
+  expect(decorSvg(level, normalizeRender({}), seed, { pillars, functionOverrides: new Map(), palette: style.palette, style, geom }))
+    .toEqual({ water: '', props: '' });
+});

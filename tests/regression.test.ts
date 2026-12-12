@@ -138,3 +138,35 @@ test('empreintes des pages de salle (masquées ou non) et du rendu masqué', () 
     ]
   `);
 });
+
+// 5a : avec Thème = Aucun et État = Classique, le rendu ne change pas (empreintes figées avant le décor).
+test('5a : none+classic inchangé', () => {
+  const prints = ['a', 'b', 'c', 'grand', 'centre'].flatMap((seed) => {
+    const level = generate(normalizeParams({ seed, roomCount: 16, roomShapes: 'mixed' })).levels[0]!;
+    return STYLE_IDS.map((style) => `${seed}/${style} ${fp(renderLevel(level, seed, normalizeRender({ style, theme: 'none', state: 'classic' }), { retouches: { pillars: level.rooms.map((r) => r.id), doors: new Map() } }))}`);
+  });
+  expect(prints).toMatchInlineSnapshot(`
+    [
+      "a/ink-woven 8c348c5cea31547efdd009e33eabb34c",
+      "a/ink-chaotic 5e240261cc283fe3bc408e57367aaa3a",
+      "a/plain 101d707536b187aa435f1b1e222a8801",
+      "a/blueprint f3c949afe53b4b9f801afe2b7800a6e9",
+      "b/ink-woven 1a1f34d285ff28a9b9a02c1b4dc1c1ef",
+      "b/ink-chaotic 953fd00cfc84dff2ec34fbbffd49a0d5",
+      "b/plain 153f5cf1d0e547e7563829a6d347ece2",
+      "b/blueprint 4c481e34d2656480de589aa9d59b12ff",
+      "c/ink-woven 3d911d2e09bb4b1e8a6358c5cfeee99f",
+      "c/ink-chaotic 39027ecdef623edf1ed6a3605bb1ccb7",
+      "c/plain 908248f43d46887665ad6c1359e6537f",
+      "c/blueprint f42020d18e4817871ee1c4508fd842e2",
+      "grand/ink-woven 0dcf1e9924d25aebf2d8b92244c93722",
+      "grand/ink-chaotic 10c0a6417dbed71af09ce2c578a78ba2",
+      "grand/plain 85c62081ec7dcf4193757c8683867d3e",
+      "grand/blueprint cb371d764c17c041cfec49ebc0f2ae28",
+      "centre/ink-woven 1d333e16de2b9d32a3a020257e21ca0e",
+      "centre/ink-chaotic 751fa81f158dc5692ef7a39c90d8885a",
+      "centre/plain b9ef9af25d475a300bdcfcec4a26dd08",
+      "centre/blueprint 931d101fb9adf24f2d9406820913bd63",
+    ]
+  `);
+});

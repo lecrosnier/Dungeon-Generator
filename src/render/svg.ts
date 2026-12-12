@@ -7,6 +7,7 @@ import { f } from './fmt';
 import { buildGeometry } from './geometry';
 import type { RenderOptions } from './options';
 import { barricadesSvg } from './parts/barricade';
+import { decorSvg } from './parts/decor';
 import { doorsSvg } from './parts/doors';
 import { floorPathD } from './parts/floor';
 import { gridSvg } from './parts/grid';
@@ -38,7 +39,8 @@ const DEFAULT_PX_PER_CELL = 26;
  * Rendu SVG d'un niveau. Tout le cadre est dessiné ; `view` ne change que le viewBox,
  * de sorte qu'une page recadrée montre exactement les mêmes traits que le plan entier.
  * Les retouches (`req.retouches`) changent le type des portes retouchées et ajoutent les piliers, après le sol,
- * la grille et les débris, avant les murs ; elles ne consomment aucun tirage.
+ * la grille et les débris, avant les murs ; elles ne consomment aucun tirage. Décor (5a, spec §6.4) : l'eau
+ * après les limites de zone et avant les débris, les objets après les piliers et avant les barricades.
  */
 export function renderLevel(source: Level, seed: string, options: RenderOptions, req: RenderRequest = {}): string {
   const level = req.retouches ? applyDoorRetouches(source, req.retouches) : source;
@@ -50,6 +52,15 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
   const fr = geom.frame;
   const view = req.view ?? fr;
   const px = req.pxPerCell ?? DEFAULT_PX_PER_CELL;
+  // décor du thème (5a) : ses tirages sont sur `fork('decor')`, hors des flux du rendu
+  const decor = decorSvg(level, options, seed, {
+    pillars: req.retouches?.pillars ?? [],
+    functionOverrides: new Map(),
+    geom,
+    palette,
+    style,
+    floorFilter: req.floorFilter,
+  });
 
   const font = req.embedFont
     ? `<style>@font-face{font-family:'${LABEL_FONT_FAMILY}';font-weight:800;src:url(data:font/ttf;base64,${LABEL_FONT_TTF_BASE64}) format('truetype');}</style>`
@@ -63,8 +74,10 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     options.zoneBounds === 'marked'
       ? zoneBoundariesSvg(level, geom, palette.ink, req.floorFilter, true)
       : zoneBoundariesSvg(level, geom, palette.grid, req.floorFilter),
+    decor.water,
     style.overlay?.(ctx) ?? '',
     req.retouches ? pillarsSvg(level, req.retouches.pillars, palette, req.floorFilter) : '',
+    decor.props,
     // planches des passages sous les murs, qui en cachent les bouts (3b §7.2)
     barricadesSvg(level, palette, req.floorFilter, style.wall),
     wallsPath(geom, base.fork('walls'), { ...style.wall, color: palette.ink }),
