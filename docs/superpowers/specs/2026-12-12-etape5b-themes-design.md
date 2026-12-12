@@ -129,6 +129,13 @@ Empreintes en cases (avant rotation) ; une variante plus petite quand l'empreint
 
 Règles de dessin de 5a §6.2 : coordonnées en cases, encre et trait du style, léger décalage en style encré, aucun détail sous 0,08 case, reconnaissables à 5 mm par case. Le gouffre est une tache d'encre pleine aux bords irréguliers (lisible comme un trou). Les variantes brisées de l'état À l'abandon existent déjà pour tonneau, caisse, statue, table et urne ; aucune nouvelle variante n'est exigée.
 
+## 5 bis. Corrections après la relecture finale (demande de l'utilisateur)
+
+- **Totem :** dessiné vu de dessus (base ronde, têtes ou ailes rayonnantes), lisible à toutes les rotations.
+- **Tas de minerai :** distinct des rochers et des gravats : pépites anguleuses pleines dans un petit tas, avec un éclat.
+- **Râtelier d'outils :** pioche et pelle reconnaissables (fer de pioche en croissant, pelle en feuille) sur une barre murale.
+- **Petites salles vides :** repli du placeur décrit dans la spec 5a §6.1. Il change le décor des seules salles qui étaient vides, y compris dans les 4 thèmes de 5a ; les empreintes figées sont mises à jour avec un commentaire.
+
 ## 6. Point d'arrêt
 
 Une fois les symboles dessinés : planche de tous les nouveaux objets dans les 4 styles, et le même plan dans chacun des 7 thèmes, montrés à l'utilisateur avant le menu et les exports.
