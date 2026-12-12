@@ -1,5 +1,5 @@
 import { paramsToQuery } from './core/params';
-import { cycleFunction } from './decor/names';
+import { functionMenu, setFunction } from './decor/names';
 import { cycleDoorRetouche, retouchesToQuery, togglePillars, type Retouches } from './core/retouches';
 import { getTheme } from './decor/themes';
 import { renderToQuery } from './render/options';
@@ -7,6 +7,7 @@ import { roomHasPillars } from './render/parts/pillars';
 import { t } from './i18n';
 import { tryComputeView, type View } from './ui/app';
 import { mountExportPanel } from './ui/exportPanel';
+import { closeFunctionMenu, openFunctionMenu } from './ui/functionMenu';
 import { mountPanel } from './ui/panel';
 import { randomSeed } from './ui/seed';
 import './style.css';
@@ -42,6 +43,7 @@ function show(result: View | { error: string }): void {
     showMessages([result.error]);
     return;
   }
+  closeFunctionMenu();
   current = result;
   history.replaceState(null, '', `?${result.query}`);
   preview!.innerHTML = result.svg;
@@ -57,21 +59,32 @@ function showRetouches(view: View, r: Retouches): void {
 
 // Clics dans l'aperçu (§6, §7.3, 3b §7.4) : une porte ou un emplacement de passage change de type (cycle de
 // passage ou de 3a selon `nextKindFor`), une salle taillée gagne ou perd ses piliers ; avec un thème, le numéro
-// d'une salle fait défiler sa fonction (5a §8).
+// d'une salle ouvre le menu de ses fonctions (5a §8).
 preview.addEventListener('click', (e) => {
-  const level = current?.dungeon.levels[0];
+  const view = current;
+  const level = view?.dungeon.levels[0];
   const target = e.target instanceof Element ? e.target.closest('[data-label-room], [data-door], [data-room]') : null;
-  if (!current || !level || !target) return;
+  if (!view || !level || !target) return;
   const label = target.getAttribute('data-label-room');
   const door = target.getAttribute('data-door');
   const room = target.getAttribute('data-room');
-  const theme = current.render.theme;
-  const next = label !== null
-    ? (theme === 'none' ? current.retouches : cycleFunction(current.retouches, level, getTheme(theme), current.params.seed, Number(label)))
-    : door !== null
-    ? cycleDoorRetouche(current.retouches, level, Number(door))
-    : room !== null ? togglePillars(current.retouches, level, Number(room), roomHasPillars) : current.retouches;
-  if (next !== current.retouches) showRetouches(current, next);
+  const theme = view.render.theme;
+  if (label !== null) {
+    if (theme === 'none') return;
+    const roomId = Number(label);
+    const menu = functionMenu(level, getTheme(theme), view.params.seed, view.retouches, roomId);
+    if (!menu) return;
+    openFunctionMenu(target, menu, (id) => {
+      // `current` peut avoir changé entre-temps : le menu se ferme à chaque rendu, donc c'est encore `view`.
+      const next = setFunction(view.retouches, level, roomId, id);
+      if (next !== view.retouches) showRetouches(view, next);
+    });
+    return;
+  }
+  const next = door !== null
+    ? cycleDoorRetouche(view.retouches, level, Number(door))
+    : room !== null ? togglePillars(view.retouches, level, Number(room), roomHasPillars) : view.retouches;
+  if (next !== view.retouches) showRetouches(view, next);
 });
 
 const initial = tryComputeView(location.search, randomSeed);

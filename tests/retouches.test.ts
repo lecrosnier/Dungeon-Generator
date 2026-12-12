@@ -6,7 +6,7 @@ import {
   retouchesFromQuery, retouchesToQuery, togglePillars,
   type Retouches,
 } from '../src/core/retouches';
-import { cycleFunction } from '../src/decor/names';
+import { functionMenu, setFunction } from '../src/decor/names';
 import { exportSvg } from '../src/export/svgFile';
 import { generate, hashDungeon } from '../src/gen/generate';
 import { normalizeRender } from '../src/render/options';
@@ -18,7 +18,7 @@ import { buildGeometry } from '../src/render/geometry';
 import { decorLayout } from '../src/render/parts/decor';
 import { shapeCells } from '../src/core/shapes';
 import { assignFunctions } from '../src/decor/assign';
-import { getTheme } from '../src/decor/themes';
+import { functionName, getTheme } from '../src/decor/themes';
 
 /**
  * Niveau fait main : salle 0 (6×6), salle 1 (4×4, trop petite), salle 2 (3×8, trop étroite), salle 3 (5×5) ;
@@ -425,58 +425,47 @@ test('fn sans thème ignoré', () => {
   expect(retouchesFromQuery(`fn=${lv.rooms[0]!.id}.${crypt.functions[0]!.id}`, lv).functions.size).toBe(0);
 });
 
-function walk(lv: Level, id: number): string[] {
-  let r = NO_RETOUCHES;
-  const seen: string[] = [];
-  for (let i = 0; i < 100; i++) {
-    r = cycleFunction(r, lv, crypt, 's', id);
-    const f = r.functions.get(id);
-    if (f === undefined) break;
-    seen.push(f);
-  }
-  expect(r.functions.size).toBe(0);
-  return seen;
-}
+test('setFunction : impose, retire (null), salle inconnue et rien à changer ⇒ même objet', () => {
+  const lv = fnLevel();
+  const id = lv.rooms[1]!.id;
+  const fid = crypt.functions[2]!.id;
+  const r = setFunction(NO_RETOUCHES, lv, id, fid);
+  expect(r.functions.get(id)).toBe(fid);
+  expect(setFunction(r, lv, id, fid)).toBe(r);
+  const back = setFunction(r, lv, id, null);
+  expect(back.functions.size).toBe(0);
+  expect(setFunction(NO_RETOUCHES, lv, id, null)).toBe(NO_RETOUCHES);
+  expect(setFunction(NO_RETOUCHES, lv, 9999, fid)).toBe(NO_RETOUCHES);
+});
 
-test('cycleFunction : parcourt toutes les fonctions en liste tournée puis revient à Automatique', () => {
+test('setFunction conserve piliers et portes', () => {
+  const lv = fnLevel();
+  const r0 = { pillars: [1], doors: new Map([[2, 'secret' as const]]), functions: new Map() };
+  const r = setFunction(r0, lv, lv.rooms[0]!.id, crypt.functions[0]!.id);
+  expect(r.pillars).toEqual([1]);
+  expect(r.doors.get(2)).toBe('secret');
+});
+
+test('functionMenu : titre, Automatique (tirée), fonctions uniques dans l\'ordre, affichée cochée', () => {
   const lv = fnLevel();
   const id = lv.rooms[1]!.id;
   const drawn = assignFunctions(lv, crypt, 's', new Map()).get(id)!;
   const ids = [...new Set(crypt.functions.map((f) => f.id))];
-  const i = ids.indexOf(drawn);
-  expect(walk(lv, id)).toEqual([...ids.slice(i + 1), ...ids.slice(0, i)]);
-  expect(cycleFunction(NO_RETOUCHES, lv, crypt, 's', 9999)).toBe(NO_RETOUCHES);
-});
-
-test('cycleFunction : une fonction tirée en fin de liste ne bloque plus le cycle', () => {
-  const lv = fnLevel();
-  const ids = [...new Set(crypt.functions.map((f) => f.id))];
-  const last = ids[ids.length - 1]!;
-  let found: number | undefined;
-  for (let k = 0; k < 400 && found === undefined; k++) {
-    const m = assignFunctions(lv, crypt, `s${k}`, new Map());
-    for (const [rid, fn] of m) if (fn === last) { found = rid; }
-    if (found !== undefined) {
-      const seen: string[] = [];
-      let r = NO_RETOUCHES;
-      for (let i = 0; i < 100; i++) {
-        r = cycleFunction(r, lv, crypt, `s${k}`, found);
-        const f = r.functions.get(found);
-        if (f === undefined) break;
-        seen.push(f);
-      }
-      expect(seen).toEqual(ids.slice(0, -1));
-    }
-  }
-  expect(found).toBeDefined();
-});
-
-test('cycleFunction conserve piliers et portes', () => {
-  const lv = fnLevel();
-  const r0 = { pillars: [1], doors: new Map([[2, 'secret' as const]]), functions: new Map() };
-  const r = cycleFunction(r0, lv, crypt, 's', lv.rooms[0]!.id);
-  expect(r.pillars).toEqual([1]);
-  expect(r.doors.get(2)).toBe('secret');
+  const m = functionMenu(lv, crypt, 's', NO_RETOUCHES, id)!;
+  expect(m.title).toBe(`Salle ${id} — ${functionName('crypt', drawn)}`);
+  expect(m.auto).toBe(`Automatique (${functionName('crypt', drawn)})`);
+  expect(m.drawn).toBe(drawn);
+  expect(m.shown).toBe(drawn);
+  expect(m.forced).toBe(false);
+  expect(m.items.map((i) => i.id)).toEqual(ids);
+  expect(m.items.map((i) => i.label)).toEqual(ids.map((f) => functionName('crypt', f)));
+  const other = ids.find((f) => f !== drawn)!;
+  const m2 = functionMenu(lv, crypt, 's', setFunction(NO_RETOUCHES, lv, id, other), id)!;
+  expect(m2.title).toBe(`Salle ${id} — ${functionName('crypt', other)}`);
+  expect(m2.auto).toBe(`Automatique (${functionName('crypt', drawn)})`);
+  expect(m2.shown).toBe(other);
+  expect(m2.forced).toBe(true);
+  expect(functionMenu(lv, crypt, 's', NO_RETOUCHES, 9999)).toBeNull();
 });
 
 test('computeView : th efface fn mais garde pil et dk ; et garde fn ; seed efface tout', () => {
@@ -510,7 +499,10 @@ test('décor : la salle retouchée change, les autres non', () => {
     shapeCells(lv.rooms.find((r) => r.id === id)!.shape).some((c) => c.x === p.x && c.y === p.y);
   const area = (r: (typeof lv.rooms)[number]) => shapeCells(r.shape).length;
   const id = [...lv.rooms].sort((a, b) => area(b) - area(a))[0]!.id;
-  const r = cycleFunction(NO_RETOUCHES, lv, crypt, 'fn-seed', id);
+  // la fonction qui suit la fonction tirée dans la liste (ce que donnait le premier clic avant le menu)
+  const ids = [...new Set(crypt.functions.map((f) => f.id))];
+  const drawn = assignFunctions(lv, crypt, 'fn-seed', new Map()).get(id)!;
+  const r = setFunction(NO_RETOUCHES, lv, id, ids[(ids.indexOf(drawn) + 1) % ids.length]!);
   expect(r.functions.has(id)).toBe(true);
   const before = layout(new Map()), after = layout(r.functions);
   expect(after.filter((p) => inRoom(id, p))).not.toEqual(before.filter((p) => inRoom(id, p)));
