@@ -172,6 +172,10 @@ test('5a : none+classic inchangé', () => {
 });
 
 // 5b : les 4 thèmes de 5a gardent exactement leur rendu (empreintes figées sur 650e3f0, avant les 7 thèmes).
+// Mises à jour avec le repli des petites salles (spec 5a §6.1, 5b §5 bis) : seules les petites salles qui
+// étaient vides ont changé, chacune reçoit un objet (salles 11 et 12 de « a » ; 8, sauf en égouts, et 12 de
+// « theme » ; 15 objets ajoutés en tout). Vérifié : les objets des autres salles sont identiques, et le SVG
+// ne gagne que les éléments de ces objets, sans autre ligne modifiée.
 test('5b : rendu des thèmes de 5a inchangé', () => {
   const prints = ['a', 'theme'].flatMap((seed) => {
     const level = generate(normalizeParams({ seed, roomCount: 12, roomShapes: 'varied' })).levels[0]!;
@@ -180,22 +184,22 @@ test('5b : rendu des thèmes de 5a inchangé', () => {
   });
   expect(prints).toMatchInlineSnapshot(`
     [
-      "a/crypt/ink-woven a829e7ee234a5fc3e6035cffd86afc48",
-      "a/crypt/plain 1e16a964e76dd8e13d0aacc17e157340",
-      "a/dwarf/ink-woven a544c7023d282f6ccd7cb3c65483ce56",
-      "a/dwarf/plain 7fc9836ae71a14ff015713050a53550d",
-      "a/sewer/ink-woven 303ba031c02a66ba36678273e9150040",
-      "a/sewer/plain 167fa1d84f47f605625abe64e1b93ed8",
-      "a/dragon/ink-woven 16b9ee9ea0189250af81963d70473ea2",
-      "a/dragon/plain 9f54f716190619b0b3dce61a14c493cb",
-      "theme/crypt/ink-woven b6073435f879e3ca98caef44533e7afc",
-      "theme/crypt/plain e998424ad9d5f7e7e2725fddca7eff1a",
-      "theme/dwarf/ink-woven 6714484d4794c7d64066ebd03aa9fd64",
-      "theme/dwarf/plain 9d07ea6d74f1710e0ea981fce7c7e20b",
-      "theme/sewer/ink-woven f43489c23f2aff45a5513d81bfea6377",
-      "theme/sewer/plain 22508c915e123679ada6a754b84b1e76",
-      "theme/dragon/ink-woven b37228f3d501ee5c593c819b1c519a1e",
-      "theme/dragon/plain 50cc388d9c3b3c949e663abca16fa9bc",
+      "a/crypt/ink-woven 8af252e7452172415e43421329a81f8e",
+      "a/crypt/plain c397edd23625c070dd69ffb185e4a26c",
+      "a/dwarf/ink-woven 8ab45af4498dcf59fb83cd71d0de3c2f",
+      "a/dwarf/plain d6e14f697cb4b844d09051010938789f",
+      "a/sewer/ink-woven 332293c30e734c07422756cdc2029d4d",
+      "a/sewer/plain fec148f757d493c202c234d15b86842e",
+      "a/dragon/ink-woven 08524738d5bdcc9c694aa8d1c5d27d83",
+      "a/dragon/plain 4e91eb536b6316ae29c091ae60b87edc",
+      "theme/crypt/ink-woven b20e28f710848ab874e40e6207020ec1",
+      "theme/crypt/plain 9e4c601178464406d8c22fb25c202ae4",
+      "theme/dwarf/ink-woven 1f9b55d2a62468512657bf62377f0fac",
+      "theme/dwarf/plain 911fb15d654d9e04d96ffbb9cba2994c",
+      "theme/sewer/ink-woven d56202ee8cd2afab2d0989380ab30479",
+      "theme/sewer/plain e263c943822e9995a42e59d00e0ffcea",
+      "theme/dragon/ink-woven ef222259db4d939f674bb8f90df305bf",
+      "theme/dragon/plain 3233620d3947e0301538f723761bec3f",
     ]
   `);
 });
