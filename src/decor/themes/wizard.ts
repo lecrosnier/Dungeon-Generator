@@ -35,7 +35,9 @@ export const wizard: Theme = {
       { prop: 'summoning-circle', rule: 'center', count: [1, 1] },
       { prop: 'candles', rule: 'corner', count: [2, 4] },
       { prop: 'brazier', rule: 'wall', count: [1, 2] },
-      { prop: 'skull', rule: 'scatter', count: [1, 2] },
+      { prop: 'bookshelf', rule: 'wall', count: [1, 2] },
+      { prop: 'candles', rule: 'scatter', count: [2, 3] },
+      { prop: 'skull', rule: 'scatter', count: [2, 3] },
     ] },
     { id: 'apartments', place: [], repeat: false, recipe: [
       { prop: 'bed', rule: 'wall', count: [1, 1] },
@@ -46,8 +48,8 @@ export const wizard: Theme = {
     { id: 'observatory', place: [], repeat: false, recipe: [
       { prop: 'telescope', rule: 'center', count: [1, 1] },
       { prop: 'desk', rule: 'wall', count: [1, 2] },
-      { prop: 'bookshelf', rule: 'wall', count: [1, 3] },
-      { prop: 'chest', rule: 'wall', count: [1, 1] },
+      { prop: 'bookshelf', rule: 'wall', count: [2, 4] },
+      { prop: 'chest', rule: 'wall', count: [1, 2] },
     ] },
     { id: 'vault', place: ['F', 'P'], repeat: false, recipe: [
       { prop: 'chest', rule: 'wall', count: [3, 5] },

@@ -229,13 +229,13 @@ Marqueurs : E près de l'entrée, F au fond, G la plus grande salle, P une petit
 **Thèmes de 5a, avec leurs recettes indicatives :**
 
 - **Crypte** (`crypt`) :
-  - chapelle d'entrée (E) : autel, bougies ;
+  - chapelle d'entrée (E) : autel au centre, braseros aux angles, bougies en semis ;
   - ossuaire\* : ossements et crânes contre les murs ;
   - caveaux\* (P) : cercueils contre les murs ;
   - salle d'embaumement : table, urnes ;
   - salle des offrandes : urnes, bougies, coffre ;
   - nécropole (G) : rangées de sarcophages ;
-  - tombeau du seigneur (F) : un sarcophage au centre, statues aux angles ;
+  - tombeau du seigneur (F) : un sarcophage au centre, statues aux angles, urnes contre les murs, bougies en semis ;
   - trésor funéraire (F, P) : coffres, urnes.
 - **Forteresse naine** (`dwarf`) :
   - salle des gardes (E) : table, tonneau ;
@@ -247,8 +247,8 @@ Marqueurs : E près de l'entrée, F au fond, G la plus grande salle, P une petit
   - entrepôt\* : tonneaux et caisses ;
   - brasserie : grands tonneaux ;
   - cuisine : table, tonneaux ;
-  - chapelle des ancêtres : statues, autel ;
-  - salle du trône (F) : trône au centre, statues ;
+  - chapelle des ancêtres : statues, autel, braseros aux angles, bougies en semis ;
+  - salle du trône (F) : trône au centre, braseros aux angles, statues, 1 ou 2 coffres contre les murs ;
   - trésor (F, P) : coffres, tas de pièces.
 - **Égouts inondés** (`sewer`) :
   - déversoir (E) : grille ;
@@ -266,6 +266,8 @@ Marqueurs : E près de l'entrée, F au fond, G la plus grande salle, P une petit
   - réserve de proies : carcasses, chaînes ;
   - couvée : œufs ;
   - trésor du dragon (G, F) : tas de pièces au centre, coffres autour, traces de brûlure.
+
+*(Décor autour des objets centraux uniques : chapelle d'entrée, tombeau du seigneur, chapelle des ancêtres et salle du trône enrichis à la demande de l'utilisateur, après la vérification des très grandes salles où ces salles restaient couvertes à 4 %.)*
 
 **Thèmes de 5b, avec les listes seules :**
 

@@ -50,8 +50,9 @@ export const castle: Theme = {
     ] },
     { id: 'audience-hall', place: ['G'], repeat: false, recipe: [
       { prop: 'throne', rule: 'center', count: [1, 1] },
-      { prop: 'statue', rule: 'wall', count: [4, 6] },
       { prop: 'brazier', rule: 'corner', count: [2, 4] },
+      { prop: 'pew', rule: 'row', count: [2, 3] },
+      { prop: 'statue', rule: 'wall', count: [4, 6] },
       { prop: 'candles', rule: 'scatter', count: [1, 2] },
     ] },
     { id: 'treasury', place: ['F', 'P'], repeat: false, recipe: [

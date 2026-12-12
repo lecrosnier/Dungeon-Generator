@@ -176,6 +176,10 @@ test('5a : none+classic inchangé', () => {
 // étaient vides ont changé, chacune reçoit un objet (salles 11 et 12 de « a » ; 8, sauf en égouts, et 12 de
 // « theme » ; 15 objets ajoutés en tout). Vérifié : les objets des autres salles sont identiques, et le SVG
 // ne gagne que les éléments de ces objets, sans autre ligne modifiée.
+// Mises à jour avec le décor autour des objets centraux uniques (demande de l'utilisateur, spec 5a §11) : seules
+// les salles des fonctions dont la recette a changé bougent, chapelle d'entrée (salle 2 de « a », 1 de « theme »)
+// en crypte et chapelle des ancêtres (salle 7 de « a ») en nains. Vérifié par un relevé des objets : toutes les
+// autres salles gardent exactement leurs objets ; égouts et dragon sont inchangés.
 test('5b : rendu des thèmes de 5a inchangé', () => {
   const prints = ['a', 'theme'].flatMap((seed) => {
     const level = generate(normalizeParams({ seed, roomCount: 12, roomShapes: 'varied' })).levels[0]!;
@@ -184,16 +188,16 @@ test('5b : rendu des thèmes de 5a inchangé', () => {
   });
   expect(prints).toMatchInlineSnapshot(`
     [
-      "a/crypt/ink-woven 8af252e7452172415e43421329a81f8e",
-      "a/crypt/plain c397edd23625c070dd69ffb185e4a26c",
-      "a/dwarf/ink-woven 8ab45af4498dcf59fb83cd71d0de3c2f",
-      "a/dwarf/plain d6e14f697cb4b844d09051010938789f",
+      "a/crypt/ink-woven f534b9bb9fc5f0a31c5678514fcaed0f",
+      "a/crypt/plain f4d2c8f40508f7c3ed19ae4ec5c000d9",
+      "a/dwarf/ink-woven 3b7951b47d6e4f11eadac438aae5fdb7",
+      "a/dwarf/plain f75537dcb95f372552c0eccb23fd59af",
       "a/sewer/ink-woven 332293c30e734c07422756cdc2029d4d",
       "a/sewer/plain fec148f757d493c202c234d15b86842e",
       "a/dragon/ink-woven 08524738d5bdcc9c694aa8d1c5d27d83",
       "a/dragon/plain 4e91eb536b6316ae29c091ae60b87edc",
-      "theme/crypt/ink-woven b20e28f710848ab874e40e6207020ec1",
-      "theme/crypt/plain 9e4c601178464406d8c22fb25c202ae4",
+      "theme/crypt/ink-woven 5d3213dc31e7140e1b43399a3b66d738",
+      "theme/crypt/plain 905b085e26523e6af3b157afb04e659f",
       "theme/dwarf/ink-woven 1f9b55d2a62468512657bf62377f0fac",
       "theme/dwarf/plain 911fb15d654d9e04d96ffbb9cba2994c",
       "theme/sewer/ink-woven d56202ee8cd2afab2d0989380ab30479",

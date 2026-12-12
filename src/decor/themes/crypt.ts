@@ -6,6 +6,7 @@ export const crypt: Theme = {
   functions: [
     { id: 'entrance-chapel', place: ['E'], repeat: false, recipe: [
       { prop: 'altar', rule: 'center', count: [1, 1] },
+      { prop: 'brazier', rule: 'corner', count: [2, 4] },
       { prop: 'candles', rule: 'scatter', count: [2, 4] },
     ] },
     { id: 'ossuary', place: [], repeat: true, recipe: [
@@ -30,6 +31,8 @@ export const crypt: Theme = {
     { id: 'lord-tomb', place: ['F'], repeat: false, recipe: [
       { prop: 'sarcophagus', rule: 'center', count: [1, 1] },
       { prop: 'statue', rule: 'corner', count: [2, 4] },
+      { prop: 'urn', rule: 'wall', count: [2, 3] },
+      { prop: 'candles', rule: 'scatter', count: [2, 4] },
     ] },
     { id: 'funeral-treasury', place: ['F', 'P'], repeat: false, recipe: [
       { prop: 'chest', rule: 'wall', count: [2, 4] },
