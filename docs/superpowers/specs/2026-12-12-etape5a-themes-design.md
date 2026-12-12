@@ -56,7 +56,7 @@ L'utilisateur a validé les points suivants.
 
 ## 4. Modèle et réglages
 
-- **Où vivent les réglages.** Le thème et l'état ne sont **pas** des paramètres de génération : `generate()` et `GenerationParams` ne changent pas. Ils forment un nouveau groupe `DecorOptions { theme: ThemeId | 'none'; state: StateId }`, lu et écrit dans l'URL comme `RenderOptions`. Défauts : `theme: 'none'`, `state: 'classic'`.
+- **Où vivent les réglages.** Le thème et l'état ne sont **pas** des paramètres de génération : `generate()` et `GenerationParams` ne changent pas. Ce sont deux champs de plus de `RenderOptions` (`theme: ThemeId | 'none'`, `state: StateId`) : ils passent ainsi partout où le rendu passe déjà (aperçu, exports). Défauts : `theme: 'none'`, `state: 'classic'`.
 - **Clés d'URL.**
   - `th=crypt|dwarf|sewer|dragon` ; 5b ajoutera `castle|cave|temple|goblin|wizard|mine|elf`. La clé est omise pour `none`.
   - `et=bare|ruined|webs` ; la clé est omise pour `classic`.
