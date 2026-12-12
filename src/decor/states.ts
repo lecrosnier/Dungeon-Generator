@@ -1,7 +1,6 @@
 import { pointKey } from '../core/geometry';
 import type { Level } from '../core/model';
 import { Rng } from '../core/rng';
-import { shapeCells } from '../core/shapes';
 import { buildGeometry } from '../render/geometry';
 import { floorOwners } from './openings';
 import { PROP_FOOTPRINT, RoomPlacer, type PlacedProp } from './place';
@@ -15,23 +14,6 @@ const MAX_TILT = 35;
 const TILT_OVERHANG = 0.3;
 /** Un tas de gravats pour environ `RUBBLE_CELLS` cases libres de la salle (de la moitié à une fois et demie). */
 const RUBBLE_CELLS = 12;
-/** Part des angles convexes des salles et des coudes de couloir qui portent une toile. */
-const WEB_ROOM_RATE = 0.5;
-const WEB_BEND_RATE = 0.25;
-
-export type WebCorner = 'nw' | 'ne' | 'sw' | 'se';
-export interface WebAnchor {
-  x: number;
-  y: number;
-  corner: WebCorner;
-}
-
-const CORNERS: readonly { corner: WebCorner; dx: number; dy: number }[] = [
-  { corner: 'nw', dx: -1, dy: -1 },
-  { corner: 'ne', dx: 1, dy: -1 },
-  { corner: 'sw', dx: -1, dy: 1 },
-  { corner: 'se', dx: 1, dy: 1 },
-];
 
 /**
  * État À l'abandon (spec §6.3) : environ un objet sur cinq est renversé (`tilt`, rotation libre bornée pour
@@ -87,40 +69,4 @@ export function rubbleProps(
     out.push(...placer.out);
   }
   return out;
-}
-
-/**
- * Ancres des toiles d'araignées (spec §6.3) : environ la moitié des angles convexes des salles (case entière
- * dont les deux voisines du côté de l'angle ne sont pas du sol) et quelques coudes de couloir (l'angle
- * extérieur du coude). Tirage sur `fork('decor').fork('webs')`, salles puis couloirs dans l'ordre du niveau.
- */
-export function webAnchors(level: Level, seed: string, partial?: ReadonlySet<string>): WebAnchor[] {
-  const rng = new Rng(seed).fork('decor').fork('webs');
-  partial ??= new Set(buildGeometry(level).partialCells.map(pointKey));
-  const floor = floorOwners(level);
-  const solid = (x: number, y: number) => !floor.has(`${x},${y}`);
-  const out: WebAnchor[] = [];
-  const seen = new Set<string>();
-  const visit = (cells: readonly { x: number; y: number }[], rate: number) => {
-    for (const c of cells) {
-      if (partial.has(pointKey(c))) continue;
-      for (const { corner, dx, dy } of CORNERS) {
-        if (!solid(c.x + dx, c.y) || !solid(c.x, c.y + dy)) continue;
-        const key = `${c.x},${c.y},${corner}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        if (rng.chance(rate)) out.push({ x: c.x, y: c.y, corner });
-      }
-    }
-  };
-  for (const room of level.rooms) visit(shapeCells(room.shape), WEB_ROOM_RATE);
-  for (const corridor of level.corridors) visit(corridor.cells.filter((c) => isBend(c, solid)), WEB_BEND_RATE);
-  return out;
-}
-
-/** Coude : exactement deux voisins de sol, perpendiculaires. */
-function isBend(c: { x: number; y: number }, solid: (x: number, y: number) => boolean): boolean {
-  const h = [!solid(c.x - 1, c.y), !solid(c.x + 1, c.y)].filter(Boolean).length;
-  const v = [!solid(c.x, c.y - 1), !solid(c.x, c.y + 1)].filter(Boolean).length;
-  return h === 1 && v === 1;
 }

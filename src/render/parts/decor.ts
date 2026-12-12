@@ -3,10 +3,12 @@ import type { Level } from '../../core/model';
 import { Rng } from '../../core/rng';
 import { assignFunctions } from '../../decor/assign';
 import { placeDecor, type PlacedProp } from '../../decor/place';
-import { ruinProps, rubbleProps, webAnchors, type WebAnchor } from '../../decor/states';
+import { ruinProps, rubbleProps } from '../../decor/states';
 import { getTheme } from '../../decor/themes';
 import { waterCells } from '../../decor/water';
-import { SYMBOLS, webSvg } from '../decor/symbols';
+import { filterWebs, webLayout, type WebLayout } from '../../decor/webs';
+import { SYMBOLS } from '../decor/symbols';
+import { websSvg } from '../decor/webs';
 import { f } from '../fmt';
 import { buildGeometry, type RenderGeometry } from '../geometry';
 import type { RenderOptions } from '../options';
@@ -30,22 +32,22 @@ const WAVE_OPACITY = 0.5;
 const BLEED = 0.03;
 
 /**
- * Objets posés, cases d'eau et ancres de toiles du niveau, avant dessin (spec §6.3). Tout est vide avec
+ * Objets posés, cases d'eau et toiles du niveau, avant dessin (spec §6.3). Tout est vide avec
  * Thème = Aucun et État = Classique (aucun tirage), et avec État = Épuré. Sans thème, À l'abandon et Toiles
  * ajoutent leurs gravats ou leurs toiles au plan nu. À l'abandon, les objets du thème sont renversés ou cassés
  * (`ruinProps`), puis les gravats (`prop: 'rubble'`, dans `props`) se posent autour. Le décor se calcule
  * toujours sur le niveau entier, pour qu'une page de salle montre les mêmes objets que le plan ; avec
- * `floorFilter`, seuls les objets entièrement dans les cases filtrées, l'eau et les toiles de ces cases sont
- * gardés.
+ * `floorFilter`, seuls les objets entièrement dans les cases filtrées, l'eau de ces cases et leurs toiles
+ * (`filterWebs`) sont gardés. `webs` est null hors de l'état Toiles.
  */
 export function decorLayout(
   level: Level,
   options: RenderOptions,
   seed: string,
   ctx: DecorContext,
-): { props: PlacedProp[]; water: Set<string>; webs: WebAnchor[] } {
+): { props: PlacedProp[]; water: Set<string>; webs: WebLayout | null } {
   const { theme: themeId, state } = options;
-  if (state === 'bare' || (themeId === 'none' && state === 'classic')) return { props: [], water: new Set(), webs: [] };
+  if (state === 'bare' || (themeId === 'none' && state === 'classic')) return { props: [], water: new Set(), webs: null };
   // sans filtre, la géométrie du rendu est celle du niveau entier : ses cases partielles servent telles quelles ;
   // avec un filtre, on les recalcule sur le niveau entier
   const partial = ctx.floorFilter
@@ -65,14 +67,14 @@ export function decorLayout(
     for (const p of props) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) occupied.add(`${x},${y}`);
     props = [...props, ...rubbleProps(level, occupied, seed, { pillarRooms: ctx.pillars, water, partial })];
   }
-  let webs = state === 'webs' ? webAnchors(level, seed, partial) : [];
+  let webs = state === 'webs' ? webLayout(level, seed, partial) : null;
   const filter = ctx.floorFilter;
   if (!filter) return { props, water, webs };
   props = props.filter((p) => {
     for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) if (!filter.has(`${x},${y}`)) return false;
     return true;
   });
-  webs = webs.filter((w) => filter.has(`${w.x},${w.y}`));
+  if (webs) webs = filterWebs(webs, filter);
   return { props, water: new Set([...water].filter((k) => filter.has(k))), webs };
 }
 
@@ -87,14 +89,15 @@ function wavesD(rng: Rng, x: number, y: number): string {
 }
 
 /**
- * Décor d'un niveau (spec §6.2, §6.3) : `water` (aplat léger et vaguelettes) et `props` (objets et gravats,
- * les renversés tournés de `tilt` autour de leur centre, puis toiles `<g class="webs">`), chacun découpé au
- * sol par le même `clipPath`, défini avec la première des deux chaînes non vides. Les deux sont vides avec
+ * Décor d'un niveau (spec §6.2 à §6.4) : `water` (aplat léger et vaguelettes) et `props` — toiles
+ * `<g class="webs">` (nappes, orbe du repaire, cocons), puis objets et gravats `<g class="decor">` (les renversés
+ * tournés de `tilt` autour de leur centre) : les toiles passent sous les objets. Chacun est découpé au sol par
+ * le même `clipPath`, défini avec la première des deux chaînes non vides. Les deux sont vides avec
  * Thème = Aucun et État = Classique, ou État = Épuré. Tirages : vaguelettes sur
  * `fork('decor').fork('water').fork('wave-<x,y>')`, décalage à main levée des styles encrés sur
- * `fork('decor').fork('room-<id>').fork('ink-<x,y>')` (coin de l'objet) et
- * `fork('decor').fork('webs').fork('ink-<x,y,angle>')` ; aucun flux existant n'est touché, et un filtre ne
- * change le dessin d'aucun objet.
+ * `fork('decor').fork('room-<id>').fork('ink-<x,y>')` (coin de l'objet), toiles sur `fork('decor').fork('webs')`
+ * (`webLayout`) ; aucun flux existant n'est touché, et un filtre ne change le dessin d'aucun objet ni d'aucune
+ * toile.
  */
 export function decorSvg(
   level: Level,
@@ -103,8 +106,9 @@ export function decorSvg(
   ctx: DecorContext & { palette: StylePalette; style: RenderStyle },
 ): { water: string; props: string } {
   const { props, water, webs } = decorLayout(level, options, seed, ctx);
-  if (props.length === 0 && water.size === 0 && webs.length === 0) return { water: '', props: '' };
   const { ink, paper } = ctx.palette;
+  const websBody = webs ? websSvg(webs, ink, paper, ctx.style.decorStroke) : '';
+  if (props.length === 0 && water.size === 0 && !websBody) return { water: '', props: '' };
   const clip = `<clipPath id="decor-clip"><path d="${ctx.geom.floorD}"/></clipPath>`;
 
   let waterSvg = '';
@@ -122,7 +126,7 @@ export function decorSvg(
       + '</g>';
   }
 
-  let propsSvg = '';
+  let propsSvg = websBody ? `<g class="webs" clip-path="url(#decor-clip)">${websBody}</g>` : '';
   if (props.length > 0) {
     const inked = ctx.style.wall.jitter > 0;
     const decor = new Rng(seed).fork('decor');
@@ -131,13 +135,7 @@ export function decorSvg(
       const svg = SYMBOLS[p.prop]!(p, ink, paper, ctx.style.decorStroke, rng);
       return p.tilt ? `<g transform="rotate(${p.tilt} ${f(p.x + p.w / 2)} ${f(p.y + p.h / 2)})">${svg}</g>` : svg;
     }).join('');
-    propsSvg = `<g class="decor" clip-path="url(#decor-clip)">${body}</g>`;
-  }
-  if (webs.length > 0) {
-    const inked = ctx.style.wall.jitter > 0;
-    const rng = new Rng(seed).fork('decor').fork('webs');
-    const body = webs.map((w) => webSvg(w, ink, ctx.style.decorStroke, inked ? rng.fork(`ink-${w.x},${w.y},${w.corner}`) : null)).join('');
-    propsSvg += `<g class="webs" clip-path="url(#decor-clip)">${body}</g>`;
+    propsSvg += `<g class="decor" clip-path="url(#decor-clip)">${body}</g>`;
   }
   if (propsSvg && !waterSvg) propsSvg = clip + propsSvg;
   return { water: waterSvg, props: propsSvg };

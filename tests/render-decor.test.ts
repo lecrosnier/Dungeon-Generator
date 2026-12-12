@@ -6,7 +6,6 @@ import { shapeCells } from '../src/core/shapes';
 import { THEME_IDS, type StateId } from '../src/decor/ids';
 import { roomOpenings } from '../src/decor/openings';
 import { PROP_FOOTPRINT } from '../src/decor/place';
-import { webAnchors } from '../src/decor/states';
 import { getTheme } from '../src/decor/themes';
 import { roomPages } from '../src/export/pages';
 import { generate } from '../src/gen/generate';
@@ -186,20 +185,13 @@ describe('états À l\'abandon et Toiles d\'araignées', () => {
     }
   });
 
-  test('Toiles : <g class="webs">, chaque ancre est un angle convexe de sol', () => {
-    expect(render12({ theme: 'crypt', state: 'webs' })).toContain('<g class="webs" clip-path="url(#decor-clip)"');
+  test('Toiles : <g class="webs"> avant les objets', () => {
+    const svg = render12({ theme: 'crypt', state: 'webs' });
+    expect(svg).toContain('<g class="webs" clip-path="url(#decor-clip)"');
+    expect(svg.indexOf('class="webs"')).toBeLessThan(svg.indexOf('class="decor"'));
+    expect(svg.indexOf('class="decor"')).toBeLessThan(svg.indexOf('class="walls"'));
     expect(render12({ theme: 'crypt', state: 'classic' })).not.toContain('class="webs"');
-    const geom = buildGeometry(lv12);
-    const anchors = webAnchors(lv12, p12.seed);
-    expect(anchors.length).toBeGreaterThan(4);
-    const vec = { nw: [-1, -1], ne: [1, -1], sw: [-1, 1], se: [1, 1] } as const;
-    for (const a of anchors) {
-      const [dx, dy] = vec[a.corner];
-      expect(geom.isFloor(a.x, a.y), `${a.x},${a.y}`).toBe(true);
-      expect(geom.isFloor(a.x + dx, a.y), `${a.x},${a.y} ${a.corner}`).toBe(false);
-      expect(geom.isFloor(a.x, a.y + dy), `${a.x},${a.y} ${a.corner}`).toBe(false);
-    }
-    expect(layout('crypt', 'webs').webs).toEqual(anchors);
+    expect(layout('crypt', 'classic').webs).toBeNull();
   });
 
   test('Thème = Aucun : gravats et toiles sur le plan nu, sans objet', () => {
@@ -209,7 +201,8 @@ describe('états À l\'abandon et Toiles d\'araignées', () => {
     expect(ruined.water.size).toBe(0);
     const webs = layout('none', 'webs');
     expect(webs.props).toEqual([]);
-    expect(webs.webs.length).toBeGreaterThan(0);
+    expect(webs.webs!.lair).not.toBeNull();
+    expect(webs.webs!.sheets.length).toBeGreaterThan(0);
     expect(render12({ state: 'webs' })).toContain('<g class="webs"');
     expect(render12({ state: 'ruined' })).toContain('<g class="decor"');
   });

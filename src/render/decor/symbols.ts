@@ -1,6 +1,5 @@
 import type { Rng } from '../../core/rng';
 import type { PlacedProp } from '../../decor/place';
-import type { WebAnchor } from '../../decor/states';
 import type { PropId } from '../../decor/types';
 import { f } from '../fmt';
 
@@ -391,41 +390,3 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.path(`M${s.pt(1.52, 0.48)}L${s.pt(1.76, 0.4)}Q${s.pt(1.88, 0.6)} ${s.pt(1.76, 0.8)}L${s.pt(1.52, 0.72)}Z`);
   }),
 };
-
-/** Axes d'un angle de case : coin, puis directions des deux murs vers l'intérieur de la case. */
-const WEB_AXES = {
-  nw: { c: [0, 0], ex: [1, 0], ey: [0, 1] },
-  ne: { c: [1, 0], ex: [-1, 0], ey: [0, 1] },
-  sw: { c: [0, 1], ex: [1, 0], ey: [0, -1] },
-  se: { c: [1, 1], ex: [-1, 0], ey: [0, -1] },
-} as const;
-/** Rayons des fils tendus de la toile, et angles (radians) de ses rayons depuis le mur `ex`. */
-const WEB_RINGS = [0.28, 0.5, 0.72];
-const WEB_SPOKES = [0, Math.PI / 8, Math.PI / 4, (3 * Math.PI) / 8, Math.PI / 2];
-const WEB_REACH = 0.9;
-
-/**
- * Toile d'araignée dans l'angle `corner` de la case `(x, y)` (spec §6.3) : des rayons partant du coin et trois
- * fils tendus qui fléchissent vers le coin, au trait fin, sans remplissage. `rng` (styles encrés) décale un peu
- * les rayons et les fils.
- */
-export function webSvg(a: WebAnchor, ink: string, stroke: number, rng: Rng | null): string {
-  const { c, ex, ey } = WEB_AXES[a.corner];
-  const cx = a.x + c[0], cy = a.y + c[1];
-  const jit = (k: number) => (rng ? (rng.next() - 0.5) * 2 * k : 0);
-  const spokes = WEB_SPOKES.map((t, i) => (i === 0 || i === WEB_SPOKES.length - 1 ? t : t + jit(0.08)));
-  const at = (r: number, t: number): string =>
-    `${f(cx + r * (Math.cos(t) * ex[0] + Math.sin(t) * ey[0]))} ${f(cy + r * (Math.cos(t) * ex[1] + Math.sin(t) * ey[1]))}`;
-  let d = '';
-  for (const t of spokes.slice(1, -1)) d += `M${at(0, 0)}L${at(WEB_REACH, t)}`;
-  for (const r0 of WEB_RINGS) {
-    const rs = spokes.map(() => r0 + jit(0.03));
-    d += `M${at(rs[0]!, spokes[0]!)}`;
-    for (let i = 1; i < spokes.length; i++) {
-      // fil tendu entre deux rayons, qui fléchit vers le coin
-      const tm = (spokes[i - 1]! + spokes[i]!) / 2, rm = ((rs[i - 1]! + rs[i]!) / 2) * 0.82;
-      d += `Q${at(rm, tm)} ${at(rs[i]!, spokes[i]!)}`;
-    }
-  }
-  return `<path d="${d}" fill="none" stroke="${ink}" stroke-width="${f(stroke * 0.6)}" stroke-opacity="0.85" stroke-linecap="round"/>`;
-}
