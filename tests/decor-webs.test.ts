@@ -4,8 +4,9 @@ import type { GenerationParams, Level } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { shapeCells } from '../src/core/shapes';
 import { THEME_IDS } from '../src/decor/ids';
-import { chooseLair, filterWebs, labelCells, strandAt, strandInside, webLayout, webZones } from '../src/decor/webs';
-import { roomPages } from '../src/export/pages';
+import { labelCells } from '../src/decor/label';
+import { chooseLair, filterWebs, strandAt, strandInside, webLayout, webZones } from '../src/decor/webs';
+import { roomFloorFilter, roomPages } from '../src/export/pages';
 import { generate } from '../src/gen/generate';
 import { buildGeometry } from '../src/render/geometry';
 import { normalizeRender, STYLE_IDS } from '../src/render/options';
@@ -145,12 +146,20 @@ describe('dessin des toiles', () => {
           const room = level.rooms.find((r) => r.id === s.id)!;
           const label = labelCells(room);
           for (const c of s.cocoons) expect(label.has(`${Math.floor(c.x)},${Math.floor(c.y)}`), `w${i} cocon sur le cartouche`).toBe(false);
+          const eligible = s.cells.filter((c) => !label.has(pointKey(c))).length;
+          expect(s.cocoons.length, `w${i} salle ${s.id} : cocons`).toBeGreaterThanOrEqual(Math.min(1, eligible));
         }
       }
       const label = labelCells(lairRoom);
       const lair = layout.lair!;
       expect(lair.orb.length).toBeGreaterThan(14 * 9 * 0.8);
       expect(lair.cocoons.length).toBeLessThanOrEqual(5);
+      // au moins 3 cocons dès que 3 cases entières, hors du cartouche et du tiers central, le permettent
+      const [cx, cy, ex, ey] = lair.orb[0]!;
+      const R = Math.hypot(ex! - cx!, ey! - cy!);
+      const eligible = shapeCells(lairRoom.shape).filter((c) => !partial.has(pointKey(c)) && !label.has(pointKey(c))
+        && Math.hypot(c.x + 0.5 - cx!, c.y + 0.5 - cy!) >= R * 0.6).length;
+      expect(lair.cocoons.length, `w${i} : cocons du repaire`).toBeGreaterThanOrEqual(Math.min(3, eligible));
       lairCocoons += lair.cocoons.length;
       const roomKeys = new Set(shapeCells(lairRoom.shape).map(pointKey));
       for (const c of lair.cocoons) {
@@ -160,7 +169,7 @@ describe('dessin des toiles', () => {
       }
     }
     expect(sheets).toBeGreaterThan(200);
-    expect(lairCocoons).toBeGreaterThan(100 * 3 * 0.8);
+    expect(lairCocoons).toBeGreaterThanOrEqual(100 * 3 * 0.9);
   }, 30_000);
 
   test('page par salle : aucune toile hors du filtre, et les mêmes toiles que le plan sur ses cases', () => {
@@ -186,6 +195,34 @@ describe('dessin des toiles', () => {
       }
     }
     expect(shown).toBeGreaterThan(0);
+  });
+
+  test('le repaire apparaît sur la page de sa salle', () => {
+    for (const i of [0, 1, 2, 3, 4, 5, 6, 7]) {
+      const { level, seed, partial } = planOf(i);
+      const full = webLayout(level, seed, partial);
+      const filter = roomFloorFilter(level, full.lair!.roomId);
+      const page = decorLayout(level, normalizeRender({ state: 'webs' }), seed,
+        { pillars: [], functionOverrides: new Map(), geom: buildGeometry(level, filter), floorFilter: filter }).webs!;
+      expect(page.lair, `w${i}`).toEqual(full.lair);
+    }
+  });
+
+  test('éventails seulement contre la roche : aucun dans un angle qui touche une zone voisine', () => {
+    // salle 0 (4×4) collée à la salle 1 (6×6, repaire) par une limite ouverte de caverne : la salle 0 est envahie
+    const level = levelOf([{ x: 0, y: 0, w: 4, h: 4 }, { x: 4, y: 0, w: 6, h: 6 }], [], []);
+    level.connections.push({ id: 0, a: 0, b: 1, via: { kind: 'open' }, isLoop: false });
+    let rockFans = 0;
+    for (let k = 0; k < 20; k++) {
+      const sheet = webLayout(level, `f${k}`, new Set()).sheets.find((s) => s.zone === 'room' && s.id === 0)!;
+      for (const w of sheet.fans) {
+        // premier fil d'un éventail : un rayon qui part du coin
+        const [x] = w.strands[0]!;
+        expect(x, `f${k} : éventail contre la salle voisine`).not.toBe(4);
+        rockFans++;
+      }
+    }
+    expect(rockFans).toBeGreaterThan(20);
   });
 
   test('déterminisme : même graine, même SVG ; Thème = Aucun dessine repaire et nappes', () => {

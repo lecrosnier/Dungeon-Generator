@@ -2,7 +2,7 @@ import { pointKey, type Point } from '../core/geometry';
 import type { Level, Room } from '../core/model';
 import { Rng } from '../core/rng';
 import { shapeBounds, shapeCells, shapeLabelCell } from '../core/shapes';
-import { labelRect } from '../render/parts/labels';
+import { labelCells } from './label';
 import { floorOwners } from './openings';
 
 /**
@@ -71,11 +71,10 @@ const ORB_MARGIN = 0.2;
 const ORB_SPOKES = 14;
 const ORB_RINGS = 9;
 const ORB_GAP = 0.07;
-/** Fils d'ancrage : part du trajet de l'angle vers le centre. */
+/** Fils d'ancrage : de l'angle jusqu'au point situé à 35 % de la distance du centre à l'angle. */
 const ANCHOR_REACH = 0.35;
 /** Cocons hors du tiers central de l'orbe (disque de rayon 0,6 R, environ un tiers de l'aire). */
 const CENTRAL = 0.6;
-const COCOON_TRIES = 30;
 /** Nappe : ancrages par bord extérieur de case, longueur et flèche des grands fils, essais par ancrage. */
 const ANCHORS_PER_EDGE = 2;
 const THREAD_LEN: readonly [number, number] = [1.5, 5];
@@ -138,16 +137,6 @@ export function webZones(level: Level, seed: string): WebZones {
     if (ends.includes(lair.id) || n === 2 || (n === 1 && rng.chance(CORRIDOR_RATE))) corridors.push(id);
   }
   return { lair: lair.id, rooms: level.rooms.map((r) => r.id).filter((id) => silky.has(id)), corridors };
-}
-
-/** Cases d'une salle couvertes par son cartouche, marge d'une demi-case comprise (comme le placeur). */
-export function labelCells(room: Room): Set<string> {
-  const lr = labelRect(room);
-  const out = new Set<string>();
-  for (const c of shapeCells(room.shape)) {
-    if (c.x < lr.x + lr.w + 0.5 && c.x + 1 > lr.x - 0.5 && c.y < lr.y + lr.h + 0.5 && c.y + 1 > lr.y - 0.5) out.add(pointKey(c));
-  }
-  return out;
 }
 
 /** Point du fil `s` au paramètre `t` (0 à 1). */
@@ -224,20 +213,12 @@ function orb(cx: number, cy: number, R: number, rng: Rng): Strand[] {
   return out;
 }
 
-/** Jusqu'à `n` cocons sur des cases distinctes de `cells` acceptées par `ok`, `COCOON_TRIES` essais chacun. */
+/**
+ * `n` cocons sur des cases distinctes de `cells` acceptées par `ok`, prises dans l'ordre d'un mélange des cases
+ * acceptées : il y en a `n` dès qu'assez de cases le permettent.
+ */
 function cocoons(cells: readonly Point[], n: number, rng: Rng, ok: (c: Point) => boolean): Cocoon[] {
-  const out: Cocoon[] = [];
-  const used = new Set<string>();
-  for (let i = 0; i < n && cells.length > 0; i++) {
-    for (let t = 0; t < COCOON_TRIES; t++) {
-      const c = cells[rng.int(0, cells.length - 1)]!;
-      if (used.has(pointKey(c)) || !ok(c)) continue;
-      used.add(pointKey(c));
-      out.push({ x: c.x + 0.5, y: c.y + 0.5, angle: rng.next() * 180 });
-      break;
-    }
-  }
-  return out;
+  return rng.shuffle(cells.filter(ok)).slice(0, n).map((c) => ({ x: c.x + 0.5, y: c.y + 0.5, angle: rng.next() * 180 }));
 }
 
 /**

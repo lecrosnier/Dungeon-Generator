@@ -3,8 +3,8 @@ import type { Level, Room } from '../core/model';
 import { Rng } from '../core/rng';
 import { shapeBounds, shapeCells } from '../core/shapes';
 import { buildGeometry } from '../render/geometry';
-import { labelRect } from '../render/parts/labels';
 import { pillarCenters } from '../render/parts/pillars';
+import { labelCells } from './label';
 import { floorOwners, openingsOf } from './openings';
 import type { PropId, RecipeItem, Theme } from './types';
 
@@ -139,10 +139,7 @@ export class RoomPlacer {
       blocked.add(pointKey(o));
       for (const [dx, dy] of N4) blocked.add(pointKey({ x: o.x + dx, y: o.y + dy }));
     }
-    const lr = labelRect(room);
-    for (const c of this.cells) {
-      if (c.x < lr.x + lr.w + 0.5 && c.x + 1 > lr.x - 0.5 && c.y < lr.y + lr.h + 0.5 && c.y + 1 > lr.y - 0.5) blocked.add(pointKey(c));
-    }
+    for (const k of labelCells(room)) blocked.add(k);
     const pillarCells = new Set<string>();
     if (pillars) {
       for (const [cx, cy] of pillarCenters(room, level)) {
