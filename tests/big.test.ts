@@ -149,3 +149,14 @@ test('BigRoomPlanner : dernier tiers, quota, parent le plus profond (égalité �
   const small = new BigRoomPlanner(new Rng('t'), normalizeParams({ seed: 't', roomCount: 3, bigRooms: 3 }));
   expect([1, 2].map((i) => small.wantsBig(i))).toEqual([true, true]);
 });
+
+test.each(['rect', 'varied', 'caves', 'cavern', 'mixed'] as const)('Room.big (5a) en %s : posé sur les grandes salles seulement', (roomShapes) => {
+  for (const seed of SEEDS) {
+    const { d } = gen(seed, { roomShapes, roomCount: 14, bigRooms: 2 });
+    const short = d.warnings.find((w) => w.code === 'big-short');
+    const n = d.levels[0]!.rooms.filter((r) => r.big === true).length;
+    expect(n, seed).toBe(short && short.code === 'big-short' ? short.placed : 2);
+    const none = gen(seed, { roomShapes, roomCount: 14, bigRooms: 0 }).d;
+    expect(none.levels[0]!.rooms.some((r) => 'big' in r), seed).toBe(false);
+  }
+});

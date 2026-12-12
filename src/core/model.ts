@@ -72,6 +72,8 @@ export interface Room {
   shape: RoomShape;
   role: RoomRole;
   depth: number;
+  /** Grande salle (5a) ; absent pour les salles ordinaires. */
+  big?: true;
 }
 
 export interface Corridor {

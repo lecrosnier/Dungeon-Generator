@@ -24,10 +24,13 @@ export function finalize(draft: Draft, params: GenerationParams, warnings: Gener
 
   const idByKey: number[] = new Array<number>(n).fill(0);
   order.forEach((key, i) => (idByKey[key] = i + 1));
+  const bigKeys = new Set(draft.bigRooms ?? []);
   const rooms: Room[] = order.map((key, i) => {
     const r = draft.rooms[key];
     if (!r) throw new Error(`finalize: salle ${key} absente`);
-    return { id: i + 1, shape: r.shape, role: r.isEntrance ? 'entrance' : 'normal', depth: depthByKey[key] as number };
+    const room: Room = { id: i + 1, shape: r.shape, role: r.isEntrance ? 'entrance' : 'normal', depth: depthByKey[key] as number };
+    if (bigKeys.has(key)) room.big = true;
+    return room;
   });
 
   const doors: Door[] = [];
