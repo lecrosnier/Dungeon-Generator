@@ -8,8 +8,11 @@ import { pillarCenters } from '../render/parts/pillars';
 import { floorOwners, openingsOf } from './openings';
 import type { PropId, RecipeItem, Theme } from './types';
 
-/** Part des cases libres couverte par les objets, hors éléments `fill` (spec §6.1). */
-export const DECOR_DENSITY = 0.25;
+/**
+ * Part des cases libres couverte par les objets, hors éléments `fill` (spec §6.1 ; réglée au point d'arrêt :
+ * 25 % laissait des salles presque vides).
+ */
+export const DECOR_DENSITY = 0.5;
 
 type Rot = 0 | 90 | 180 | 270;
 
@@ -311,11 +314,33 @@ export class RoomPlacer {
 }
 
 /**
+ * Pose jusqu'à `n` exemplaires de l'élément `item` tant que `allowed()`, en passant à la variante plus petite
+ * quand l'empreinte ne tient pas.
+ */
+function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () => boolean): void {
+  if (item.rule === 'row') {
+    let prop: PropId | undefined = item.prop;
+    while (prop !== undefined && placer.placeRows(prop, n, allowed) === 0) prop = PROP_FOOTPRINT[prop]!.smaller;
+    return;
+  }
+  const lists = new Map<PropId, Candidate[]>();
+  const list = (p: PropId) => lists.get(p) ?? lists.set(p, placer.candidates(item, p)).get(p)!;
+  for (let k = 0; k < n && allowed(); k++) {
+    let ok = false;
+    for (let prop: PropId | undefined = item.prop; prop !== undefined && !ok; prop = PROP_FOOTPRINT[prop]!.smaller) {
+      ok = list(prop).some((c) => placer.tryPlace(prop!, c));
+    }
+    if (!ok) break;
+  }
+}
+
+/**
  * Décor d'un niveau (spec §6.1) : chaque salle reçoit les objets de la recette de sa fonction, éléments
  * traités dans l'ordre, sur le sous-flux `fork('decor').fork('room-<id>')`. Les objets évitent les cases
  * partielles, les ouvertures et leurs voisines, le cartouche (marge d'une demi-case), les piliers des salles
  * `pillarRooms` et l'eau (sauf la grille d'égout) ; ils laissent les ouvertures reliées entre elles. La pose
- * s'arrête à `DECOR_DENSITY` des cases libres, sauf pour les éléments `fill`. Une empreinte qui ne tient pas
+ * s'arrête à `DECOR_DENSITY` des cases libres, sauf pour les éléments `fill` ; si la recette n'a rien posé, ses
+ * éléments sont réessayés un par un sans limite de densité jusqu'à en poser un. Une empreinte qui ne tient pas
  * est remplacée par sa variante `smaller`, sinon omise. `partial` : cases partielles du niveau
  * (`buildGeometry(level).partialCells`), à passer si on les a déjà ; calculées sinon.
  */
@@ -344,20 +369,13 @@ export function placeDecor(
       const n = item.count === 'fill' ? Infinity : rng.int(item.count[0], item.count[1]);
       const allowed = fill ? () => true : () => !dense();
       placer.countsCover = !fill;
-      if (item.rule === 'row') {
-        let prop: PropId | undefined = item.prop;
-        while (prop !== undefined && placer.placeRows(prop, n, allowed) === 0) prop = PROP_FOOTPRINT[prop]!.smaller;
-      } else {
-        const lists = new Map<PropId, Candidate[]>();
-        const list = (p: PropId) => lists.get(p) ?? lists.set(p, placer.candidates(item, p)).get(p)!;
-        for (let k = 0; k < n && allowed(); k++) {
-          let ok = false;
-          for (let prop: PropId | undefined = item.prop; prop !== undefined && !ok; prop = PROP_FOOTPRINT[prop]!.smaller) {
-            ok = list(prop).some((c) => placer.tryPlace(prop!, c));
-          }
-          if (!ok) break;
-        }
-      }
+      placeItem(placer, item, n, allowed);
+    }
+    // au moins un objet par salle : sans limite de densité, un élément après l'autre jusqu'à en poser un
+    for (const item of fn.recipe) {
+      if (placer.out.length > 0) break;
+      placer.countsCover = item.count !== 'fill';
+      placeItem(placer, item, 1, () => true);
     }
     out.push(...placer.out);
   }

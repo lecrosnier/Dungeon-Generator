@@ -7,7 +7,9 @@ import { generate } from '../src/gen/generate';
 import { assignFunctions } from '../src/decor/assign';
 import { THEME_IDS } from '../src/decor/ids';
 import { floorOwners, openingsOf, roomOpenings } from '../src/decor/openings';
-import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, type PlacedProp } from '../src/decor/place';
+import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, RoomPlacer, type PlacedProp } from '../src/decor/place';
+import { Rng } from '../src/core/rng';
+import type { PropId, RoomFunction } from '../src/decor/types';
 import { getTheme } from '../src/decor/themes';
 import { waterCells } from '../src/decor/water';
 import { buildGeometry } from '../src/render/geometry';
@@ -57,13 +59,29 @@ function planOf(i: number) {
   return { level, theme, seed, functions, pillarRooms, water };
 }
 
+/** Une empreinte de la recette (ou sa variante plus petite) tient-elle dans la salle vide ? */
+function recipeFits(level: Level, roomId: number, fn: RoomFunction, pillarRooms: readonly number[], water: ReadonlySet<string>, partial: ReadonlySet<string>): boolean {
+  const room = level.rooms.find((r) => r.id === roomId)!;
+  const placer = () => new RoomPlacer(level, room, new Rng('fits'), partial, floorOwners(level), pillarRooms.includes(roomId), water);
+  for (const item of fn.recipe) {
+    for (let prop: PropId | undefined = item.prop; prop !== undefined; prop = PROP_FOOTPRINT[prop]!.smaller) {
+      const pl = placer();
+      if (item.rule === 'row' ? pl.placeRows(prop, 1, () => true) > 0 : pl.candidates(item, prop).some((c) => pl.tryPlace(prop!, c))) return true;
+    }
+  }
+  return false;
+}
+
 test('balayage de 200 plans : invariants du placeur', () => {
-  const t0 = Date.now();
+  // durée du placeur seul : la génération des plans, plus lente sous la charge de la suite, n'est pas comptée
+  let placing = 0;
   let total = 0;
   for (let i = 0; i < 200; i++) {
     const { level, theme, seed, functions, pillarRooms, water } = planOf(i);
     const partial = new Set(buildGeometry(level).partialCells.map(pointKey));
+    const t0 = performance.now();
     const props = placeDecor(level, theme, functions, pillarRooms, water, seed, partial);
+    placing += performance.now() - t0;
     total += props.length;
     const occupied = new Set<string>();
     for (const p of props) {
@@ -88,7 +106,12 @@ test('balayage de 200 plans : invariants du placeur', () => {
       const pillars = new Set(pillarRooms.includes(room.id)
         ? pillarCenters(room, level).map(([cx, cy]) => pointKey({ x: Math.floor(cx), y: Math.floor(cy) })) : []);
       const mine = props.filter((p) => p.roomId === room.id);
-      const fnItems = theme.functions.find((f) => f.id === functions.get(room.id))?.recipe ?? [];
+      const fn = theme.functions.find((f) => f.id === functions.get(room.id));
+      const fnItems = fn?.recipe ?? [];
+      // au moins un objet par salle, dès qu'une empreinte de la recette tient dans la salle vide
+      if (fn && mine.length === 0) {
+        expect(recipeFits(level, room.id, fn, pillarRooms, water, partial), `plan ${i}, salle ${room.id} (${fn.id}) vide`).toBe(false);
+      }
       const fillProps = new Set<string>();
       for (const r of fnItems) {
         for (let q: string | undefined = r.count === 'fill' ? r.prop : undefined; q; q = PROP_FOOTPRINT[q]!.smaller) fillProps.add(q);
@@ -122,8 +145,33 @@ test('balayage de 200 plans : invariants du placeur', () => {
     }
   }
   expect(total).toBeGreaterThan(1000);
-  expect(Date.now() - t0).toBeLessThan(10_000);
+  expect(placing).toBeLessThan(5_000);
 }, 30_000);
+
+test('petites salles : au moins un objet', () => {
+  let fits = 0;
+  // salles étroites avec une porte : seules quelques cases sont libres
+  for (const [w, h] of [[3, 3], [4, 2], [2, 5], [4, 4]] as const) {
+    const level = levelOf([{ x: 2, y: 2, w, h }], [[{ x: 0, y: 3 }]], [{ x: 1, y: 3 }]);
+    for (const id of THEME_IDS) {
+      const theme = getTheme(id);
+      for (const fn of theme.functions.filter((f) => f.recipe.length > 0)) {
+        if (!recipeFits(level, 0, fn, [], new Set(), new Set())) continue;
+        fits++;
+        for (const s of ['a', 'b', 'c']) {
+          const props = placeDecor(level, theme, new Map([[0, fn.id]]), [], new Set(), s);
+          expect(props.length, `${w}×${h} ${id}/${fn.id}/${s}`).toBeGreaterThan(0);
+        }
+      }
+    }
+  }
+  expect(fits).toBeGreaterThan(20);
+  // salle inondée : aucune case sèche, la densité ne doit pas empêcher la grille d'égout
+  const level = levelOf([{ x: 2, y: 2, w: 5, h: 4 }], [[{ x: 0, y: 3 }]], [{ x: 1, y: 3 }]);
+  const wet = new Set(shapeCells(level.rooms[0]!.shape).map(pointKey));
+  const props = placeDecor(level, getTheme('sewer'), new Map([[0, 'collector']]), [], wet, 's');
+  expect(props.map((p) => p.prop)).toEqual(['grate']);
+});
 
 test('empreintes : tout objet des recettes a une empreinte, variantes connues', () => {
   for (const id of THEME_IDS) {
