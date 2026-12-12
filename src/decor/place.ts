@@ -165,9 +165,13 @@ export class RoomPlacer {
       for (const [dx, dy] of N4) blocked.add(pointKey({ x: o.x + dx, y: o.y + dy }));
     }
     for (const k of labelCells(room)) blocked.add(k);
+    // cases touchées par un pilier : interdites aux objets ; seule la case de son centre bloque le passage
+    // (un pilier d'une demi-case laisse passer à côté de lui dans les cases qu'il ne fait qu'effleurer)
     const pillarCells = new Set<string>();
+    const pillarCores = new Set<string>();
     if (pillars) {
       for (const [cx, cy] of pillarCenters(room, level)) {
+        pillarCores.add(pointKey({ x: Math.floor(cx), y: Math.floor(cy) }));
         for (const x of [Math.floor(cx - 0.25), Math.floor(cx + 0.25)]) {
           for (const y of [Math.floor(cy - 0.25), Math.floor(cy + 0.25)]) pillarCells.add(pointKey({ x, y }));
         }
@@ -181,7 +185,7 @@ export class RoomPlacer {
     }
     this.freeCount = this.free.size;
     const openingKeys = new Set(this.openings.map(pointKey));
-    this.pass = new Set(this.cells.map(pointKey).filter((k) => !pillarCells.has(k) && (!partial.has(k) || openingKeys.has(k))));
+    this.pass = new Set(this.cells.map(pointKey).filter((k) => !pillarCores.has(k) && (!partial.has(k) || openingKeys.has(k))));
     for (const k of occupied) {
       if (!this.full.has(k)) continue;
       this.occupied.add(k);
