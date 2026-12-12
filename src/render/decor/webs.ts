@@ -50,7 +50,7 @@ export function websSvg(layout: WebLayout, ink: string, paper: string, stroke: n
     return d ? `<path d="${d}" fill="none" stroke="${ink}" stroke-width="${f(stroke * w)}"${opacity ? ` stroke-opacity="${opacity}"` : ''} stroke-linecap="round"/>` : '';
   };
   let wash = '';
-  for (const s of sheets) for (const c of s.cells) wash += `M${c.x} ${c.y}h1v1h-1z`;
+  for (const s of sheets) for (const c of s.wash) wash += `M${c.x} ${c.y}h1v1h-1z`;
   let out = wash ? `<path d="${wash}" fill="${ink}" fill-opacity="${WASH}"/>` : '';
   out += line(sheets.flatMap((s) => s.threads), W.thread, 0.85);
   out += line(sheets.flatMap((s) => s.links), W.link, 0.7);

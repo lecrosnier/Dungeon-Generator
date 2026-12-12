@@ -134,8 +134,11 @@ describe('dessin des toiles', () => {
           expect(partial.has(k), `w${i} ${s.zone} ${s.id} : ${k} partielle`).toBe(false);
         }
         expect(s.cells.length).toBe(zone.filter((c) => !partial.has(pointKey(c))).length);
+        // le voile et les fils couvrent toute la zone, cases partielles comprises (salles rondes, octogones)
+        expect(s.wash.map(pointKey).sort()).toEqual([...zoneKeys].sort());
+        const W = new Set(s.wash.map(pointKey));
         for (const t of s.threads) {
-          expect(strandInside(t, Z), `w${i} fil hors zone`).toBe(true);
+          expect(strandInside(t, W), `w${i} fil hors zone`).toBe(true);
           const L = Math.hypot(t[4]! - t[0]!, t[5]! - t[1]!);
           expect(L).toBeGreaterThanOrEqual(1.5);
           expect(L).toBeLessThanOrEqual(5);

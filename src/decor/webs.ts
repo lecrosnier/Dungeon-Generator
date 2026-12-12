@@ -28,8 +28,13 @@ export interface WebFan {
 export interface SilkSheet {
   zone: 'room' | 'corridor';
   id: number;
-  /** Cases entières de la zone (cases partielles exclues) : le voile. */
+  /** Cases entières de la zone (cases partielles exclues) : fils, éventails et cocons. */
   cells: Point[];
+  /**
+   * Toutes les cases de la zone, cases partielles comprises : le voile, découpé au contour exact du sol par
+   * `decor-clip`, suit ainsi le mur courbe des salles rondes et des octogones au lieu de s'arrêter en escalier.
+   */
+  wash: Point[];
   /** Longs fils tendus d'une paroi à l'autre. */
   threads: Strand[];
   /** Fins fils de liaison entre les grands fils. */
@@ -227,19 +232,22 @@ function cocoons(cells: readonly Point[], n: number, rng: Rng, ok: (c: Point) =>
  * (`solid`), pas contre le sol d'une zone voisine ni au bout d'un couloir ; `n` cocons hors de `noCocoon`.
  */
 function sheet(
-  zone: SilkSheet['zone'], id: number, cells: Point[], rng: Rng, n: number, noCocoon: ReadonlySet<string>,
+  zone: SilkSheet['zone'], id: number, cells: Point[], wash: Point[], rng: Rng, n: number, noCocoon: ReadonlySet<string>,
   solid: (x: number, y: number) => boolean,
 ): SilkSheet {
-  const Z = new Set(cells.map(pointKey));
-  const anchors: [number, number][] = [];
-  for (const c of cells) {
-    for (const [dx, dy] of N4) {
-      if (Z.has(pointKey({ x: c.x + dx, y: c.y + dy }))) continue;
+  // fils tendus sur toute la zone, cases partielles comprises : leurs bouts hors du sol, découpés par
+  // `decor-clip`, partent du mur courbe des salles rondes et des octogones
+  const Z = new Set(wash.map(pointKey));
+  // ancrage : point sur un bord extérieur de case et côté de ce bord (indice dans N4)
+  const anchors: [number, number, number][] = [];
+  for (const c of wash) {
+    N4.forEach(([dx, dy], side) => {
+      if (Z.has(pointKey({ x: c.x + dx, y: c.y + dy }))) return;
       for (let k = 0; k < ANCHORS_PER_EDGE; k++) {
         const t = 0.15 + rng.next() * 0.7;
-        anchors.push(dx !== 0 ? [c.x + (dx > 0 ? 1 : 0), c.y + t] : [c.x + t, c.y + (dy > 0 ? 1 : 0)]);
+        anchors.push(dx !== 0 ? [c.x + (dx > 0 ? 1 : 0), c.y + t, side] : [c.x + t, c.y + (dy > 0 ? 1 : 0), side]);
       }
-    }
+    });
   }
   const threads: Strand[] = [];
   for (const a of anchors) {
@@ -247,6 +255,9 @@ function sheet(
       const b = anchors[rng.int(0, anchors.length - 1)]!;
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (L < THREAD_LEN[0] || L > THREAD_LEN[1]) continue;
+      // pas de fil entre deux bords tournés du même côté : il longerait le mur et dessinerait un cadre
+      // polygonal dans les salles rondes
+      if (a[2] === b[2]) continue;
       const nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L;
       const sag = (rng.next() < 0.5 ? -1 : 1) * L * (THREAD_SAG[0] + rng.next() * (THREAD_SAG[1] - THREAD_SAG[0]));
       const s: Strand = [a[0], a[1], (a[0] + b[0]) / 2 + nx * sag, (a[1] + b[1]) / 2 + ny * sag, b[0], b[1]];
@@ -272,7 +283,7 @@ function sheet(
     if (rng.next() > FAN_RATE) continue;
     fans.push({ cell: c.cell, strands: fan(c, FAN_RADIUS[0] + rng.next() * (FAN_RADIUS[1] - FAN_RADIUS[0]), rng) });
   }
-  return { zone, id, cells, threads, links, fans, cocoons: cocoons(cells, n, rng, (c) => !noCocoon.has(pointKey(c))) };
+  return { zone, id, cells, wash, threads, links, fans, cocoons: cocoons(cells, n, rng, (c) => !noCocoon.has(pointKey(c))) };
 }
 
 /**
@@ -292,11 +303,11 @@ export function webLayout(level: Level, seed: string, partial: ReadonlySet<strin
   for (const id of zones.rooms) {
     const room = level.rooms.find((r) => r.id === id)!;
     const rng = webs.fork(`room-${id}`);
-    sheets.push(sheet('room', id, whole(shapeCells(room.shape)), rng, rng.int(1, 3), labelCells(room), solid));
+    sheets.push(sheet('room', id, whole(shapeCells(room.shape)), shapeCells(room.shape), rng, rng.int(1, 3), labelCells(room), solid));
   }
   for (const id of zones.corridors) {
     const corridor = level.corridors.find((c) => c.id === id)!;
-    sheets.push(sheet('corridor', id, whole(corridor.cells), webs.fork(`corridor-${id}`), 0, new Set(), solid));
+    sheets.push(sheet('corridor', id, whole(corridor.cells), [...corridor.cells], webs.fork(`corridor-${id}`), 0, new Set(), solid));
   }
   const room = level.rooms.find((r) => r.id === zones.lair);
   if (!room) return { lair: null, sheets };
@@ -327,11 +338,13 @@ export function filterWebs(layout: WebLayout, filter: ReadonlySet<string>): WebL
   const sheets: SilkSheet[] = [];
   for (const s of layout.sheets) {
     const cells = s.cells.filter((c) => filter.has(pointKey(c)));
-    if (cells.length === 0) continue;
-    const Z = new Set(cells.map(pointKey));
+    const wash = s.wash.filter((c) => filter.has(pointKey(c)));
+    if (wash.length === 0) continue;
+    const Z = new Set(wash.map(pointKey));
     sheets.push({
       ...s,
       cells,
+      wash,
       threads: s.threads.filter((t) => strandInside(t, Z)),
       links: s.links.filter((t) => strandInside(t, Z)),
       fans: s.fans.filter((w) => Z.has(pointKey(w.cell))),
