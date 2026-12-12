@@ -82,7 +82,6 @@ test('déterministe : deux appels ⇒ contours identiques', () => {
   expect(a.contours.length).toBeGreaterThan(0);
 });
 
-
 test('cases en diagonale : deux boucles de 4 sommets', () => {
   const g = buildGeometry(levelOf([{ x: 0, y: 0, w: 1, h: 1 }, { x: 1, y: 1, w: 1, h: 1 }], [], []));
   expect(g.contours.map((c) => c.length)).toEqual([4, 4]);

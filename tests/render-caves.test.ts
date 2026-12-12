@@ -324,7 +324,6 @@ test('modes rect/varied : rendu identique (empreintes regression)', () => {
   ]);
 });
 
-
 /** Premier niveau Grottes (graines passage0…) qui a un emplacement de boyau de largeur 2. */
 function wideSlotLevel(): { level: Level; seed: string; door: Door } {
   for (let i = 0; i < 50; i++) {

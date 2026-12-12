@@ -79,6 +79,7 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
   // durée du placeur seul : la génération des plans, plus lente sous la charge de la suite, n'est pas comptée
   let placing = 0;
   let total = 0;
+  let ringPillarRooms = 0;
   for (let i = 0; i < SWEEP; i++) {
     const { level, theme, seed, functions, pillarRooms, water } = planOf(i);
     const partial = new Set(buildGeometry(level).partialCells.map(pointKey));
@@ -106,8 +107,17 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
       }
       const lr = labelRect(room);
       const inLabel = (c: Point) => c.x < lr.x + lr.w + 0.5 && c.x + 1 > lr.x - 0.5 && c.y < lr.y + lr.h + 0.5 && c.y + 1 > lr.y - 0.5;
-      const pillars = new Set(pillarRooms.includes(room.id)
-        ? pillarCenters(room, level).map(([cx, cy]) => pointKey({ x: Math.floor(cx), y: Math.floor(cy) })) : []);
+      const centres = pillarRooms.includes(room.id) ? pillarCenters(room, level) : [];
+      // case du centre de chaque pilier : seules elles bloquent le passage
+      const pillars = new Set(centres.map(([cx, cy]) => pointKey({ x: Math.floor(cx), y: Math.floor(cy) })));
+      // toutes les cases touchées par le disque d'un pilier : le placeur y interdit tout accessoire
+      const pillarTouched = new Set<string>();
+      if (centres.length > 0 && (room.shape.kind === 'round' || room.shape.kind === 'octagon')) ringPillarRooms++;
+      for (const [cx, cy] of centres) {
+        for (const x of [Math.floor(cx - 0.25), Math.floor(cx + 0.25)]) {
+          for (const y of [Math.floor(cy - 0.25), Math.floor(cy + 0.25)]) pillarTouched.add(pointKey({ x, y }));
+        }
+      }
       const mine = props.filter((p) => p.roomId === room.id);
       const fn = theme.functions.find((f) => f.id === functions.get(room.id));
       const fnItems = fn?.recipe ?? [];
@@ -127,7 +137,7 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
           expect(partial.has(k), `${where} : case partielle`).toBe(false);
           expect(nearOpening.has(k), `${where} : ouverture`).toBe(false);
           expect(inLabel(c), `${where} : cartouche`).toBe(false);
-          expect(pillars.has(k), `${where} : pilier`).toBe(false);
+          expect(pillarTouched.has(k), `${where} : pilier`).toBe(false);
           if (p.prop !== 'grate') expect(water.has(k), `${where} : eau`).toBe(false);
         }
       }
@@ -139,7 +149,7 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
       // densité hors éléments fill
       const free = cells.filter((c) => {
         const k = pointKey(c);
-        return !partial.has(k) && !nearOpening.has(k) && !inLabel(c) && !pillars.has(k) && !water.has(k);
+        return !partial.has(k) && !nearOpening.has(k) && !inLabel(c) && !pillarTouched.has(k) && !water.has(k);
       }).length;
       const nonFill = mine.filter((p) => !fillProps.has(p.prop));
       const cover = nonFill.reduce((s, p) => s + p.w * p.h, 0);
@@ -148,6 +158,7 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
     }
   }
   expect(total).toBeGreaterThan(1000);
+  expect(ringPillarRooms, 'salles rondes/octogonales à piliers couvertes').toBeGreaterThan(0);
   // 5a : 5 s pour 200 plans, soit 25 ms par plan
   expect(placing).toBeLessThan(25 * SWEEP);
 }, 90_000);

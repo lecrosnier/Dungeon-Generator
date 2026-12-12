@@ -102,7 +102,6 @@ test('porte extérieure : flèche présente', () => {
   expect(m?.[0]).toContain('class="entry-arrow"');
 });
 
-
 test('types de portes : symboles distincts, horizontaux et verticaux, sans texte', () => {
   const kinds = ['normal', 'locked', 'secret', 'portcullis', 'arch'] as const;
   // une salle 12×4, une porte de chaque type au nord (h) et à l'est (v)

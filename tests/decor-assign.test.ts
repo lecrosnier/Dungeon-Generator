@@ -88,7 +88,7 @@ const LISTS_5B: Record<string, string[]> = {
   cave: ['entrance-cave E', 'den *', 'mushroom-farm *', 'underground-lake G ~', 'chasm', 'crystal-gallery', 'lair F'],
   temple: ['narthex E', 'nave G', 'sacristy', 'monk-cells P *', 'refectory', 'library', 'reliquary', 'crypt', 'sanctuary F'],
   goblin: ['guard-post E', 'dormitory *', 'larder', 'wolf-kennel', 'feast-hall G', 'dungeon P', 'shaman-hut', 'chief-hall F', 'loot F,P'],
-  // la liste de la spec n'a pas de fonction * ; la bibliothèque se répète (sinon l'attribution échoue au-delà de 9 salles)
+  // la liste de la spec n'a pas de fonction * ; la bibliothèque se répète (sinon l'attribution échoue au-delà de 9 salles); mushroom-farm * : point d'arrêt
   wizard: ['guarded-vestibule E', 'library *', 'laboratory', 'ingredient-store', 'menagerie', 'summoning-circle', 'apartments', 'observatory', 'vault F,P'],
   mine: ['pithead E', 'extraction-gallery *', 'ore-depot *', 'tool-store', 'miners-dormitory', 'foundry', 'collapsed-shaft', 'cursed-vein F'],
   elven: ['portico E', 'inner-garden G', 'hall-of-songs', 'library', 'baths ~', 'apartments *', 'council-chamber', 'moon-sanctuary F'],

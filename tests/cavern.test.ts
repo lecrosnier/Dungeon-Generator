@@ -178,14 +178,3 @@ test('même seed ⇒ même plan', () => {
   expect(generate(p)).toEqual(generate(p));
 });
 
-/** Médiane de 3 mesures (robuste sur une machine chargée). */
-function medianMs(run: () => void): number {
-  const t: number[] = [];
-  for (let i = 0; i < 3; i++) {
-    const t0 = performance.now();
-    run();
-    t.push(performance.now() - t0);
-  }
-  return t.sort((a, b) => a - b)[1]!;
-}
-

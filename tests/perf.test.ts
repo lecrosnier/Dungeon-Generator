@@ -1,3 +1,4 @@
+// Les mesures gardent le minimum de 3 essais, pas la médiane.
 // Tests de durée. Ils tournent seuls, après tous les autres fichiers (voir vite.config.ts) : en parallèle avec la suite,
 // la charge de la machine rendait les mesures aléatoires. Chaque mesure est le minimum de plusieurs essais.
 import { expect, test } from 'vitest';

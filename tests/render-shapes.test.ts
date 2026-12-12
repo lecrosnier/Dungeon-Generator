@@ -9,7 +9,6 @@ import { buildGeometry } from '../src/render/geometry';
 import { normalizeRender, STYLE_IDS } from '../src/render/options';
 import { rockCells } from '../src/render/parts/hatching';
 import { labelRect } from '../src/render/parts/labels';
-import { roomHasPillars } from '../src/render/parts/pillars';
 import { renderLevel } from '../src/render/svg';
 import { roomFloorFilter } from '../src/export/pages';
 import { f } from '../src/render/fmt';
@@ -110,7 +109,6 @@ test('nombres ≤ 2 décimales sur un plan Variées de 30 salles, 4 styles', () 
     }
   }
 });
-
 
 // Même ronde avec ses quatre portes (emplacements de shapeDoorSlots) et deux cases de couloir derrière chacune.
 const round4: Level = {
