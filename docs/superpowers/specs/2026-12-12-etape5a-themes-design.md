@@ -113,7 +113,8 @@ Une fonction peut porter deux marqueurs, comme `G, F` ou `F, P`. Elle est alors 
   - les cases déjà occupées.
 - **Allée de circulation.** Le placeur garde la salle traversable : après chaque objet, toutes les ouvertures de la salle doivent rester reliées entre elles par des cases libres. Un objet qui couperait ce chemin est refusé.
 - **Tirage.** Un sous-flux par salle, `fork('decor').fork('room-<id>')`. Changer la fonction d'une salle ne change donc que le décor de cette salle.
-- **Densité.** La pose s'arrête dès que les objets couvrent environ 25 % des cases libres, sauf pour les éléments marqués `'fill'` (rangées de sarcophages, eau). Cette valeur est réglée à l'œil au point d'arrêt.
+- **Densité.** La pose s'arrête dès que les objets couvrent environ 50 % des cases libres, sauf pour les éléments marqués `'fill'` (rangées de sarcophages, eau). *(Réglée au point d'arrêt : 25 % laissait des salles presque vides.)*
+- **Au moins un objet par salle.** Si la recette n'a rien posé dans une salle, le placeur réessaie ses éléments un par un, sans limite de densité, jusqu'à en poser un. Une salle reste vide seulement si aucune empreinte ne tient (ni sa variante plus petite).
 
 ### 6.2 Symboles
 
@@ -142,7 +143,13 @@ Une fonction peut porter deux marqueurs, comme `G, F` ou `F, P`. Elle est alors 
   - environ un objet sur cinq renversé (rotation libre) ou cassé (variante brisée si elle existe, sinon omis) ;
   - des tas de gravats le long des murs ;
   - des débris 2 fois plus nombreux.
-- **Toiles d'araignées** : le décor du thème, avec une toile dans environ la moitié des angles convexes des salles et dans quelques coudes de couloir.
+- **Toiles d'araignées** (refait au point d'arrêt, d'après la maquette validée `apercus-prototype/etape5a-toiles-E-repaire-nappes.png`) : le décor du thème, plus un **repaire** et des **nappes** de soie qui couvrent des zones entières. Pas d'araignée dessinée.
+  - **Repaire :** la salle la plus profonde parmi celles dont l'emprise (`shapeBounds`) a un petit côté d'au moins 6 cases ; à défaut, la plus grande salle en aire ; à égalité, le plus petit id. Une toile géante en orbe la couvre : centre au milieu de l'emprise décalé de 0,4 case à l'opposé du cartouche, rayon = petit côté / 2 − 0,2, 14 rayons, 9 tours de spirale en arcs qui fléchissent, quelques segments manquants. Des fils d'ancrage vont des angles convexes de la salle vers la toile. 3 à 5 cocons hors du tiers central et hors du cartouche.
+  - **Salles envahies :** toutes celles reliées au repaire par une liaison (`Connection`), plus chaque autre salle avec une chance sur quatre. Une salle envahie est entièrement couverte d'une nappe, avec 1 à 3 cocons hors du cartouche.
+  - **Couloirs envahis :** le couloir d'une liaison couverte en entier si une de ses extrémités est le repaire ou si ses deux extrémités sont envahies ; avec une chance sur deux si une seule l'est. Pas de cocon dans les couloirs.
+  - **Aspect d'une nappe** (cases entières de la zone, cases partielles exclues) : un voile d'encre très léger (opacité 0,05) sur toutes les cases ; de longs fils tendus d'une paroi à l'autre (deux ancrages par bord extérieur de case, longueur 1,5 à 5 cases, flèche de 8 à 20 % de la longueur, fil entièrement dans la zone) ; de fins fils de liaison entre ces grands fils (0,2 à 1,1 case) ; de petits éventails de toile dans environ 60 % des angles convexes de la zone (rayon 0,9 à 1,4 case).
+  - **Tirage :** `fork('decor').fork('webs')`, avec les sous-flux `select` (choix des zones), `lair`, `room-<id>` et `corridor-<id>`.
+  - Les toiles passent **sous** les objets et ne recouvrent jamais le cartouche des numéros (dessiné au-dessus).
 - **Sans thème :** avec Thème = Aucun, les états À l'abandon et Toiles ajoutent leurs éléments au plan nu, et Épuré retire les débris.
 
 ### 6.4 Ordre de dessin
@@ -156,7 +163,7 @@ Dans `renderLevel`, l'ordre devient :
 6. **eau** ;
 7. débris du style (ou rien en Épuré) ;
 8. piliers ;
-9. **décor (objets, gravats, toiles)** ;
+9. **décor : toiles (nappes, toile du repaire), puis objets, puis gravats** ;
 10. barricades ;
 11. murs ;
 12. zones cliquables ;
@@ -195,7 +202,8 @@ Changer l'un des deux ne régénère pas le plan, seulement le rendu.
 **Faits par moi, à vérifier par l'utilisateur :**
 - Les noms ne figurent pas sur le plan, pour pouvoir le montrer aux joueurs. Ils apparaissent sur les pages, dans la légende et dans l'info-bulle.
 - Le clic sur le cartouche change la fonction et le clic ailleurs bascule les piliers.
-- La densité est d'environ 25 % des cases libres.
+- La densité est d'environ 50 % des cases libres, avec au moins un objet par salle (réglée au point d'arrêt ; l'utilisateur n'a pas répondu sur ce point).
+- État Toiles : un seul repaire par donjon, et une salle sur quatre envahie loin du repaire.
 - L'eau des égouts suit la fonction des salles (collecteur, citerne, bassin) en plus de tous les couloirs, au lieu de la règle « deux plus grandes salles + moitié des autres » des maquettes.
 - Les grandes salles sont marquées dans le modèle (`Room.big`) plutôt que devinées à leur taille.
 - Toute ouverture d'une salle compte comme une porte pour le décor, y compris les limites ouvertes entre zones de caverne.
