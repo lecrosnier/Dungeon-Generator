@@ -396,6 +396,17 @@ test('très grandes salles : un élément d\'angle déborde le long des murs', (
   for (const p of props) expect(xs.includes(p.x) || ys.includes(p.y), `${p.x},${p.y} contre un mur`).toBe(true);
 });
 
+test('très grandes salles : salle en croix (12 angles), le débordement d\'angle ne dépasse pas le nombre tiré', () => {
+  const level = levelOf([{ x: 2, y: 2, w: 18, h: 18 }], [[{ x: 0, y: 10 }]], [{ x: 1, y: 10 }]);
+  level.rooms[0]!.shape = { kind: 'cross', rect: { x: 2, y: 2, w: 18, h: 18 }, notch: { w: 5, h: 5 } };
+  const k = sizeFactor(level);
+  expect(k).toBeGreaterThanOrEqual(2);
+  for (const s of ['a', 'b', 'c']) {
+    const props = placeDecor(level, oneFn([{ prop: 'statue', rule: 'corner', count: [3, 3] }]), new Map([[0, 'x']]), [], new Set(), s);
+    expect(props.length, s).toBe(3 * k);
+  }
+});
+
 test('très grandes salles : les objets centraux uniques restent seuls', () => {
   const level = hugeLevel();
   for (const prop of ['throne', 'altar', 'sarcophagus', 'summoning-circle', 'fountain', 'telescope']) {
