@@ -564,16 +564,26 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.circle(0.5, 0.5, 0.07);
   }),
   totem: draw((s) => {
-    // poteau sculpté vu de face : ailes en haut, deux visages, socle
-    s.path(s.poly([[0.08, 0.2], [0.36, 0.16], [0.36, 0.3], [0.12, 0.34]]));
-    s.path(s.poly([[0.92, 0.2], [0.64, 0.16], [0.64, 0.3], [0.88, 0.34]]));
-    s.path(s.rectD(0.34, 0.08, 0.32, 0.76));
-    s.path(s.rectD(0.24, 0.84, 0.52, 0.1));
-    for (const v of [0.26, 0.56]) {
-      s.dot(0.44, v, 0.045).dot(0.56, v, 0.045);
-      s.line(s.rectD(0.42, v + 0.1, 0.16, 0.08), true);
+    // poteau vu de dessus (spec 5b §5 bis) : socle rond, quatre ailes déployées en éventail autour d'une tête
+    // ronde ; la figure est la même à toutes les rotations
+    s.circle(0.5, 0.5, 0.45, `fill="${s.ink}" fill-opacity="0.08" ${s.thin()}`);
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + (i * Math.PI) / 2;
+      // aile : éventail de trois plumes au bord festonné
+      const tips = [-0.34, 0, 0.34].map((da) => polar(0.5, 0.5, 0.41, a + da));
+      const notches = [-0.18, 0.18].map((da) => polar(0.5, 0.5, 0.33, a + da));
+      let d = `M${s.pt(...polar(0.5, 0.5, 0.16, a - 0.32))}L${s.pt(...tips[0]!)}`;
+      d += `Q${s.pt(...polar(0.5, 0.5, 0.4, a - 0.22))} ${s.pt(...notches[0]!)}`;
+      d += `Q${s.pt(...polar(0.5, 0.5, 0.44, a - 0.1))} ${s.pt(...tips[1]!)}`;
+      d += `Q${s.pt(...polar(0.5, 0.5, 0.44, a + 0.1))} ${s.pt(...notches[1]!)}`;
+      d += `Q${s.pt(...polar(0.5, 0.5, 0.4, a + 0.22))} ${s.pt(...tips[2]!)}`;
+      d += `L${s.pt(...polar(0.5, 0.5, 0.16, a + 0.32))}Z`;
+      s.path(d, `fill="${s.ink}" fill-opacity="0.5" ${s.thin()}`);
     }
-    s.line(s.poly([[0.34, 0.46], [0.66, 0.46]], false), true);
+    s.circle(0.5, 0.5, 0.17, `stroke-width="${f(s.sw * 1.4)}"`);
+    // visage gravé sur la tête : deux yeux et une bouche
+    s.dot(0.44, 0.46, 0.04).dot(0.56, 0.46, 0.04);
+    s.line(s.poly([[0.44, 0.57], [0.56, 0.57]], false), true);
   }),
   cauldron: draw((s) => {
     for (const a of [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6]) s.dot(...polar(0.5, 0.5, 0.38, a), 0.06);
@@ -622,30 +632,37 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.path(s.poly([[0.32, 0.56], [0.44, 0.56], [0.44, 0.7], [0.32, 0.7]]), `fill="${s.ink}" fill-opacity="0.35" ${s.thin()}`);
   }),
   ore: draw((s) => {
-    s.tone(s.blobD([[0.14, 0.4], [0.42, 0.12], [0.8, 0.24], [0.9, 0.62], [0.6, 0.9], [0.18, 0.78]]), 0.12);
-    const stones: Pt[][] = [
-      [[0.22, 0.36], [0.42, 0.24], [0.54, 0.4], [0.4, 0.54], [0.22, 0.5]],
-      [[0.54, 0.26], [0.74, 0.3], [0.78, 0.5], [0.58, 0.52]],
-      [[0.26, 0.58], [0.46, 0.56], [0.52, 0.76], [0.3, 0.8]],
-      [[0.56, 0.58], [0.8, 0.6], [0.72, 0.8], [0.54, 0.78]],
+    // petit tas de pépites anguleuses pleines (spec 5b §5 bis), un éclat en haut à droite : les rochers et les
+    // gravats sont des pierres claires cernées, le minerai est fait de blocs d'encre
+    s.tone(s.blobD([[0.12, 0.62], [0.24, 0.32], [0.5, 0.22], [0.78, 0.36], [0.9, 0.66], [0.66, 0.86], [0.3, 0.86]]), 0.14);
+    const nuggets: Pt[][] = [
+      [[0.36, 0.3], [0.52, 0.26], [0.56, 0.42], [0.4, 0.48]],
+      [[0.2, 0.5], [0.34, 0.44], [0.4, 0.62], [0.22, 0.66]],
+      [[0.44, 0.5], [0.62, 0.46], [0.66, 0.64], [0.5, 0.7], [0.42, 0.62]],
+      [[0.66, 0.4], [0.8, 0.5], [0.72, 0.62]],
+      [[0.7, 0.66], [0.84, 0.68], [0.78, 0.8], [0.64, 0.78]],
+      [[0.28, 0.7], [0.44, 0.74], [0.36, 0.84]],
     ];
-    for (const st of stones) s.path(s.poly(st));
-    // pépites à l'encre
-    for (const [u, v] of [[0.36, 0.4], [0.66, 0.4], [0.4, 0.68], [0.66, 0.68]] as const) {
-      s.path(s.poly([[u, v - 0.06], [u + 0.05, v], [u, v + 0.06], [u - 0.05, v]]), `fill="${s.ink}" stroke="none"`);
-    }
+    for (const n of nuggets) s.path(s.poly(n), `fill="${s.ink}"`);
+    // éclat : étoile à quatre branches, trait fin, sur le papier
+    s.path(s.poly(starPts(0.8, 0.2, 0.15, 0.045, 4)), `${s.thin()}`);
   }),
   'tool-rack': draw((s) => {
-    s.path(s.rectD(0.1, 0.16, 1.8, 0.18));
-    // pioche
-    s.line(s.poly([[0.42, 0.34], [0.42, 0.9]], false));
-    s.path(`M${s.pt(0.16, 0.56)}Q${s.pt(0.42, 0.4)} ${s.pt(0.68, 0.56)}L${s.pt(0.66, 0.62)}Q${s.pt(0.42, 0.5)} ${s.pt(0.18, 0.62)}Z`);
-    // pelle
-    s.line(s.poly([[1, 0.34], [1, 0.62]], false));
-    s.path(`M${s.pt(0.88, 0.62)}L${s.pt(1.12, 0.62)}L${s.pt(1.12, 0.8)}Q${s.pt(1, 0.96)} ${s.pt(0.88, 0.8)}Z`);
+    // barre murale, outils accrochés manche contre le mur (spec 5b §5 bis)
+    s.path(s.rectD(0.06, 0.14, 1.88, 0.16));
+    // pioche : manche, fer en croissant aux deux pointes, plus épais au milieu
+    s.path(s.rectD(0.46, 0.3, 0.08, 0.64));
+    s.path(`M${s.pt(0.1, 0.64)}Q${s.pt(0.5, 0.26)} ${s.pt(0.9, 0.64)}Q${s.pt(0.5, 0.52)} ${s.pt(0.1, 0.64)}Z`,
+      `fill="${s.ink}" fill-opacity="0.6"`);
+    // pelle : poignée en T, manche, lame en feuille pointue avec sa nervure
+    s.path(s.rectD(1.06, 0.3, 0.2, 0.08));
+    s.path(s.rectD(1.12, 0.38, 0.08, 0.2));
+    s.path(`M${s.pt(1.16, 0.56)}Q${s.pt(1.38, 0.62)} ${s.pt(1.34, 0.76)}Q${s.pt(1.28, 0.88)} ${s.pt(1.16, 0.97)}`
+      + `Q${s.pt(1.04, 0.88)} ${s.pt(0.98, 0.76)}Q${s.pt(0.94, 0.62)} ${s.pt(1.16, 0.56)}Z`, `fill="${s.ink}" fill-opacity="0.3"`);
+    s.line(s.poly([[1.16, 0.6], [1.16, 0.86]], false), true);
     // marteau
-    s.line(s.poly([[1.56, 0.34], [1.56, 0.9]], false));
-    s.path(s.rectD(1.4, 0.62, 0.32, 0.16), `fill="${s.ink}" fill-opacity="0.6"`);
+    s.path(s.rectD(1.67, 0.3, 0.07, 0.6));
+    s.path(s.rectD(1.56, 0.66, 0.3, 0.16), `fill="${s.ink}" fill-opacity="0.6"`);
   }),
   tree: draw((s) => {
     // couronne festonnée aux lobes inégaux (fixes), petit feston intérieur
