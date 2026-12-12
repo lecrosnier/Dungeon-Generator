@@ -101,6 +101,16 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   'round-table': { w: 3, h: 3, smaller: 'table' },
 };
 
+/**
+ * Très grandes salles (spec 5a §6.1) : une salle de `casesLibres` cases libres strictes multiplie les nombres
+ * tirés par `k = max(1, floor(casesLibres / 40))`.
+ */
+const CELLS_PER_FACTOR = 40;
+/** Objets centraux uniques : jamais multipliés par le facteur de taille. */
+const UNIQUE_CENTER: ReadonlySet<PropId> = new Set(['throne', 'altar', 'sarcophagus', 'summoning-circle', 'fountain', 'telescope']);
+/** Nombre d'angles d'une salle rectangulaire : un élément `corner` en surnombre continue le long des murs. */
+const CORNERS = 4;
+
 /** Seule la grille d'égout se pose dans l'eau. */
 const WATER_PROPS: ReadonlySet<PropId> = new Set(['grate']);
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
@@ -348,11 +358,17 @@ export class RoomPlacer {
   }
 }
 
+const mod = (a: number, m: number): number => ((a % m) + m) % m;
+/** Au moins une case libre entre les deux empreintes (diagonales comprises). */
+const apart = (a: Rect, b: Rect): boolean => a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y;
+
 /**
  * Pose jusqu'à `n` exemplaires de l'élément `item` tant que `allowed()`, en passant à la variante plus petite
- * quand l'empreinte ne tient pas.
+ * quand l'empreinte ne tient pas. `spaced` (copies d'un élément central d'une très grande salle) : chaque copie
+ * garde au moins une case libre autour des précédentes et, de même empreinte que la première, se pose sur sa
+ * grille (pas de l'empreinte plus une case) : les copies forment des rangées au plus près du centre.
  */
-function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () => boolean): void {
+function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () => boolean, spaced = false): void {
   if (item.rule === 'row') {
     let prop: PropId | undefined = item.prop;
     while (prop !== undefined && placer.placeRows(prop, n, allowed) === 0) prop = PROP_FOOTPRINT[prop]!.smaller;
@@ -360,10 +376,18 @@ function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () 
   }
   const lists = new Map<PropId, Candidate[]>();
   const list = (p: PropId) => lists.get(p) ?? lists.set(p, placer.candidates(item, p)).get(p)!;
+  const mine: Candidate[] = [];
+  const fits = (c: Candidate): boolean => {
+    if (!spaced || mine.length === 0) return true;
+    const a = mine[0]!;
+    if (c.w === a.w && c.h === a.h && c.rot === a.rot && (mod(c.x - a.x, a.w + 1) !== 0 || mod(c.y - a.y, a.h + 1) !== 0)) return false;
+    return mine.every((m) => apart(m, c));
+  };
   for (let k = 0; k < n && allowed(); k++) {
     let ok = false;
     for (let prop: PropId | undefined = item.prop; prop !== undefined && !ok; prop = PROP_FOOTPRINT[prop]!.smaller) {
-      ok = list(prop).some((c) => placer.tryPlace(prop!, c));
+      const c = list(prop).find((q) => fits(q) && placer.tryPlace(prop!, q));
+      if (c) { ok = true; mine.push(c); }
     }
     if (!ok) break;
   }
@@ -375,9 +399,11 @@ function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () 
  * partielles, les ouvertures et leurs voisines, le cartouche (marge d'une demi-case), les piliers des salles
  * `pillarRooms` et l'eau (sauf la grille d'égout) ; ils laissent les ouvertures reliées entre elles. Une salle
  * sans aucune case libre perd la marge du cartouche et l'exclusion des voisines des ouvertures (repli). La pose
- * s'arrête à `DECOR_DENSITY` des cases libres, sauf pour les éléments `fill` ; si la recette n'a rien posé, ses
- * éléments sont réessayés un par un sans limite de densité jusqu'à en poser un. Une empreinte qui ne tient pas
- * est remplacée par sa variante `smaller`, sinon omise. `partial` : cases partielles du niveau
+ * s'arrête à `DECOR_DENSITY` des cases libres, sauf pour les éléments `fill`. Dans une très grande salle, les
+ * nombres tirés sont multipliés par le facteur de taille (sauf objets centraux uniques), les copies d'un objet
+ * central se posent en rangées espacées au centre et un élément d'angle en surnombre suit les murs. Si la
+ * recette n'a rien posé, ses éléments sont réessayés un par un sans limite de densité jusqu'à en poser un. Une
+ * empreinte qui ne tient pas est remplacée par sa variante `smaller`, sinon omise. `partial` : cases partielles du niveau
  * (`buildGeometry(level).partialCells`), à passer si on les a déjà ; calculées sinon.
  */
 export function placeDecor(
@@ -400,12 +426,18 @@ export function placeDecor(
     const rng = decor.fork(`room-${room.id}`);
     const placer = new RoomPlacer(level, room, rng, partial, owners, pillarRooms.includes(room.id), water);
     const dense = () => placer.covered >= DECOR_DENSITY * placer.freeCount;
+    // très grandes salles : facteur de taille ; k = 1 sous 80 cases libres, sans aucun tirage de plus
+    const k = Math.max(1, Math.floor(placer.freeCount / CELLS_PER_FACTOR));
     for (const item of fn.recipe) {
       const fill = item.count === 'fill';
-      const n = item.count === 'fill' ? Infinity : rng.int(item.count[0], item.count[1]);
+      const base = item.count === 'fill' ? Infinity : rng.int(item.count[0], item.count[1]);
+      const factor = item.rule === 'center' && UNIQUE_CENTER.has(item.prop) ? 1 : k;
+      const n = base * factor;
       const allowed = fill ? () => true : () => !dense();
       placer.countsCover = !fill;
-      placeItem(placer, item, n, allowed);
+      placeItem(placer, item, n, allowed, item.rule === 'center' && factor >= 2);
+      // au-delà des 4 angles, un élément d'angle continue le long des murs
+      if (item.rule === 'corner' && k >= 2 && n > CORNERS) placeItem(placer, { ...item, rule: 'wall' }, n - CORNERS, allowed);
     }
     // au moins un objet par salle : sans limite de densité, un élément après l'autre jusqu'à en poser un
     for (const item of fn.recipe) {
