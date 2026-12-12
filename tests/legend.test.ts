@@ -1,0 +1,58 @@
+import { expect, test } from 'vitest';
+import { normalizeParams } from '../src/core/params';
+import { NO_RETOUCHES } from '../src/core/retouches';
+import { functionName } from '../src/decor/themes';
+import { legendLines, legendPage, roomNames } from '../src/export/legend';
+import { exportSvg } from '../src/export/svgFile';
+import type { ExportContext } from '../src/export/pdf';
+import { roomPages } from '../src/export/pages';
+import { generate } from '../src/gen/generate';
+import { DEFAULT_RENDER } from '../src/render/options';
+import { levelOf } from './helpers';
+
+const params = normalizeParams({ seed: 'legende', roomCount: 8 });
+const level = generate(params).levels[0]!;
+const ctx = (theme: 'none' | 'crypt'): ExportContext => ({
+  level, params, render: { ...DEFAULT_RENDER, theme }, retouches: NO_RETOUCHES,
+});
+test('functionName passe par le dictionnaire', () => {
+  expect(functionName('crypt', 'ossuary')).toBe('Ossuaire');
+});
+
+test('titres de pages nommés, inchangés sans noms', () => {
+  const lvl = levelOf([{ x: 0, y: 0, w: 3, h: 3 }, { x: 10, y: 10, w: 8, h: 8 }], [], []);
+  const named = roomPages(lvl, 'a4', 25.4, false, new Map([[0, 'Armurerie'], [1, 'Forge']]));
+  expect(named[0]!.label).toBe('Salle 0 — Armurerie');
+  expect(named[1]!.label).toBe('Salle 1 — Forge — 1/4');
+  const plain = roomPages(lvl, 'a4', 25.4, false);
+  expect(plain[0]!.label).toBe('Salle 0');
+  expect(plain[1]!.label).toBe('Salle 1 — 1/4');
+});
+
+test('legendLines triée et complète', () => {
+  const names = roomNames(level, params.seed, 'crypt', NO_RETOUCHES);
+  const lines = legendLines(level, names);
+  expect(lines).toHaveLength(level.rooms.length);
+  const ids = [...level.rooms].map((r) => r.id).sort((a, b) => a - b);
+  expect(lines.map((l) => Number(l.split('.')[0]))).toEqual(ids);
+  expect(lines[0]).toMatch(/^\d+\. \S/);
+  expect(legendLines(level, new Map())).toEqual([]);
+});
+
+test('page Légende : titre du thème, une ligne par salle, portrait', () => {
+  const names = roomNames(level, params.seed, 'crypt', NO_RETOUCHES);
+  const p = legendPage(level, 'a4', names, 'Crypte');
+  expect(p.legend.title).toBe('Crypte');
+  expect(p.legend.lines).toHaveLength(level.rooms.length);
+  expect(p.spec.label).toBe('Légende');
+  expect(p.spec.widthMm).toBe(210);
+});
+
+test('sans thème, aucun nom', () => {
+  expect(roomNames(level, params.seed, 'none', NO_RETOUCHES).size).toBe(0);
+});
+
+test('le SVG exporté avec un thème ne contient aucun nom de fonction', async () => {
+  const svg = await exportSvg(ctx('crypt')).text();
+  for (const n of roomNames(level, params.seed, 'crypt', NO_RETOUCHES).values()) expect(svg).not.toContain(n);
+});

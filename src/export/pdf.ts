@@ -9,9 +9,11 @@ import type { RenderOptions } from '../render/options';
 import type { Retouches } from '../core/retouches';
 import { WOVEN_FILL_DISTANCE, WOVEN_MAX_POCKET } from '../render/parts/hatching';
 import { renderLevel } from '../render/svg';
+import { t } from '../i18n';
+import { legendPage, roomNames } from './legend';
 import { clipPathData, rectNear } from './clip';
 import {
-  FOOTER_MM, MARGIN_MM, assemblyOverlay, footerText, gmPage, roomPages, tilePages,
+  FOOTER_MM, MARGIN_MM, assemblyOverlay, footerText, gmPage, roomPages, tilePages, toLatin1,
   type PageSpec, type PaperId,
 } from './pages';
 
@@ -38,13 +40,25 @@ interface PdfPage {
   spec: PageSpec;
   /** Calque SVG (unités = cases) ajouté avant `</svg>`. */
   overlay?: string;
+  /** Page de texte seule (légende) : pas de dessin. */
+  legend?: { title: string; lines: string[] };
 }
 
-function planPages(kind: PdfKind, level: Level, o: { paper: PaperId; cellMm: number; maskRooms: boolean }): PdfPage[] {
+function planPages(
+  kind: PdfKind,
+  level: Level,
+  o: { paper: PaperId; cellMm: number; maskRooms: boolean },
+  names: ReadonlyMap<number, string>,
+  themeTitle?: string,
+): PdfPage[] {
   const geom = buildGeometry(level);
   switch (kind) {
     case 'plan-mj':
-      return [{ spec: gmPage(geom.frame, o.paper) }];
+    {
+      const plan: PdfPage[] = [{ spec: gmPage(geom.frame, o.paper) }];
+      if (themeTitle) plan.push(legendPage(level, o.paper, names, themeTitle));
+      return plan;
+    }
     case 'grand-format': {
       // Case dessinée : sol, ou roche susceptible d'être hachurée (distance ≤ 2 ou petite poche fermée).
       const isDrawn = (x: number, y: number) =>
@@ -54,7 +68,7 @@ function planPages(kind: PdfKind, level: Level, o: { paper: PaperId; cellMm: num
       return [{ spec: r.assembly, overlay }, ...r.tiles.map((spec) => ({ spec }))];
     }
     case 'salles':
-      return roomPages(level, o.paper, o.cellMm, o.maskRooms).map((spec) => ({ spec }));
+      return roomPages(level, o.paper, o.cellMm, o.maskRooms, names).map((spec) => ({ spec }));
   }
 }
 
@@ -123,6 +137,37 @@ function mapBaselines(svg: Element): void {
 
 const nextTick = () => new Promise<void>((r) => setTimeout(r));
 
+const LEGEND_TITLE_PT = 18;
+const LEGEND_PT = 12;
+const LEGEND_LINE_MM = 7;
+
+/** Légende : titre, puis les lignes sur une colonne, ou deux si elles ne tiennent pas en hauteur. */
+function drawLegend(doc: jsPDF, spec: PageSpec, legend: { title: string; lines: string[] }): void {
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(LEGEND_TITLE_PT);
+  doc.setTextColor(0);
+  const top = MARGIN_MM + 10;
+  doc.text(toLatin1(legend.title), MARGIN_MM, top);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(LEGEND_PT);
+  const startY = top + 12;
+  const perColumn = Math.max(1, Math.floor((spec.heightMm - MARGIN_MM - FOOTER_MM - startY) / LEGEND_LINE_MM));
+  const columns = legend.lines.length > perColumn ? 2 : 1;
+  const rows = Math.ceil(legend.lines.length / columns);
+  const colW = (spec.widthMm - 2 * MARGIN_MM) / columns;
+  legend.lines.forEach((line, k) => {
+    const col = Math.floor(k / rows);
+    doc.text(toLatin1(line), MARGIN_MM + col * colW, startY + (k % rows) * LEGEND_LINE_MM);
+  });
+}
+
+function drawFooter(doc: jsPDF, params: GenerationParams, spec: PageSpec, i: number, total: number): void {
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(FOOTER_PT);
+  doc.setTextColor(60);
+  doc.text(footerText(params, spec.label, i + 1, total), MARGIN_MM, spec.heightMm - MARGIN_MM - FOOTER_MM / 2, { baseline: 'middle' });
+}
+
 export async function exportPdf(
   kind: PdfKind,
   ctx: ExportContext,
@@ -130,7 +175,9 @@ export async function exportPdf(
   onProgress?: (done: number, total: number) => void,
 ): Promise<Blob> {
   const { level, params, render, retouches } = ctx;
-  const planned = planPages(kind, level, o);
+  const names = roomNames(level, params.seed, render.theme, retouches);
+  const themeTitle = render.theme === 'none' ? undefined : t(`theme.${render.theme}`);
+  const planned = planPages(kind, level, o, names, themeTitle);
   // Niveau sans salle : une page de plan (vide) plutôt qu'un document sans page.
   const pages = planned.length > 0 ? planned : [{ spec: gmPage(buildGeometry(level).frame, o.paper) }];
   const first = pages[0]!.spec;
@@ -142,8 +189,15 @@ export async function exportPdf(
   let full: string | undefined;
   const parser = new DOMParser();
   onProgress?.(0, pages.length);
-  for (const [i, { spec, overlay }] of pages.entries()) {
+  for (const [i, { spec, overlay, legend }] of pages.entries()) {
     if (i > 0) doc.addPage([spec.widthMm, spec.heightMm], orientation(spec));
+    if (legend) {
+      drawLegend(doc, spec, legend);
+      drawFooter(doc, params, spec, i, pages.length);
+      onProgress?.(i + 1, pages.length);
+      await nextTick();
+      continue;
+    }
     let svg = spec.floorFilter
       ? renderLevel(level, params.seed, render, { view: spec.view, floorFilter: spec.floorFilter, retouches })
       : withView((full ??= renderLevel(level, params.seed, render, { retouches })), spec.view, spec.mmPerCell);

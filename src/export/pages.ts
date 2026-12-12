@@ -291,10 +291,17 @@ function maskedFrame(rect: Rect, cells: ReadonlySet<string>): Rect {
 }
 
 /** Une page par salle (ordre des numéros) ; salle trop grande : paysage, puis tuiles. */
-export function roomPages(level: Level, paper: PaperId, cellMm: number, mask: boolean): PageSpec[] {
+export function roomPages(
+  level: Level,
+  paper: PaperId,
+  cellMm: number,
+  mask: boolean,
+  names?: ReadonlyMap<number, string>,
+): PageSpec[] {
   const pages: PageSpec[] = [];
   const rooms = [...level.rooms].sort((a, b) => a.id - b.id);
   for (const room of rooms) {
+    const name = names?.get(room.id);
     const floorFilter = mask ? roomFloorFilter(level, room.id) : undefined;
     const bounds = shapeBounds(room.shape);
     const frame = floorFilter ? maskedFrame(bounds, floorFilter) : expand(bounds, 2);
@@ -303,13 +310,15 @@ export function roomPages(level: Level, paper: PaperId, cellMm: number, mask: bo
       .map((s) => gridFor(s, cellMm))
       .find((g) => frame.w <= g.cols && frame.h <= g.rows);
     if (fit) {
-      pages.push(withFilter(tileSpec({ view: frame, row: 0, col: 0 }, fit, cellMm, t('page.room', { n: room.id }))));
+      pages.push(withFilter(tileSpec({ view: frame, row: 0, col: 0 }, fit, cellMm, name ? t('page.roomNamed', { n: room.id, name }) : t('page.room', { n: room.id }))));
       continue;
     }
     const g = bestGrid(frame, paper, cellMm);
     const raws = cutTiles(frame, g);
     raws.forEach((raw, i) => {
-      const label = t('page.roomPart', { n: room.id, i: i + 1, total: raws.length });
+      const label = name
+        ? t('page.roomNamedPart', { n: room.id, name, i: i + 1, total: raws.length })
+        : t('page.roomPart', { n: room.id, i: i + 1, total: raws.length });
       pages.push(withFilter(tileSpec(raw, g, cellMm, label)));
     });
   }
@@ -338,7 +347,7 @@ export function assemblyOverlay(tiles: { view: Rect; label: string }[], omitted:
   return `<g class="assembly">${parts.join('')}</g>`;
 }
 
-function toLatin1(s: string): string {
+export function toLatin1(s: string): string {
   let out = '';
   for (const ch of s.replace(/[–—]/g, '-')) {
     const c = ch.codePointAt(0)!;
