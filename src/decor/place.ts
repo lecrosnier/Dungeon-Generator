@@ -26,6 +26,8 @@ export interface PlacedProp {
   h: number;
   rot: Rot;
   roomId: number;
+  /** État À l'abandon : objet renversé, tourné de `tilt` degrés (sens horaire) autour du centre de l'empreinte. */
+  tilt?: number;
 }
 
 /**
@@ -62,6 +64,13 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   urn: { w: 1, h: 1 },
   valve: { w: 1, h: 1 },
   'weapon-rack': { w: 2, h: 1 },
+  // état À l'abandon (spec §6.3) : tas de gravats et variantes brisées, à l'empreinte de l'objet intact
+  rubble: { w: 1, h: 1 },
+  'barrel-broken': { w: 1, h: 1 },
+  'crate-broken': { w: 1, h: 1 },
+  'statue-broken': { w: 1, h: 1 },
+  'table-broken': { w: 3, h: 1 },
+  'urn-broken': { w: 1, h: 1 },
 };
 
 /** Seule la grille d'égout se pose dans l'eau. */
@@ -86,8 +95,11 @@ const rectCellsOf = (r: Rect): Point[] => {
   return out;
 };
 
-/** Placeur d'une salle : cases libres, allée de circulation, densité. */
-class RoomPlacer {
+/**
+ * Placeur d'une salle : cases libres, allée de circulation, densité. `occupied` : cases déjà prises par
+ * d'autres objets (gravats posés après le décor), traitées comme des objets déjà posés.
+ */
+export class RoomPlacer {
   readonly out: PlacedProp[] = [];
   private readonly cells: Point[];
   /** Cases entières de la salle (ni partielles ni hors salle) : le reste compte comme paroi. */
@@ -113,6 +125,7 @@ class RoomPlacer {
     owners: ReadonlyMap<string, number>,
     pillars: boolean,
     water: ReadonlySet<string>,
+    occupied: ReadonlySet<string> = new Set(),
   ) {
     this.cells = shapeCells(room.shape);
     this.bounds = shapeBounds(room.shape);
@@ -144,6 +157,11 @@ class RoomPlacer {
     this.freeCount = this.free.size;
     const openingKeys = new Set(this.openings.map(pointKey));
     this.pass = new Set(this.cells.map(pointKey).filter((k) => !pillarCells.has(k) && (!partial.has(k) || openingKeys.has(k))));
+    for (const k of occupied) {
+      if (!this.full.has(k)) continue;
+      this.occupied.add(k);
+      this.pass.delete(k);
+    }
     this.components = this.openingComponents();
   }
 

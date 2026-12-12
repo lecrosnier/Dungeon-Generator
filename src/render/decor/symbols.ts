@@ -1,5 +1,6 @@
 import type { Rng } from '../../core/rng';
 import type { PlacedProp } from '../../decor/place';
+import type { WebAnchor } from '../../decor/states';
 import type { PropId } from '../../decor/types';
 import { f } from '../fmt';
 
@@ -162,6 +163,23 @@ function bone(s: Pen, a: Pt, b: Pt): void {
 /** Rayons d'une brûlure (fixes : la forme varie avec la rotation et le décalage des styles encrés). */
 const SCORCH_R = [0.92, 0.7, 0.85, 0.62, 0.9, 0.78, 0.6, 0.88, 0.72, 0.82, 0.66];
 
+/** Pierres d'un tas de gravats (1 case, mur en v = 0) : grosses contre le mur, plus petites devant. */
+const RUBBLE_STONES: readonly (readonly Pt[])[] = [
+  [[0.06, 0.08], [0.38, 0.06], [0.46, 0.3], [0.3, 0.46], [0.08, 0.4]],
+  [[0.5, 0.06], [0.84, 0.1], [0.92, 0.36], [0.66, 0.44], [0.48, 0.3]],
+  [[0.32, 0.5], [0.54, 0.44], [0.64, 0.64], [0.44, 0.74], [0.28, 0.64]],
+  [[0.68, 0.5], [0.88, 0.46], [0.92, 0.66], [0.72, 0.7]],
+  [[0.1, 0.5], [0.24, 0.5], [0.24, 0.62], [0.1, 0.64]],
+];
+
+/** Arc de cercle en polyligne, de `a0` à `a1` radians. */
+function arcPts(cu: number, cv: number, r: number, a0: number, a1: number, n = 8): Pt[] {
+  return Array.from({ length: n + 1 }, (_, i): Pt => {
+    const a = a0 + ((a1 - a0) * i) / n;
+    return [cu + Math.cos(a) * r, cv + Math.sin(a) * r];
+  });
+}
+
 export const SYMBOLS: Record<PropId, PropDraw> = {
   altar: draw((s) => {
     s.path(s.rectD(0.1, 0.18, 1.8, 0.7));
@@ -323,6 +341,43 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.line(s.poly([[0.22, 0.56], [0.78, 0.56]], false) + s.poly([[0.5, 0.28], [0.5, 0.84]], false), true);
     s.dot(0.5, 0.56, 0.07);
   }),
+  // état À l'abandon (spec §6.3) : gravats contre le mur (v = 0) et variantes brisées
+  rubble: draw((s) => {
+    s.tone(s.blobD([[0.04, 0.04], [0.96, 0.04], [0.96, 0.6], [0.7, 0.86], [0.3, 0.84], [0.04, 0.6]]), 0.12);
+    for (const st of RUBBLE_STONES) s.path(s.poly(st));
+    s.line(s.poly([[0.2, 0.14], [0.26, 0.28]], false), true);
+    s.line(s.poly([[0.68, 0.16], [0.72, 0.3]], false), true);
+    s.dot(0.2, 0.76, 0.045).dot(0.56, 0.86, 0.045).dot(0.84, 0.8, 0.045);
+  }),
+  'barrel-broken': draw((s) => {
+    s.line(s.poly(arcPts(0.5, 0.5, 0.36, 0.9, 5.4), false));
+    s.line(s.poly(arcPts(0.5, 0.5, 0.26, 1.1, 5.2, 6), false), true);
+    s.path(s.poly([[0.62, 0.78], [0.9, 0.6], [0.94, 0.68], [0.66, 0.86]]));
+    s.path(s.poly([[0.5, 0.92], [0.82, 0.9], [0.82, 0.98], [0.5, 0.99]]));
+  }),
+  'crate-broken': draw((s) => {
+    s.path(s.poly([[0.14, 0.14], [0.86, 0.14], [0.86, 0.46], [0.7, 0.56], [0.56, 0.86], [0.14, 0.86]]));
+    s.line(s.poly([[0.24, 0.24], [0.62, 0.62]], false), true);
+    s.line(s.poly([[0.76, 0.24], [0.24, 0.76]], false), true);
+    s.path(s.poly([[0.68, 0.68], [0.92, 0.82], [0.88, 0.9], [0.64, 0.76]]));
+  }),
+  'statue-broken': draw((s) => {
+    s.path(s.rectD(0.14, 0.18, 0.72, 0.72));
+    s.path(s.poly([[0.32, 0.6], [0.4, 0.4], [0.52, 0.48], [0.62, 0.36], [0.7, 0.6], [0.6, 0.76], [0.4, 0.76]]));
+    s.circle(0.74, 0.76, 0.1);
+    s.line(s.poly([[0.2, 0.3], [0.3, 0.42], [0.26, 0.52]], false), true);
+  }),
+  'table-broken': draw((s) => {
+    s.path(s.poly([[0.08, 0.18], [1.36, 0.18], [1.24, 0.42], [1.4, 0.62], [1.3, 0.86], [0.08, 0.86]]));
+    s.path(s.poly([[1.62, 0.3], [2.9, 0.14], [2.98, 0.8], [1.7, 0.96], [1.58, 0.74], [1.72, 0.54]]));
+    s.line(s.poly([[0.08, 0.52], [1.3, 0.52]], false), true);
+  }),
+  'urn-broken': draw((s) => {
+    s.tone(s.blobD([[0.3, 0.36], [0.6, 0.28], [0.76, 0.5], [0.6, 0.74], [0.32, 0.68]]), 0.15);
+    s.line(s.poly(arcPts(0.46, 0.5, 0.27, 2.2, 4.4, 5), false));
+    s.path(s.poly([[0.62, 0.22], [0.82, 0.3], [0.7, 0.4]]));
+    s.path(s.poly([[0.66, 0.66], [0.86, 0.7], [0.72, 0.84]]));
+  }),
   'weapon-rack': draw((s) => {
     s.path(s.rectD(0.1, 0.16, 1.8, 0.18));
     // épée
@@ -336,3 +391,41 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.path(`M${s.pt(1.52, 0.48)}L${s.pt(1.76, 0.4)}Q${s.pt(1.88, 0.6)} ${s.pt(1.76, 0.8)}L${s.pt(1.52, 0.72)}Z`);
   }),
 };
+
+/** Axes d'un angle de case : coin, puis directions des deux murs vers l'intérieur de la case. */
+const WEB_AXES = {
+  nw: { c: [0, 0], ex: [1, 0], ey: [0, 1] },
+  ne: { c: [1, 0], ex: [-1, 0], ey: [0, 1] },
+  sw: { c: [0, 1], ex: [1, 0], ey: [0, -1] },
+  se: { c: [1, 1], ex: [-1, 0], ey: [0, -1] },
+} as const;
+/** Rayons des fils tendus de la toile, et angles (radians) de ses rayons depuis le mur `ex`. */
+const WEB_RINGS = [0.28, 0.5, 0.72];
+const WEB_SPOKES = [0, Math.PI / 8, Math.PI / 4, (3 * Math.PI) / 8, Math.PI / 2];
+const WEB_REACH = 0.9;
+
+/**
+ * Toile d'araignée dans l'angle `corner` de la case `(x, y)` (spec §6.3) : des rayons partant du coin et trois
+ * fils tendus qui fléchissent vers le coin, au trait fin, sans remplissage. `rng` (styles encrés) décale un peu
+ * les rayons et les fils.
+ */
+export function webSvg(a: WebAnchor, ink: string, stroke: number, rng: Rng | null): string {
+  const { c, ex, ey } = WEB_AXES[a.corner];
+  const cx = a.x + c[0], cy = a.y + c[1];
+  const jit = (k: number) => (rng ? (rng.next() - 0.5) * 2 * k : 0);
+  const spokes = WEB_SPOKES.map((t, i) => (i === 0 || i === WEB_SPOKES.length - 1 ? t : t + jit(0.08)));
+  const at = (r: number, t: number): string =>
+    `${f(cx + r * (Math.cos(t) * ex[0] + Math.sin(t) * ey[0]))} ${f(cy + r * (Math.cos(t) * ex[1] + Math.sin(t) * ey[1]))}`;
+  let d = '';
+  for (const t of spokes.slice(1, -1)) d += `M${at(0, 0)}L${at(WEB_REACH, t)}`;
+  for (const r0 of WEB_RINGS) {
+    const rs = spokes.map(() => r0 + jit(0.03));
+    d += `M${at(rs[0]!, spokes[0]!)}`;
+    for (let i = 1; i < spokes.length; i++) {
+      // fil tendu entre deux rayons, qui fléchit vers le coin
+      const tm = (spokes[i - 1]! + spokes[i]!) / 2, rm = ((rs[i - 1]! + rs[i]!) / 2) * 0.82;
+      d += `Q${at(rm, tm)} ${at(rs[i]!, spokes[i]!)}`;
+    }
+  }
+  return `<path d="${d}" fill="none" stroke="${ink}" stroke-width="${f(stroke * 0.6)}" stroke-opacity="0.85" stroke-linecap="round"/>`;
+}

@@ -1,9 +1,12 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { pointKey } from '../src/core/geometry';
 import { normalizeParams } from '../src/core/params';
 import type { Retouches } from '../src/core/retouches';
+import { shapeCells } from '../src/core/shapes';
 import { THEME_IDS, type StateId } from '../src/decor/ids';
+import { roomOpenings } from '../src/decor/openings';
 import { PROP_FOOTPRINT } from '../src/decor/place';
+import { webAnchors } from '../src/decor/states';
 import { getTheme } from '../src/decor/themes';
 import { roomPages } from '../src/export/pages';
 import { generate } from '../src/gen/generate';
@@ -22,9 +25,9 @@ const pillars = level.rooms.filter((r) => roomHasPillars(r, level)).map((r) => r
 const retouches: Retouches = { pillars, doors: new Map() };
 const render = (o: Partial<RenderOptions>, floorFilter?: ReadonlySet<string>) =>
   renderLevel(level, seed, normalizeRender(o), { retouches, floorFilter });
-/** Retire les lignes du décor et de l'eau (une partie du rendu par ligne). */
+/** Retire les lignes du décor, des toiles et de l'eau (une partie du rendu par ligne). */
 const withoutDecor = (svg: string) =>
-  svg.split('\n').filter((l) => !l.includes('class="decor"') && !l.includes('class="water"')).join('\n');
+  svg.split('\n').filter((l) => !/class="(decor|webs|water)"/.test(l)).join('\n');
 
 test('th=crypt ajoute le décor, th=sewer ajoute l\'eau', () => {
   expect(render({ theme: 'none' })).not.toContain('class="decor"');
@@ -82,8 +85,9 @@ test('décor et eau découpés au sol ; aucun objet hors d\'une case de sol', ()
 
 test('tirages isolés : sans décor ni eau, le SVG est celui de Thème = Aucun', () => {
   for (const style of STYLE_IDS) {
-    for (const state of ['classic', 'ruined'] as const) {
-      const none = render({ style, state, theme: 'none' });
+    for (const state of ['classic', 'ruined', 'webs'] as const) {
+      // sans thème, À l'abandon et Toiles dessinent déjà leurs gravats et leurs toiles (spec §6.3)
+      const none = withoutDecor(render({ style, state, theme: 'none' }));
       for (const theme of THEME_IDS) expect(withoutDecor(render({ style, state, theme })), `${style}/${state}/${theme}`).toBe(none);
     }
   }
@@ -140,4 +144,80 @@ test('Thème = Aucun, État = Classique : chaînes vides', () => {
   const geom = buildGeometry(level);
   expect(decorSvg(level, normalizeRender({}), seed, { pillars, functionOverrides: new Map(), palette: style.palette, style, geom }))
     .toEqual({ water: '', props: '' });
+});
+
+describe('états À l\'abandon et Toiles d\'araignées', () => {
+  const p12 = normalizeParams({ seed: 'theme', roomCount: 12, roomShapes: 'varied' });
+  const lv12 = generate(p12).levels[0]!;
+  const layout = (theme: RenderOptions['theme'], state: StateId, lv = lv12, s = p12.seed) =>
+    decorLayout(lv, normalizeRender({ theme, state }), s, { pillars: [], functionOverrides: new Map(), geom: buildGeometry(lv) });
+  const render12 = (o: Partial<RenderOptions>) => renderLevel(lv12, p12.seed, normalizeRender(o));
+
+  test('À l\'abandon : des objets renversés et des gravats', () => {
+    const { props } = layout('dwarf', 'ruined');
+    expect(props.some((p) => p.tilt !== undefined && p.tilt !== 0)).toBe(true);
+    expect(props.some((p) => p.prop === 'rubble')).toBe(true);
+    const classic = layout('dwarf', 'classic').props;
+    // environ un objet sur cinq touché : les autres sont inchangés
+    const same = props.filter((p) => p.prop !== 'rubble' && p.tilt === undefined && classic.some((c) => JSON.stringify(c) === JSON.stringify(p)));
+    expect(same.length).toBeGreaterThan(classic.length * 0.6);
+    expect(same.length).toBeLessThan(classic.length);
+    expect(render12({ theme: 'dwarf', state: 'ruined' })).toMatch(/<g transform="rotate\(-?\d+(\.\d+)? [\d.]+ [\d.]+\)">/);
+  });
+
+  test('aucun gravat sur une ouverture, sa voisine, le cartouche ou une case partielle', () => {
+    for (const [lv, s] of [[lv12, p12.seed], [level, seed]] as const) {
+      const { props } = layout('none', 'ruined', lv, s);
+      const rubble = props.filter((p) => p.prop === 'rubble');
+      expect(rubble.length).toBeGreaterThan(0);
+      const partial = new Set(buildGeometry(lv).partialCells.map(pointKey));
+      const forbidden = new Set<string>();
+      for (const room of lv.rooms) {
+        for (const o of roomOpenings(lv, room.id)) {
+          for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) forbidden.add(pointKey({ x: o.x + dx, y: o.y + dy }));
+        }
+      }
+      for (const r of rubble) {
+        expect(forbidden.has(pointKey(r)), pointKey(r)).toBe(false);
+        expect(partial.has(pointKey(r)), pointKey(r)).toBe(false);
+        const room = lv.rooms.find((q) => q.id === r.roomId)!;
+        expect(shapeCells(room.shape).some((c) => c.x === r.x && c.y === r.y)).toBe(true);
+      }
+    }
+  });
+
+  test('Toiles : <g class="webs">, chaque ancre est un angle convexe de sol', () => {
+    expect(render12({ theme: 'crypt', state: 'webs' })).toContain('<g class="webs" clip-path="url(#decor-clip)"');
+    expect(render12({ theme: 'crypt', state: 'classic' })).not.toContain('class="webs"');
+    const geom = buildGeometry(lv12);
+    const anchors = webAnchors(lv12, p12.seed);
+    expect(anchors.length).toBeGreaterThan(4);
+    const vec = { nw: [-1, -1], ne: [1, -1], sw: [-1, 1], se: [1, 1] } as const;
+    for (const a of anchors) {
+      const [dx, dy] = vec[a.corner];
+      expect(geom.isFloor(a.x, a.y), `${a.x},${a.y}`).toBe(true);
+      expect(geom.isFloor(a.x + dx, a.y), `${a.x},${a.y} ${a.corner}`).toBe(false);
+      expect(geom.isFloor(a.x, a.y + dy), `${a.x},${a.y} ${a.corner}`).toBe(false);
+    }
+    expect(layout('crypt', 'webs').webs).toEqual(anchors);
+  });
+
+  test('Thème = Aucun : gravats et toiles sur le plan nu, sans objet', () => {
+    const ruined = layout('none', 'ruined');
+    expect(ruined.props.length).toBeGreaterThan(0);
+    expect(ruined.props.every((p) => p.prop === 'rubble')).toBe(true);
+    expect(ruined.water.size).toBe(0);
+    const webs = layout('none', 'webs');
+    expect(webs.props).toEqual([]);
+    expect(webs.webs.length).toBeGreaterThan(0);
+    expect(render12({ state: 'webs' })).toContain('<g class="webs"');
+    expect(render12({ state: 'ruined' })).toContain('<g class="decor"');
+  });
+
+  test('déterminisme et isolation : les toiles ne changent pas les objets', () => {
+    for (const state of ['ruined', 'webs'] as const) {
+      for (const theme of ['none', ...THEME_IDS] as const) expect(render12({ theme, state })).toBe(render12({ theme, state }));
+    }
+    expect(layout('dwarf', 'webs').props).toEqual(layout('dwarf', 'classic').props);
+  });
 });
