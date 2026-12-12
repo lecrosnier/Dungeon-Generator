@@ -55,7 +55,7 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
   // décor du thème (5a) : ses tirages sont sur `fork('decor')`, hors des flux du rendu
   const decor = decorSvg(level, options, seed, {
     pillars: req.retouches?.pillars ?? [],
-    functionOverrides: new Map(),
+    functionOverrides: req.retouches?.functions ?? new Map(),
     geom,
     palette,
     style,

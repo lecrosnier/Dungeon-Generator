@@ -3,7 +3,7 @@ import type { DoorKind, Level } from '../src/core/model';
 import { normalizeParams, paramsFromQuery } from '../src/core/params';
 import {
   DOOR_CYCLE, NO_RETOUCHES, PASSAGE_CYCLE, applyDoorRetouches, canHavePillars, cycleDoorRetouche, nextDoorKind, nextKindFor,
-  retouchesFromQuery, retouchesToQuery, togglePillars,
+  cycleFunction, retouchesFromQuery, retouchesToQuery, togglePillars,
   type Retouches,
 } from '../src/core/retouches';
 import { exportSvg } from '../src/export/svgFile';
@@ -13,6 +13,11 @@ import { renderLevel } from '../src/render/svg';
 import { computeView, planKey } from '../src/ui/app';
 import { roomHasPillars } from '../src/render/parts/pillars';
 import { levelOf } from './helpers';
+import { buildGeometry } from '../src/render/geometry';
+import { decorLayout } from '../src/render/parts/decor';
+import { shapeCells } from '../src/core/shapes';
+import { assignFunctions } from '../src/decor/assign';
+import { getTheme } from '../src/decor/themes';
 
 /**
  * Niveau fait main : salle 0 (6×6), salle 1 (4×4, trop petite), salle 2 (3×8, trop étroite), salle 3 (5×5) ;
@@ -27,7 +32,7 @@ function handLevel(): Level {
   return { ...lv, doors: lv.doors.map((d) => (d.id === 0 ? { ...d, outside: true as const } : d)) };
 }
 
-const retouches = (pillars: number[], doors: [number, DoorKind][] = []): Retouches => ({ pillars, doors: new Map(doors) });
+const retouches = (pillars: number[], doors: [number, DoorKind][] = []): Retouches => ({ pillars, doors: new Map(doors), functions: new Map() });
 
 test('canHavePillars : englobant ≥ 5×5', () => {
   const lv = handLevel();
@@ -394,4 +399,94 @@ test('aperçu : grotte sans zone de piliers ni info-bulle trompeuse', () => {
   // entrée de grotte cliquable
   const entry = lv.doors.find((d) => d.outside)!;
   expect(v.svg).toContain(`data-door="${entry.id}"`);
+});
+
+// --- 5a : retouches de fonction (fn) ---
+const crypt = getTheme('crypt');
+const fnLevel = () => generate(normalizeParams({ seed: 'fn-seed', roomCount: 12 })).levels[0]!;
+
+test('fn : aller-retour de l\'URL, ids triés', () => {
+  const lv = fnLevel();
+  const ids = lv.rooms.map((r) => r.id);
+  const fns = [...new Set(crypt.functions.map((f) => f.id))];
+  const r = retouchesFromQuery(`fn=${ids[2]}.${fns[1]},${ids[0]}.${fns[0]}`, lv, roomHasPillars, crypt);
+  const q = retouchesToQuery(r);
+  expect(q).toBe(`fn=${ids[0]}.${fns[0]},${ids[2]}.${fns[1]}`);
+  expect(retouchesToQuery(retouchesFromQuery(q, lv, roomHasPillars, crypt))).toBe(q);
+});
+
+test.each(['fn=99.armory', 'fn=3.forge', 'fn=3.', 'fn=a.b', 'fn=3'])('fn invalide ignoré : %s', (q) => {
+  expect(retouchesFromQuery(q, fnLevel(), roomHasPillars, crypt).functions.size).toBe(0);
+});
+
+test('fn sans thème ignoré', () => {
+  const lv = fnLevel();
+  expect(retouchesFromQuery(`fn=${lv.rooms[0]!.id}.${crypt.functions[0]!.id}`, lv).functions.size).toBe(0);
+});
+
+test('cycleFunction : parcourt la liste puis revient à Automatique', () => {
+  const lv = fnLevel();
+  const id = lv.rooms[1]!.id;
+  const drawn = assignFunctions(lv, crypt, 's', new Map()).get(id)!;
+  const ids = [...new Set(crypt.functions.map((f) => f.id))];
+  const expected = ids.slice(ids.indexOf(drawn) + 1).filter((f) => f !== drawn);
+  let r = NO_RETOUCHES;
+  const seen: string[] = [];
+  for (let i = 0; i < ids.length + 1; i++) {
+    r = cycleFunction(r, lv, crypt, 's', id);
+    const f = r.functions.get(id);
+    if (f === undefined) break;
+    seen.push(f);
+  }
+  expect(seen).toEqual(expected);
+  expect(r.functions.size).toBe(0);
+  expect(cycleFunction(r, lv, crypt, 's', 9999)).toBe(r);
+});
+
+test('cycleFunction conserve piliers et portes', () => {
+  const lv = fnLevel();
+  const r0 = { pillars: [1], doors: new Map([[2, 'secret' as const]]), functions: new Map() };
+  const r = cycleFunction(r0, lv, crypt, 's', lv.rooms[0]!.id);
+  expect(r.pillars).toEqual([1]);
+  expect(r.doors.get(2)).toBe('secret');
+});
+
+test('computeView : th efface fn mais garde pil et dk ; et garde fn ; seed efface tout', () => {
+  const base = 'seed=fnview&rooms=20';
+  const { room, door } = viewTargets(base);
+  const lv = computeView(base, () => 'x').dungeon.levels[0]!;
+  const rid = lv.rooms[0]!.id;
+  const fid = crypt.functions[0]!.id;
+  const rq = `pil=${room}&dk=${door}:s&fn=${rid}.${fid}`;
+  computeView(`${base}&th=crypt`, () => 'x'); // mémorise le thème précédent
+  const a = computeView(`${base}&th=crypt&${rq}`, () => 'x');
+  expect(a.retouches.functions.get(rid)).toBe(fid);
+  const b = computeView(`${base}&th=crypt&et=ruined&${rq}`, () => 'x');
+  expect(b.retouches.functions.get(rid)).toBe(fid);
+  const c = computeView(`${base}&th=sewer&${rq}`, () => 'x');
+  expect(c.retouches.functions.size).toBe(0);
+  expect(c.retouches.pillars).toEqual([room]);
+  expect(c.retouches.doors.get(door)).toBe('secret');
+  expect(c.query).not.toContain('fn=');
+  computeView(`${base}&th=crypt&${rq}`, () => 'x');
+  expect(computeView(`seed=fnother&rooms=20&th=crypt&${rq}`, () => 'x').retouches).toEqual(NO_RETOUCHES);
+});
+
+test('décor : la salle retouchée change, les autres non', () => {
+  const lv = fnLevel();
+  const o = normalizeRender({ theme: 'crypt', state: 'classic' });
+  const geom = buildGeometry(lv);
+  const layout = (functions: ReadonlyMap<number, string>) =>
+    decorLayout(lv, o, 'fn-seed', { pillars: [], functionOverrides: functions, geom }).props;
+  const inRoom = (id: number, p: { x: number; y: number }) =>
+    shapeCells(lv.rooms.find((r) => r.id === id)!.shape).some((c) => c.x === p.x && c.y === p.y);
+  const area = (r: (typeof lv.rooms)[number]) => shapeCells(r.shape).length;
+  const id = [...lv.rooms].sort((a, b) => area(b) - area(a))[0]!.id;
+  const r = cycleFunction(NO_RETOUCHES, lv, crypt, 'fn-seed', id);
+  expect(r.functions.has(id)).toBe(true);
+  const before = layout(new Map()), after = layout(r.functions);
+  expect(after.filter((p) => inRoom(id, p))).not.toEqual(before.filter((p) => inRoom(id, p)));
+  expect(after.filter((p) => !inRoom(id, p))).toEqual(before.filter((p) => !inRoom(id, p)));
+  const svg = (rt: Retouches) => renderLevel(lv, 'fn-seed', o, { retouches: rt });
+  expect(svg(r)).not.toBe(svg(NO_RETOUCHES));
 });

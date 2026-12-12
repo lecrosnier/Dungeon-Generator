@@ -21,7 +21,7 @@ const params = normalizeParams({ seed: 'decor', roomCount: 20, roomShapes: 'vari
 const level = generate(params).levels[0]!;
 const seed = params.seed;
 const pillars = level.rooms.filter((r) => roomHasPillars(r, level)).map((r) => r.id).filter((id) => id % 2 === 0);
-const retouches: Retouches = { pillars, doors: new Map() };
+const retouches: Retouches = { pillars, doors: new Map(), functions: new Map() };
 const render = (o: Partial<RenderOptions>, floorFilter?: ReadonlySet<string>) =>
   renderLevel(level, seed, normalizeRender(o), { retouches, floorFilter });
 /** Retire les lignes du décor, des toiles et de l'eau (une partie du rendu par ligne). */

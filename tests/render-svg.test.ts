@@ -167,7 +167,7 @@ test('interactive : info-bulle de salle selon les piliers, et type retouché dan
   const big = level.rooms.find((r) => r.shape.rect.w >= 5 && r.shape.rect.h >= 5)!;
   const small = level.rooms.find((r) => r.shape.rect.w < 5 || r.shape.rect.h < 5)!;
   const door = level.doors.find((d) => !d.outside)!;
-  const retouches = { pillars: [big.id], doors: new Map([[door.id, 'portcullis' as const]]) };
+  const retouches = { pillars: [big.id], doors: new Map([[door.id, 'portcullis' as const]]), functions: new Map() };
   const svg = renderLevel(level, 'r', normalizeRender({ style: 'plain' }), { interactive: true, retouches });
   const zone = (id: number) => new RegExp(`data-room="${id}"[^>]*><title>([^<]*)</title>`).exec(svg)?.[1];
   expect(zone(big.id)).toBe('Retirer les piliers');

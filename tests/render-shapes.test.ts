@@ -119,7 +119,7 @@ test('performance : 60 salles Variées, piliers dans 10 salles, rendu interactif
   const byKind = [...eligible].sort((a, b) => Number(a.shape.kind === 'rect') - Number(b.shape.kind === 'rect'));
   const pillars = byKind.slice(0, 10).map((r) => r.id).sort((a, b) => a - b);
   expect(pillars).toHaveLength(10);
-  const retouches = { pillars, doors: new Map() };
+  const retouches = { pillars, doors: new Map(), functions: new Map() };
   for (const style of STYLE_IDS) {
     const o = normalizeRender({ style });
     const svg = renderLevel(big, 'perf', o, { retouches, interactive: true }); // préchauffage

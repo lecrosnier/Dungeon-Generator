@@ -143,7 +143,7 @@ test('empreintes des pages de salle (masquées ou non) et du rendu masqué', () 
 test('5a : none+classic inchangé', () => {
   const prints = ['a', 'b', 'c', 'grand', 'centre'].flatMap((seed) => {
     const level = generate(normalizeParams({ seed, roomCount: 16, roomShapes: 'mixed' })).levels[0]!;
-    return STYLE_IDS.map((style) => `${seed}/${style} ${fp(renderLevel(level, seed, normalizeRender({ style, theme: 'none', state: 'classic' }), { retouches: { pillars: level.rooms.map((r) => r.id), doors: new Map() } }))}`);
+    return STYLE_IDS.map((style) => `${seed}/${style} ${fp(renderLevel(level, seed, normalizeRender({ style, theme: 'none', state: 'classic' }), { retouches: { pillars: level.rooms.map((r) => r.id), doors: new Map(), functions: new Map() } }))}`);
   });
   expect(prints).toMatchInlineSnapshot(`
     [

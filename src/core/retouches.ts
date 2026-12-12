@@ -1,4 +1,6 @@
 import type { Door, DoorKind, Level, Room } from './model';
+import { assignFunctions } from '../decor/assign';
+import type { Theme } from '../decor/types';
 import { shapeBounds } from './shapes';
 
 /**
@@ -10,9 +12,11 @@ export interface Retouches {
   pillars: readonly number[];
   /** Type imposé par porte intérieure (identifiant ⇒ type). */
   doors: ReadonlyMap<number, DoorKind>;
+  /** Fonction imposée par salle (identifiant de salle ⇒ identifiant de fonction du thème). */
+  functions: ReadonlyMap<number, string>;
 }
 
-export const NO_RETOUCHES: Retouches = { pillars: [], doors: new Map() };
+export const NO_RETOUCHES: Retouches = { pillars: [], doors: new Map(), functions: new Map() };
 
 /** Ordre de rotation au clic : normale → verrouillée → secrète → herse → arche → normale. */
 export const DOOR_CYCLE: readonly DoorKind[] = ['normal', 'locked', 'secret', 'portcullis', 'arch'];
@@ -72,6 +76,10 @@ export function retouchesToQuery(r: Retouches): string {
     const ids = [...r.doors.keys()].sort((a, b) => a - b);
     parts.push(`dk=${ids.map((id) => `${id}:${LETTERS[r.doors.get(id)!]}`).join(',')}`);
   }
+  if (r.functions.size > 0) {
+    const ids = [...r.functions.keys()].sort((a, b) => a - b);
+    parts.push(`fn=${ids.map((id) => `${id}.${r.functions.get(id)!}`).join(',')}`);
+  }
   return parts.join('&');
 }
 
@@ -82,12 +90,12 @@ function parseId(s: string): number | null {
 
 /**
  * Retouches lues de la query, validées contre le niveau : sont ignorés sans erreur les identifiants inconnus
- * ou mal écrits, les salles de moins de 5×5 ou non éligibles (`eligible`), la porte extérieure non retouchable
+ * ou mal écrits (`fn` : salle inconnue, fonction hors du thème, ou aucun thème), les salles de moins de 5×5 ou non éligibles (`eligible`), la porte extérieure non retouchable
  * (`isRetouchable`), les lettres invalides et celles hors du cycle de la porte (`x`, `b` sur une porte de salle ;
  * `a` sur un passage). Une entrée égale au type généré est gardée telle quelle (comme en 3a). Doublons
  * fusionnés (pour une porte, la dernière lettre l'emporte).
  */
-export function retouchesFromQuery(q: string, level: Level, eligible: PillarEligibility = canHavePillars): Retouches {
+export function retouchesFromQuery(q: string, level: Level, eligible: PillarEligibility = canHavePillars, theme?: Theme): Retouches {
   const sp = new URLSearchParams(q);
   const rooms = new Map(level.rooms.map((r) => [r.id, r]));
   const pillars = new Set<number>();
@@ -106,8 +114,16 @@ export function retouchesFromQuery(q: string, level: Level, eligible: PillarElig
     if (!door || !isRetouchable(door) || !kind || !cycleOf(door).includes(kind)) continue;
     doors.set(door.id, kind);
   }
-  if (pillars.size === 0 && doors.size === 0) return NO_RETOUCHES;
-  return { pillars: [...pillars].sort((a, b) => a - b), doors };
+  const functions = new Map<number, string>();
+  if (theme) {
+    for (const s of (sp.get('fn') ?? '').split(',')) {
+      const m = /^(\d+)\.([a-z][a-z-]*)$/.exec(s);
+      if (!m || !rooms.has(Number(m[1])) || !theme.functions.some((f) => f.id === m[2])) continue;
+      functions.set(Number(m[1]), m[2]!);
+    }
+  }
+  if (pillars.size === 0 && doors.size === 0 && functions.size === 0) return NO_RETOUCHES;
+  return { pillars: [...pillars].sort((a, b) => a - b), doors, functions };
 }
 
 /** Copie du niveau où les portes retouchées prennent leur type imposé (porte extérieure non retouchable intacte). */
@@ -129,7 +145,7 @@ export function togglePillars(r: Retouches, level: Level, roomId: number, eligib
   const pillars = r.pillars.includes(roomId)
     ? r.pillars.filter((id) => id !== roomId)
     : [...r.pillars, roomId].sort((a, b) => a - b);
-  return { pillars, doors: r.doors };
+  return { ...r, pillars };
 }
 
 /**
@@ -144,5 +160,22 @@ export function cycleDoorRetouche(r: Retouches, level: Level, doorId: number): R
   const doors = new Map(r.doors);
   if (next === door.kind) doors.delete(doorId);
   else doors.set(doorId, next);
-  return { pillars: r.pillars, doors };
+  return { ...r, doors };
+}
+
+/**
+ * Clic de fonction : passe à la fonction suivante de la liste du thème (ids uniques, dans l'ordre), depuis la
+ * fonction affichée (retouche ou tirage). Après la dernière, ou en retombant sur la fonction tirée, la retouche
+ * est retirée (« Automatique »). Salle inconnue ⇒ inchangé.
+ */
+export function cycleFunction(r: Retouches, level: Level, theme: Theme, seed: string, roomId: number): Retouches {
+  if (!level.rooms.some((x) => x.id === roomId)) return r;
+  const drawn = assignFunctions(level, theme, seed, new Map()).get(roomId);
+  const shown = r.functions.get(roomId) ?? drawn;
+  const ids = [...new Set(theme.functions.map((f) => f.id))];
+  const next = ids[ids.indexOf(shown ?? '') + 1];
+  const functions = new Map(r.functions);
+  if (next === undefined || next === drawn) functions.delete(roomId);
+  else functions.set(roomId, next);
+  return { ...r, functions };
 }

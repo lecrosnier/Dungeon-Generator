@@ -5,6 +5,7 @@ import { GENERATOR_VERSION } from '../core/version';
 import { generate } from '../gen/generate';
 import { t, warningMessage } from '../i18n';
 import { renderFromQuery, renderToQuery, type RenderOptions } from '../render/options';
+import { getTheme } from '../decor/themes';
 import { roomHasPillars } from '../render/parts/pillars';
 import { renderLevel } from '../render/svg';
 
@@ -49,6 +50,8 @@ export function planKey(params: GenerationParams): string {
 
 // Clé du plan de l'appel précédent : null au premier appel (lien ouvert), dont les retouches sont lues.
 let lastPlanKey: string | null = null;
+// Thème de l'appel précédent : changer de thème efface les fonctions (`fn`), pas les piliers ni les portes.
+let lastTheme: string | null = null;
 
 export function computeView(query: string, fallbackSeed: () => string): View {
   const { params: read, version } = paramsFromQuery(query);
@@ -61,12 +64,15 @@ export function computeView(query: string, fallbackSeed: () => string): View {
   const level = dungeon.levels[0];
   const key = planKey(params);
   const keep = lastPlanKey === null || lastPlanKey === key;
-  const retouches = keep && level ? retouchesFromQuery(query, level, roomHasPillars) : NO_RETOUCHES;
+  const keepFn = lastTheme === null || lastTheme === render.theme;
+  const theme = keepFn && render.theme !== 'none' ? getTheme(render.theme) : undefined;
+  const retouches = keep && level ? retouchesFromQuery(query, level, roomHasPillars, theme) : NO_RETOUCHES;
   const rq = retouchesToQuery(retouches);
   // Aperçu : salles et portes cliquables (les exports rendent sans `interactive`).
   const svg = level ? renderLevel(level, params.seed, render, { retouches, interactive: true }) : '';
   // Après le rendu seulement : un rendu en échec laisse l'aperçu (et ses retouches) sur le plan précédent.
   lastPlanKey = key;
+  lastTheme = render.theme;
   return {
     params,
     render,
