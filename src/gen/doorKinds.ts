@@ -4,7 +4,8 @@ import type { Rng } from '../core/rng';
 /**
  * Tire le type de chaque porte intérieure (§7.2), après le plan, sur un flux dédié.
  *
- * Nombre visé par type : round(p % × nombre de portes intérieures) ; la porte extérieure reste normale.
+ * Nombre visé par type : round(p % × nombre de portes intérieures) ; la porte extérieure reste normale, une
+ * porte au type imposé par le plan (`forced`, pièce secrète) garde ce type et n'entre pas dans le compte.
  * Ordre d'attribution : les secrètes d'abord, parmi les seules portes des connexions de boucle (les deux
  * portes d'un couloir de boucle sont éligibles, tirées indépendamment) ; puis verrouillées, herses et
  * arches, dans cet ordre, parmi les portes restantes (si les arrondis dépassent le total, les derniers
@@ -17,7 +18,7 @@ export function assignDoorKinds(
   rng: Rng,
 ): { level: Level; secretShort: { placed: number; requested: number } | null } {
   if (mix.locked + mix.secret + mix.portcullis + mix.arch === 0) return { level, secretShort: null };
-  const interior = level.doors.filter((d) => !d.outside).map((d) => d.id);
+  const interior = level.doors.filter((d) => !d.outside && !d.forced).map((d) => d.id);
   const n = interior.length;
   const want = (pct: number): number => Math.round((pct * n) / 100);
 

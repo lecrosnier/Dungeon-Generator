@@ -99,6 +99,8 @@ export interface Door {
   orientation: 'h' | 'v';
   kind: DoorKind;
   outside?: true;
+  /** Type imposé par le plan (porte d'une pièce secrète d'un plan symétrique) : le tirage des types le garde. */
+  forced?: 'secret';
   /** Emplacement de passage (3b §7) et largeur du passage ; absent pour une porte de salle. */
   passage?: { width: number };
 }

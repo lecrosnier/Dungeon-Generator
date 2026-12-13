@@ -21,6 +21,8 @@ export interface DraftDoor {
   /** 'h' : porte dans un mur horizontal (côté n/s) ; 'v' : mur vertical (e/w). */
   orientation: 'h' | 'v';
   outside?: true;
+  /** Type imposé par le plan (porte d'une pièce secrète, spec §5.4), que le tirage des types ne change pas. */
+  forced?: 'secret';
 }
 
 export interface DraftConnection {
@@ -51,9 +53,10 @@ export interface Draft {
   features?: { kind: 'stairwell' | 'solid'; rect: Rect }[];
   /**
    * Plan symétrique, repère canonique (interne, non recopié dans le niveau) : colonne d'axe, rectangles des
-   * bandes de l'emprise et tous les vides (dessinés ou non).
+   * bandes de l'emprise, tous les vides (dessinés ou non) et, parmi eux, les vides sans explication (`empty`,
+   * ni salle ni dessin).
    */
-  building?: { axis: number; footprint: Rect[]; voids: Rect[] };
+  building?: { axis: number; footprint: Rect[]; voids: Rect[]; empty: Rect[] };
 }
 
 const ROOM_SIZE = [3, 8] as const;

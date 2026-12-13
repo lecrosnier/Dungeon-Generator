@@ -18,13 +18,23 @@ export interface Region {
   crossable: boolean;
 }
 
-/** Morceau de la moitié gauche : pièce, galerie transversale ou vide (cage d'escalier imposée). */
+/** Nature d'un vide tiré (spec §5.4) ; la pièce secrète est une salle (`Piece.secret`), pas un vide. */
+export type VoidFill = 'stairwell' | 'solid' | 'empty';
+
+/** Morceau de la moitié gauche : pièce, galerie transversale ou vide (cage d'escalier imposée, vide tiré). */
 export interface Piece {
   rect: Rect;
   kind: 'room' | 'gallery' | 'void';
+  /** Vide tiré : sa nature. */
+  fill?: VoidFill;
+  /** Vide isolé autour d'une cage imposée : la cage elle-même (le reste du vide est fait de restes trop minces). */
+  stairwell?: Rect;
+  /** Pièce secrète (salle à porte unique `secret`). */
+  secret?: true;
 }
 
-interface Work extends Piece {
+/** Morceau en cours de découpe. */
+export interface Work extends Piece {
   /** Touche le bord de sa zone côté axe (une galerie transversale doit rejoindre la galerie d'axe). */
   axisEdge: boolean;
   crossable: boolean;
@@ -64,7 +74,14 @@ function isolate(r: Rect, s: Rect): { hole: Rect; around: Rect[] } {
  * touche l'axe peut devenir une galerie transversale d'une case. Les vides imposés (`holes`, chacun contenu dans
  * une zone) sont isolés d'abord et jamais coupés.
  */
-export function cutHalf(rng: Rng, regions: readonly Region[], target: number, holes: readonly Rect[] = []): Piece[] {
+export function cutHalf(rng: Rng, regions: readonly Region[], target: number, holes: readonly Rect[] = []): Work[] {
+  const work = startHalf(regions, holes);
+  while (work.filter((p) => p.kind === 'room').length < target && cutOnce(rng, work));
+  return work;
+}
+
+/** Zones prêtes à découper, vides imposés isolés. */
+function startHalf(regions: readonly Region[], holes: readonly Rect[]): Work[] {
   const work: Work[] = [];
   for (const reg of regions) {
     const mine = holes.filter((s) => contains(reg.rect, s));
@@ -76,18 +93,23 @@ export function cutHalf(rng: Rng, regions: readonly Region[], target: number, ho
       const { hole, around } = isolate(h.rect, s);
       rects.splice(host, 1);
       rects = rects.concat(around.map((rect) => ({ rect, axisEdge: h.axisEdge && right(rect) === right(h.rect) })));
-      work.push({ rect: hole, kind: 'void', axisEdge: false, crossable: false });
+      work.push({ rect: hole, kind: 'void', stairwell: s, axisEdge: false, crossable: false });
     }
     for (const x of rects) work.push({ rect: x.rect, kind: 'room', axisEdge: x.axisEdge, crossable: reg.crossable });
   }
-  const rooms = () => work.filter((p) => p.kind === 'room').length;
-  while (rooms() < target) {
-    const open = work.filter((p) => p.kind === 'room' && (p.rect.w >= SPLITTABLE || p.rect.h >= SPLITTABLE));
-    if (open.length === 0) break;
-    const p = rng.weighted(open, open.map((q) => q.rect.w * q.rect.h));
-    work.splice(work.indexOf(p), 1, ...split(rng, p));
-  }
-  return work.map(({ rect, kind }) => ({ rect, kind }));
+  return work;
+}
+
+/**
+ * Une coupe de plus (sur place) : une pièce ordinaire assez grande, tirée au prorata de son aire, est coupée en
+ * deux (ou en trois avec une galerie transversale). Faux si aucune pièce n'est coupable.
+ */
+export function cutOnce(rng: Rng, work: Work[]): boolean {
+  const open = work.filter((p) => p.kind === 'room' && !p.secret && (p.rect.w >= SPLITTABLE || p.rect.h >= SPLITTABLE));
+  if (open.length === 0) return false;
+  const p = rng.weighted(open, open.map((q) => q.rect.w * q.rect.h));
+  work.splice(work.indexOf(p), 1, ...split(rng, p));
+  return true;
 }
 
 function split(rng: Rng, p: Work): Work[] {

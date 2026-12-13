@@ -39,8 +39,9 @@ export function finalize(draft: Draft, params: GenerationParams, warnings: Gener
   const connections: Connection[] = [];
   const addDoor = (d: DraftDoor | undefined): number => {
     if (!d) throw new Error('finalize: porte manquante');
-    const door: Door = { id: doors.length + 1, at: d.at, orientation: d.orientation, kind: 'normal' };
+    const door: Door = { id: doors.length + 1, at: d.at, orientation: d.orientation, kind: d.forced ?? 'normal' };
     if (d.outside) door.outside = true;
+    if (d.forced) door.forced = d.forced;
     doors.push(door);
     return door.id;
   };
