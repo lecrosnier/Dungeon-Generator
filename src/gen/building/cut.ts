@@ -102,7 +102,8 @@ function split(rng: Rng, p: Work): Work[] {
     ];
   }
   if (p.crossable && p.axisEdge && h >= CROSS_MIN_H && rng.chance(CROSS_PROBABILITY)) {
-    // Galerie transversale : mur, couloir d'une case, mur.
+    // Galerie transversale : mur, couloir d'une case, mur. Coupe horizontale : les trois morceaux gardent la
+    // largeur `w` de la pièce, déjà ≥ 3 (MIN_SIDE) ; seules les hauteurs sont contrôlées (≥ 3 chacune).
     const s = cutAt(rng, y + MIN_SIDE + 1, y + h - 2 - MIN_SIDE);
     return [
       { ...p, rect: { x, y, w, h: s - 1 - y }, crossable: false },

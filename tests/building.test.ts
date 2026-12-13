@@ -32,13 +32,16 @@ const rectOf = (s: Level['rooms'][number]['shape']): Rect => s.rect;
 const mirrorRect = (r: Rect, axis: number): Rect => ({ x: 2 * axis - (r.x + r.w - 1), y: r.y, w: r.w, h: r.h });
 const rectKey = (r: Rect) => `${r.x},${r.y},${r.w},${r.h}`;
 
-/** Toute fenêtre 2×2 de l'emprise contient du sol ou un vide déclaré : jamais deux murs parallèles collés. */
-function lostSpace(draft: Draft): string[] {
+/**
+ * Toute fenêtre 2×2 de l'emprise contient du sol ou un vide déclaré (`declared`, par défaut les seuls
+ * `features`) : jamais deux murs parallèles collés.
+ */
+function lostSpace(draft: Draft, declared: readonly Rect[] = (draft.features ?? []).map((f) => f.rect)): string[] {
   const info = draft.building!;
   const inside = new Set(info.footprint.flatMap((r) => rectCells(r).map(pointKey)));
   const filled = new Set<string>();
   for (const r of draft.rooms) for (const c of shapeCells(r.shape)) filled.add(pointKey(c));
-  for (const v of info.voids) for (const c of rectCells(v)) filled.add(pointKey(c));
+  for (const v of declared) for (const c of rectCells(v)) filled.add(pointKey(c));
   const errors: string[] = [];
   for (const k of inside) {
     const [x, y] = k.split(',').map(Number) as [number, number];
@@ -102,6 +105,8 @@ describe('bâtiment symétrique : balayage', () => {
         // Pas d'espace perdu (plan intermédiaire, mêmes tirages que generate).
         const draft = growBuildingAttempts(p, new Rng(p.seed));
         expect(draft.rooms.length, tag).toBe(level.rooms.length);
+        // Sans cage imposée, aucun vide : une pièce que l'arbre de portes n'atteint pas ferait échouer ici.
+        expect(draft.building!.voids, tag).toEqual([]);
         expect(lostSpace(draft), tag).toEqual([]);
       }
     });
@@ -137,15 +142,22 @@ describe('emprise imposée', () => {
   test('cage d\'escalier imposée conservée', () => {
     const { axis, rects } = bandRects(bands);
     const band1 = rects[1]!;
-    // Dans l'aile gauche de la bande du milieu, à 4 cases du bord.
-    const stair: Rect = { x: axis - 18 + 4, y: band1.y + 1, w: 4, h: 4 };
+    // Dans l'aile gauche de la bande du milieu, contre le mur extérieur. (Placée à 4 cases du bord, elle couperait
+    // de l'entrée la bande de 3 cases restée à l'extérieur, que le générateur change alors en vide.)
+    const stair: Rect = { x: axis - 18, y: band1.y + 1, w: 4, h: 4 };
     const draft = growBuilding(new Rng('imp'), params, { bands, stairwells: [stair] });
     const floor = new Set(draft.rooms.flatMap((r) => shapeCells(r.shape).map(pointKey)));
     for (const c of rectCells(stair)) expect(floor.has(pointKey(c))).toBe(false);
     expect(draft.features).toContainEqual({ kind: 'stairwell', rect: stair });
     // Le reflet est un vide aussi (le plan reste symétrique).
     for (const c of rectCells(mirrorRect(stair, axis))) expect(floor.has(pointKey(c))).toBe(false);
-    expect(lostSpace(draft)).toEqual([]);
+    // Seuls vides : la cage (agrandie des restes trop minces) et son reflet ; aucune pièce coupée de l'entrée.
+    const voids = draft.building!.voids;
+    expect(voids).toHaveLength(2);
+    const inside = (r: Rect, s: Rect) => s.x >= r.x && s.y >= r.y && s.x + s.w <= r.x + r.w && s.y + s.h <= r.y + r.h;
+    expect(voids.some((v) => inside(v, stair))).toBe(true);
+    expect(voids.some((v) => inside(v, mirrorRect(stair, axis)))).toBe(true);
+    expect(lostSpace(draft, voids)).toEqual([]);
     // Toujours un plan valide une fois finalisé.
     const level = finalize(draft, params, []).levels[0]!;
     expect(level.features).toContainEqual({ kind: 'stairwell', rect: stair });

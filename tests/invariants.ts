@@ -19,11 +19,11 @@ const ownerName = (o: Owner) => `${o.kind === 'room' ? 'salle' : 'couloir'} ${o.
  */
 export function checkInvariants(d: Dungeon, p: GenerationParams): string[] {
   const errors: string[] = [];
-  d.levels.forEach((level) => checkLevel(level, p, errors));
+  d.levels.forEach((level) => checkLevel(level, p, d.params.symmetric, errors));
   return errors;
 }
 
-function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
+function checkLevel(level: Level, p: GenerationParams, symmetric: boolean, errors: string[]): void {
   const b = level.bounds;
   const floor = new Map<string, Owner>();
   const claim = (c: Point, o: Owner) => {
@@ -287,8 +287,9 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
       w: out.at.x === b.x,
       e: out.at.x === b.x + b.w - 1,
     };
-    // Plan symétrique : l'entrée est toujours sur un bord ; `center` y tire un bord (spec §5.5).
-    const entry = p.symmetric && p.entrance === 'center' ? 'edge-any' : p.entrance;
+    // Plan symétrique : l'entrée est toujours sur un bord ; `center` y tire un bord (spec §5.5). Lu sur les
+    // paramètres normalisés du donjon : jamais vrai en mode de grotte.
+    const entry = symmetric && p.entrance === 'center' ? 'edge-any' : p.entrance;
     const edges = entry === 'edge-any' ? (['n', 's', 'e', 'w'] as const)
       : entry === 'center' ? []
       : [({ 'edge-n': 'n', 'edge-s': 's', 'edge-e': 'e', 'edge-w': 'w' } as const)[entry]];
