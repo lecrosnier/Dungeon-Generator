@@ -6,7 +6,10 @@ import type { ThemeId } from './ids';
 import { functionName, getTheme } from './themes';
 import type { Theme } from './types';
 
-/** Nom de la fonction de chaque salle (tirage + retouches) ; vide sans thème. Calculé une fois par export. */
+/**
+ * Nom de chaque salle : « Galerie » pour les galeries d'un plan symétrique (avec ou sans thème), sinon le nom
+ * de sa fonction (tirage + retouches), absent sans thème. Calculé une fois par export.
+ */
 export function roomNames(
   level: Level,
   seed: string,
@@ -14,6 +17,7 @@ export function roomNames(
   retouches: Retouches,
 ): ReadonlyMap<number, string> {
   const out = new Map<number, string>();
+  for (const r of level.rooms) if (r.gallery) out.set(r.id, t('room.gallery'));
   if (theme === 'none') return out;
   const fns = assignFunctions(level, getTheme(theme), seed, retouches.functions);
   for (const [id, fn] of fns) out.set(id, functionName(theme, fn));
@@ -47,7 +51,7 @@ export interface FunctionMenu {
   items: { id: string; label: string }[];
 }
 
-/** Menu de fonction de la salle `roomId` ; `null` si la salle est inconnue. */
+/** Menu de fonction de la salle `roomId` ; `null` si la salle est inconnue ou n'a pas de fonction (galerie). */
 export function functionMenu(
   level: Level,
   theme: Theme,

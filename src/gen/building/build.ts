@@ -209,18 +209,19 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
   for (const r of rooms) map.place(shapeCells(r.shape), []);
   map.place([], [entranceDoor.at, ...connections.map((c) => c.doors[0]!.at)]);
 
-  // Vides : cages et massifs dessinés ; vides sans explication seulement notés. Autour d'une cage imposée, les
-  // restes trop minces pour une pièce sont des massifs ; le reflet d'une cage non imposée est un vide.
+  // Vides : cages et massifs dessinés ; vides sans explication (`void`) rendus en roche pleine. Autour d'une cage
+  // imposée, les restes trop minces pour une pièce sont des massifs ; le reflet d'une cage non imposée est un vide.
   const imposed = new Set(stairwells.map(rectKey));
   const features: NonNullable<Draft['features']> = [];
   const empty: Rect[] = [];
+  const addEmpty = (rect: Rect) => { empty.push(rect); features.push({ kind: 'void', rect }); };
   for (const p of parts) {
     if (p.kind !== 'void') continue;
-    if (p.fill === 'empty') empty.push(p.rect);
+    if (p.fill === 'empty') addEmpty(p.rect);
     else if (p.fill) features.push({ kind: p.fill, rect: p.rect });
     else if (p.stairwell) {
       if (imposed.has(rectKey(p.stairwell))) features.push({ kind: 'stairwell', rect: p.stairwell });
-      else empty.push(p.stairwell);
+      else addEmpty(p.stairwell);
       for (const rect of rectMinus(p.rect, p.stairwell)) features.push({ kind: 'solid', rect });
     }
   }
@@ -234,6 +235,8 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
     footprint.push(wing, { x: X - g, y: last.y, w: 2 * g + 1, h: last.h }, mirror(wing));
     const yard: Rect = { x: X - lastBand.court + 1, y: last.y, w: lastBand.court - g - 2, h: last.h + 1 };
     court.push(yard, mirror(yard));
+    // la cour se dessine en roche pleine, comme un vide
+    for (const rect of court) features.push({ kind: 'void', rect });
   }
   const draft: Draft = {
     bounds, map, rooms, connections, entranceDoor,

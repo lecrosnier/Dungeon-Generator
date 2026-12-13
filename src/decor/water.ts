@@ -32,7 +32,11 @@ function floodCells(cells: readonly Point[], side: typeof SIDES[number]): Point[
 export function waterCells(level: Level, theme: Theme, functions: ReadonlyMap<number, string>, seed: string): Set<string> {
   const out = new Set<string>();
   if (theme.floodCorridors) {
-    const corridor = new Set(level.corridors.flatMap((c) => c.cells.map(pointKey)));
+    // galeries d'un plan symétrique : inondées comme les couloirs qu'elles remplacent
+    const corridor = new Set([
+      ...level.corridors.flatMap((c) => c.cells.map(pointKey)),
+      ...level.rooms.filter((r) => r.gallery).flatMap((r) => shapeCells(r.shape).map(pointKey)),
+    ]);
     for (const k of corridor) out.add(k);
     for (const d of level.doors) {
       if (N4.some(([dx, dy]) => corridor.has(pointKey({ x: d.at.x + dx, y: d.at.y + dy })))) out.add(pointKey(d.at));

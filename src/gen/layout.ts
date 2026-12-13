@@ -49,8 +49,8 @@ export interface Draft {
   entranceDoor: DraftDoor;
   /** Clés des grandes salles posées (présent seulement si des grandes salles sont demandées). */
   bigRooms?: number[];
-  /** Vides dessinés d'un plan symétrique (recopiés dans `Level.features`). */
-  features?: { kind: 'stairwell' | 'solid'; rect: Rect }[];
+  /** Vides d'un plan symétrique : cages, massifs, vides sans explication et cour (recopiés dans `Level.features`). */
+  features?: { kind: 'stairwell' | 'solid' | 'void'; rect: Rect }[];
   /**
    * Plan symétrique (interne, non recopié dans le niveau), dans le repère du plan tourné : bord d'entrée
    * (`side`), coordonnée de l'axe (colonne si l'entrée est au nord ou au sud, rangée sinon), rectangles bâtis de

@@ -61,14 +61,17 @@ function choose(marker: Placement, fn: RoomFunction, free: readonly Info[]): Inf
   }
 }
 
-/** Attribue une fonction à chaque salle (spec §5) ; les retouches `overrides` imposent la leur ensuite. */
+/**
+ * Attribue une fonction à chaque salle (spec §5) ; les retouches `overrides` imposent la leur ensuite. Les
+ * galeries d'un plan symétrique n'en reçoivent aucune (ni retouche) : ni recette, ni eau de recette, ni menu.
+ */
 export function assignFunctions(
   level: Level,
   theme: Theme,
   seed: string,
   overrides?: ReadonlyMap<number, string>,
 ): Map<number, string> {
-  const infos: Info[] = level.rooms.map((room) => ({ room, area: shapeCells(room.shape).length }));
+  const infos: Info[] = level.rooms.filter((room) => !room.gallery).map((room) => ({ room, area: shapeCells(room.shape).length }));
   const fns = pickList(theme, infos.length);
   const result = new Map<number, string>();
   const free = new Set(infos);

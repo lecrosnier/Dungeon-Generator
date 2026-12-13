@@ -402,9 +402,12 @@ describe('portes et vides', () => {
       expect(voidErrors(draft, level, s), p.seed).toEqual([]);
       expect(lostSpace(draft), p.seed).toEqual([]);
       expect(draft.building!.relaxed, p.seed).toBeUndefined();
-      for (const f of level.features ?? []) seen.add(f.kind);
+      for (const f of level.features ?? []) if (f.kind !== 'void') seen.add(f.kind);
       if (draft.building!.empty.length) seen.add('empty');
       if (level.doors.some((d) => d.forced === 'secret')) seen.add('secret');
+      // vides sans explication et cour : features `void` (roche pleine au rendu), rien d'autre
+      const voids = (level.features ?? []).filter((f) => f.kind === 'void').map((f) => rectKey(f.rect)).sort();
+      expect(voids, p.seed).toEqual([...draft.building!.empty, ...draft.building!.court].map(rectKey).sort());
     }
     expect([...seen].sort()).toEqual(['empty', 'secret', 'solid', 'stairwell']);
   });

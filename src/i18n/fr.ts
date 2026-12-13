@@ -117,6 +117,8 @@ export const fr = {
   'page.plan': 'Plan',
   'page.assembly': 'Assemblage',
   'page.room': 'Salle {n}',
+  // nom d'une galerie de plan symétrique (légende, pages, info-bulles)
+  'room.gallery': 'Galerie',
   'page.roomPart': 'Salle {n} — {i}/{total}',
   'page.roomNamed': 'Salle {n} — {name}',
   'page.roomNamedPart': 'Salle {n} — {name} — {i}/{total}',

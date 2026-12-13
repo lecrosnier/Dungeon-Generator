@@ -71,8 +71,11 @@ export interface Level {
   corridors: Corridor[];
   doors: Door[];
   connections: Connection[];
-  /** Vides d'un plan symétrique (cage d'escalier, massif plein) ; absent pour les autres plans. */
-  features?: { kind: 'stairwell' | 'solid'; rect: Rect }[];
+  /**
+   * Vides d'un plan symétrique, sans sol : cage d'escalier et massif plein (dessinés), `void` (vide sans
+   * explication ou cour d'une emprise en U : rien de dessiné, roche pleine) ; absent pour les autres plans.
+   */
+  features?: { kind: 'stairwell' | 'solid' | 'void'; rect: Rect }[];
 }
 
 export interface Room {
