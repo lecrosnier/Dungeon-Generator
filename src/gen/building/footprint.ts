@@ -7,7 +7,16 @@ import type { Rng } from '../../core/rng';
  * colonne d'axe (la bande couvre `2 × hw + 1` colonnes). Les bandes vont du fond (nord) vers l'entrée (sud),
  * séparées par une rangée de mur.
  */
-export type Band = { h: number; hw: number };
+export type Band = {
+  h: number;
+  hw: number;
+  /**
+   * Emprise en U (spec §5.1) : la bande est faite de deux ailes et d'une cour non bâtie traversée par la galerie
+   * d'axe. `court` est la distance de l'axe à la colonne du mur intérieur des ailes : aile de `hw - court` cases,
+   * mur, cour jusqu'au mur de la galerie d'axe.
+   */
+  court?: number;
+};
 
 /** Emprise effectivement tirée (`auto` résolu). */
 export type FootprintKind = Exclude<Footprint, 'auto'>;
@@ -16,6 +25,10 @@ export type FootprintKind = Exclude<Footprint, 'auto'>;
 const HALF_AREA_PER_PIECE = 42;
 /** Plus petite demi-largeur d'une bande : une aile d'au moins 3 cases à côté d'une galerie d'une case. */
 export const MIN_HW = 4;
+/** Emprise en U : cour d'au moins 2 cases de chaque côté d'une galerie d'une case (mur, cour, mur d'aile). */
+export const MIN_COURT = 4;
+/** Emprise en U : aile d'au moins 4 cases de large. */
+const MIN_WING = 4;
 /** Hauteur minimale de la bande du fond (grande salle) et des autres bandes. */
 const MIN_HALL_H = 5;
 const MIN_H = 3;
@@ -30,8 +43,7 @@ export function sidePieces(roomCount: number): number {
 
 /** `auto` : tirage parmi les emprises disponibles. */
 export function resolveFootprint(rng: Rng, kind: Footprint): FootprintKind {
-  // TODO (tâche 3-4) : ajouter 'u' au tirage quand l'emprise en U sera construite.
-  return kind === 'auto' ? rng.pick(['rect', 't', 'cross'] as const) : kind;
+  return kind === 'auto' ? rng.pick(['rect', 't', 'cross', 'u'] as const) : kind;
 }
 
 /**
@@ -41,11 +53,9 @@ export function resolveFootprint(rng: Rng, kind: Footprint): FootprintKind {
  */
 export function pickFootprint(rng: Rng, kind: Footprint, roomCount: number, scale = 1): Band[] {
   let k = resolveFootprint(rng, kind);
-  // TODO (tâche 3-4) : emprise en U (ailes descendant jusqu'à l'entrée, cour traversée par la galerie d'axe).
-  if (k === 'u') k = 'rect';
   const pieces = sidePieces(roomCount);
   if (k === 'cross' && pieces < 3) k = 't';
-  if (k === 't' && pieces < 2) k = 'rect';
+  if ((k === 't' || k === 'u') && pieces < 2) k = 'rect';
   const area = pieces * HALF_AREA_PER_PIECE * scale;
   const j = (lo: number, hi: number) => lo + rng.next() * (hi - lo);
   const hw = (v: number) => Math.max(MIN_HW, Math.round(v));
@@ -70,6 +80,15 @@ export function pickFootprint(rng: Rng, kind: Footprint, roomCount: number, scal
       const n = j(0.4, 0.5), a = j(0.4, 0.5), m = j(0.5, 0.6), e = j(0.55, 0.75);
       const w = Math.sqrt(area / (n * a + m + n * e));
       return [{ h: h(a * w, MIN_HALL_H), hw: hw(n * w) }, { h: h(m * w), hw: hw(w) }, { h: h(e * w), hw: hw(n * w) }];
+    }
+    case 'u': {
+      // Bande du fond large ; ailes de même largeur totale descendant jusqu'à l'entrée, cour entre elles.
+      // Demi-aire ≈ a·w² (fond) + b·w × (w − c·w) (aile).
+      const a = j(0.45, 0.6), b = j(0.9, 1.3), c = j(0.35, 0.5);
+      const w = Math.sqrt(area / (a + b * (1 - c)));
+      const half = Math.max(MIN_COURT + MIN_WING, Math.round(w));
+      const court = Math.min(half - MIN_WING, Math.max(MIN_COURT, Math.round(c * w)));
+      return [{ h: h(a * w, MIN_HALL_H), hw: half }, { h: h(b * w), hw: half, court }];
     }
   }
 }

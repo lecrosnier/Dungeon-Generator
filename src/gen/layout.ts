@@ -52,11 +52,13 @@ export interface Draft {
   /** Vides dessinés d'un plan symétrique (recopiés dans `Level.features`). */
   features?: { kind: 'stairwell' | 'solid'; rect: Rect }[];
   /**
-   * Plan symétrique, repère canonique (interne, non recopié dans le niveau) : colonne d'axe, rectangles des
-   * bandes de l'emprise, tous les vides (dessinés ou non) et, parmi eux, les vides sans explication (`empty`,
-   * ni salle ni dessin).
+   * Plan symétrique (interne, non recopié dans le niveau), dans le repère du plan tourné : bord d'entrée
+   * (`side`), coordonnée de l'axe (colonne si l'entrée est au nord ou au sud, rangée sinon), rectangles bâtis de
+   * l'emprise (cour exclue), tous les vides (dessinés ou non) et, parmi eux, les vides sans explication (`empty`,
+   * ni salle ni dessin), cour d'une emprise en U (`court`, non bâtie, extérieur) ; `relaxed` : portes posées aux
+   * règles relâchées (dernier recours, jamais attendu sans cage d'escalier imposée).
    */
-  building?: { axis: number; footprint: Rect[]; voids: Rect[]; empty: Rect[] };
+  building?: { axis: number; side: Side; footprint: Rect[]; voids: Rect[]; empty: Rect[]; court: Rect[]; relaxed?: true };
 }
 
 const ROOM_SIZE = [3, 8] as const;

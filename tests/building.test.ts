@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { pointKey, rectCells, type Point, type Rect } from '../src/core/geometry';
+import { pointKey, rectCells, type Point, type Rect, type Side } from '../src/core/geometry';
 import type { Footprint, GenerationParams, Level } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { hashString, Rng } from '../src/core/rng';
 import { shapeCells } from '../src/core/shapes';
 import { growBuilding, growBuildingAttempts } from '../src/gen/building/build';
+import { placeDoors, type Part } from '../src/gen/building/doors';
 import { bandRects, pickFootprint, type Band } from '../src/gen/building/footprint';
 import { finalize } from '../src/gen/finalize';
 import { generate } from '../src/gen/generate';
@@ -32,6 +33,27 @@ const rectOf = (s: Level['rooms'][number]['shape']): Rect => s.rect;
 const mirrorRect = (r: Rect, axis: number): Rect => ({ x: 2 * axis - (r.x + r.w - 1), y: r.y, w: r.w, h: r.h });
 const rectKey = (r: Rect) => `${r.x},${r.y},${r.w},${r.h}`;
 
+/**
+ * Repère d'un plan tourné (spec §5.5) : bord d'entrée et coordonnée de l'axe ; l'axe est une colonne si l'entrée
+ * est au nord ou au sud, une rangée sinon. Reflets par rapport à cet axe.
+ */
+interface Sym { side: Side; axis: number; vertical: boolean }
+const symOf = (draft: Draft): Sym => {
+  const { side, axis } = draft.building!;
+  return { side, axis, vertical: side === 'n' || side === 's' };
+};
+const mirrorPt = (s: Sym, p: Point): Point => (s.vertical ? { x: 2 * s.axis - p.x, y: p.y } : { x: p.x, y: 2 * s.axis - p.y });
+const mirrorBy = (s: Sym, r: Rect): Rect => (s.vertical ? mirrorRect(r, s.axis) : { x: r.x, y: 2 * s.axis - (r.y + r.h - 1), w: r.w, h: r.h });
+/** Étendue d'un rectangle en travers de l'axe. */
+const span = (s: Sym, r: Rect): [number, number] => (s.vertical ? [r.x, r.x + r.w - 1] : [r.y, r.y + r.h - 1]);
+/** Case de la porte d'entrée attendue : milieu du bord d'entrée, sur l'axe. */
+const entranceAt = (s: Sym, b: Rect): Point => ({
+  s: { x: s.axis, y: b.y + b.h - 1 },
+  n: { x: s.axis, y: b.y },
+  e: { x: b.x + b.w - 1, y: s.axis },
+  w: { x: b.x, y: s.axis },
+})[s.side];
+
 /** Vides déclarés d'un plan : `features` dessinés et vides sans explication. */
 const declaredVoids = (draft: Draft): Rect[] => [...(draft.features ?? []).map((f) => f.rect), ...draft.building!.empty];
 
@@ -43,7 +65,8 @@ function lostSpace(draft: Draft, declared: readonly Rect[] = declaredVoids(draft
   const info = draft.building!;
   const inside = new Set(info.footprint.flatMap((r) => rectCells(r).map(pointKey)));
   const filled = new Set<string>();
-  for (const r of draft.rooms) for (const c of shapeCells(r.shape)) filled.add(pointKey(c));
+  // Rotonde, octogone : les coins de leur carré sont la maçonnerie de la salle.
+  for (const r of draft.rooms) for (const c of rectCells(r.shape.rect)) filled.add(pointKey(c));
   for (const v of declared) for (const c of rectCells(v)) filled.add(pointKey(c));
   const errors: string[] = [];
   for (const k of inside) {
@@ -55,15 +78,19 @@ function lostSpace(draft: Draft, declared: readonly Rect[] = declaredVoids(draft
   return errors;
 }
 
-function symmetryErrors(level: Level): string[] {
+/** Symétrie par rapport à l'axe tourné : axe au milieu des bornes, chaque salle et chaque porte a son reflet. */
+function symmetryErrors(level: Level, s: Sym): string[] {
   const b = level.bounds;
-  const axis = b.x + (b.w - 1) / 2;
   const errors: string[] = [];
-  if (!Number.isInteger(axis)) errors.push(`axe non entier (${axis})`);
+  const middle = s.vertical ? b.x + (b.w - 1) / 2 : b.y + (b.h - 1) / 2;
+  if (middle !== s.axis) errors.push(`axe ${s.axis} hors du milieu des bornes (${middle})`);
   const rects = new Set(level.rooms.map((r) => `${r.shape.kind}:${rectKey(rectOf(r.shape))}`));
   for (const r of level.rooms) {
-    const m = mirrorRect(rectOf(r.shape), axis);
-    if (!rects.has(`${r.shape.kind}:${rectKey(m)}`)) errors.push(`salle ${r.id} sans miroir`);
+    if (!rects.has(`${r.shape.kind}:${rectKey(mirrorBy(s, rectOf(r.shape)))}`)) errors.push(`salle ${r.id} sans miroir`);
+  }
+  const doors = new Set(level.doors.map((d) => `${d.orientation}:${pointKey(d.at)}`));
+  for (const d of level.doors) {
+    if (!doors.has(`${d.orientation}:${pointKey(mirrorPt(s, d.at))}`)) errors.push(`porte ${d.id} sans miroir`);
   }
   return errors;
 }
@@ -93,7 +120,7 @@ function reachedFrom(level: Level, without?: number): Set<number> {
 }
 
 /** Règles de portes (spec §5.3) sur le niveau final. */
-function doorErrors(level: Level, axis: number): string[] {
+function doorErrors(level: Level, s: Sym): string[] {
   const errors: string[] = [];
   const doorsOf = new Map<number, number>();
   for (const c of level.connections) for (const id of [c.a, c.b]) doorsOf.set(id, (doorsOf.get(id) ?? 0) + 1);
@@ -113,7 +140,8 @@ function doorErrors(level: Level, axis: number): string[] {
   for (let i = 0; i < doors.length; i++) {
     for (let j = i + 1; j < doors.length; j++) {
       const p = doors[i]!.at, q = doors[j]!.at;
-      if (p.x + q.x === 2 * axis && p.y === q.y) continue;
+      const m = mirrorPt(s, p);
+      if (m.x === q.x && m.y === q.y) continue;
       if (Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)) < 3) errors.push(`portes ${doors[i]!.id} et ${doors[j]!.id} trop proches`);
     }
   }
@@ -143,23 +171,23 @@ function doorErrors(level: Level, axis: number): string[] {
     if (door.kind !== 'secret') errors.push(`porte ${door.id} imposée secrète mais ${door.kind}`);
     if (![c.a, c.b].some((id) => doorsOf.get(id) === 1 && isSmallRoom(roomById.get(id)!))) errors.push(`porte secrète ${door.id} sans pièce secrète`);
   }
-  // Entrée : porte extérieure sur l'axe, dans le mur du bord d'entrée (rangée du bas, repère canonique).
+  // Entrée : porte extérieure sur l'axe, dans le mur extérieur du bord d'entrée.
   const out = doors.filter((d) => d.outside);
-  const b = level.bounds;
-  if (out.length !== 1 || out[0]!.at.x !== axis || out[0]!.at.y !== b.y + b.h - 1) errors.push('porte d\'entrée hors de l\'axe ou du mur d\'entrée');
+  const want = entranceAt(s, level.bounds);
+  if (out.length !== 1 || out[0]!.at.x !== want.x || out[0]!.at.y !== want.y) errors.push('porte d\'entrée hors de l\'axe ou du mur d\'entrée');
   return errors;
 }
 
 /** Vides (spec §5.4) : 0 à 3, en paires symétriques ou sur l'axe, petits, hors de toute salle ; features déclarés. */
-function voidErrors(draft: Draft, level: Level, axis: number): string[] {
+function voidErrors(draft: Draft, level: Level, s: Sym): string[] {
   const errors: string[] = [];
   const voids = draft.building!.voids;
   const keys = new Set(voids.map(rectKey));
   for (const v of voids) {
-    if (!keys.has(rectKey(mirrorRect(v, axis)))) errors.push(`vide ${rectKey(v)} sans reflet`);
+    if (!keys.has(rectKey(mirrorBy(s, v)))) errors.push(`vide ${rectKey(v)} sans reflet`);
     if (area(v) >= 16) errors.push(`vide ${rectKey(v)} trop grand`);
   }
-  const pairs = voids.filter((v) => v.x + v.w - 1 < axis).length + voids.filter((v) => v.x <= axis && v.x + v.w - 1 >= axis).length;
+  const pairs = voids.filter((v) => span(s, v)[1] < s.axis).length + voids.filter((v) => span(s, v)[0] <= s.axis && span(s, v)[1] >= s.axis).length;
   if (pairs > 3) errors.push(`${pairs} vides`);
   const floor = new Set(level.rooms.flatMap((r) => shapeCells(r.shape).map(pointKey)));
   for (const f of level.features ?? []) {
@@ -181,47 +209,172 @@ function reachable(level: Level): boolean {
   return seen.size === level.rooms.length;
 }
 
-describe('bâtiment symétrique : balayage', () => {
-  const FOOTPRINTS: Footprint[] = ['rect', 't', 'cross', 'u'];
-  const COUNTS = [5, 12, 25];
-  for (const footprint of FOOTPRINTS) {
-    test(`emprise ${footprint} : 15 seeds`, () => {
-      for (let i = 0; i < 15; i++) {
-        const p = normalizeParams({ seed: `sym-${footprint}-${i}`, symmetric: true, footprint, roomCount: COUNTS[i % 3]! });
-        const d = generate(p);
-        const level = d.levels[0]!;
-        const tag = `${p.seed} (${p.roomCount})`;
-        expect(checkInvariants(d, p), tag).toEqual([]);
-        expect(symmetryErrors(level), tag).toEqual([]);
-        expect(reachable(level), tag).toBe(true);
-        // Aucune case partagée.
-        const cells = level.rooms.flatMap((r) => shapeCells(r.shape).map(pointKey));
-        expect(new Set(cells).size, tag).toBe(cells.length);
-        // Entrée = galerie d'axe ; une grande salle ; des galeries.
-        expect(level.rooms[0]!.gallery, tag).toBe(true);
-        expect(level.rooms.filter((r) => r.big).length, tag).toBe(1);
-        // Nombre de salles (galeries exclues) : à 3 près, ou avertissement.
-        const n = level.rooms.filter((r) => !r.gallery).length;
-        const short = d.warnings.some((w) => w.code === 'rooms-short');
-        expect(Math.abs(n - p.roomCount) <= 3 || (short && n < p.roomCount), `${tag} : ${n} salles`).toBe(true);
-        expect(n, tag).toBeLessThanOrEqual(p.roomCount + 2);
-        // Pas d'espace perdu (plan intermédiaire, mêmes tirages que generate).
-        const draft = growBuildingAttempts(p, new Rng(p.seed));
-        expect(draft.rooms.length, tag).toBe(level.rooms.length);
-        // Tout vide est déclaré : une pièce que l'arbre de portes n'atteint pas ferait échouer ici.
-        expect(voidErrors(draft, level, draft.building!.axis), tag).toEqual([]);
-        expect(lostSpace(draft), tag).toEqual([]);
-        expect(doorErrors(level, draft.building!.axis), tag).toEqual([]);
-      }
-    });
+/** Cases de la cour d'une emprise en U : non bâties, sans sol ni porte au contact, hors de l'emprise. */
+function courtErrors(draft: Draft, level: Level, s: Sym): string[] {
+  const info = draft.building!;
+  const errors: string[] = [];
+  const cells = info.court.flatMap(rectCells);
+  const keys = new Set(cells.map(pointKey));
+  const floor = new Set(level.rooms.flatMap((r) => shapeCells(r.shape).map(pointKey)));
+  const inside = new Set(info.footprint.flatMap((r) => rectCells(r).map(pointKey)));
+  const doors = new Set(level.doors.map((d) => pointKey(d.at)));
+  const n4 = (c: Point): Point[] => [{ x: c.x + 1, y: c.y }, { x: c.x - 1, y: c.y }, { x: c.x, y: c.y + 1 }, { x: c.x, y: c.y - 1 }];
+  for (const c of cells) {
+    const k = pointKey(c);
+    if (floor.has(k) || inside.has(k) || doors.has(k)) errors.push(`cour bâtie en ${k}`);
+    // Mur partout autour de la cour : galerie d'axe murée, ailes sans ouverture côté cour.
+    for (const q of n4(c)) {
+      if (keys.has(pointKey(q))) continue;
+      if (floor.has(pointKey(q))) errors.push(`sol contre la cour en ${pointKey(q)}`);
+      if (doors.has(pointKey(q))) errors.push(`porte sur la cour en ${pointKey(q)}`);
+    }
   }
-  test('entrée centrale : un bord est pris (invariants)', () => {
-    const p = normalizeParams({ seed: 'sym-centre', symmetric: true, entrance: 'center' });
-    expect(checkInvariants(generate(p), p)).toEqual([]);
+  // La cour descend jusqu'au bord d'entrée (ouverte sur l'extérieur) ; les deux moitiés sont en miroir.
+  const b = level.bounds;
+  const edge = { s: (r: Rect) => r.y + r.h === b.y + b.h, n: (r: Rect) => r.y === b.y, e: (r: Rect) => r.x + r.w === b.x + b.w, w: (r: Rect) => r.x === b.x }[s.side];
+  if (info.court.length !== 2 || !info.court.every(edge)) errors.push('cour hors du bord d\'entrée');
+  if (info.court.length === 2 && rectKey(mirrorBy(s, info.court[0]!)) !== rectKey(info.court[1]!)) errors.push('cour asymétrique');
+  return errors;
+}
+
+/** Toutes les vérifications d'un plan symétrique ; renvoie le niveau et le plan intermédiaire. */
+function checkPlan(p: GenerationParams): { level: Level; draft: Draft } {
+  const d = generate(p);
+  const level = d.levels[0]!;
+  const tag = `${p.seed} (${p.roomShapes}, ${p.footprint}, ${p.entrance}, ${p.roomCount})`;
+  // Plan intermédiaire (mêmes tirages que generate).
+  const draft = growBuildingAttempts(p, new Rng(p.seed));
+  const s = symOf(draft);
+  expect(draft.rooms.length, tag).toBe(level.rooms.length);
+  expect(checkInvariants(d, p), tag).toEqual([]);
+  expect(symmetryErrors(level, s), tag).toEqual([]);
+  expect(reachable(level), tag).toBe(true);
+  // Aucune case partagée.
+  const cells = level.rooms.flatMap((r) => shapeCells(r.shape).map(pointKey));
+  expect(new Set(cells).size, tag).toBe(cells.length);
+  // Entrée = galerie d'axe ; une grande salle.
+  expect(level.rooms[0]!.gallery, tag).toBe(true);
+  expect(level.rooms.filter((r) => r.big).length, tag).toBe(1);
+  // Nombre de salles (galeries exclues) : à 3 près, ou avertissement.
+  const n = level.rooms.filter((r) => !r.gallery).length;
+  const short = d.warnings.some((w) => w.code === 'rooms-short');
+  expect(Math.abs(n - p.roomCount) <= 3 || (short && n < p.roomCount), `${tag} : ${n} salles`).toBe(true);
+  expect(n, tag).toBeLessThanOrEqual(p.roomCount + 2);
+  // Tout vide est déclaré : une pièce que l'arbre de portes n'atteint pas ferait échouer ici.
+  expect(voidErrors(draft, level, s), tag).toEqual([]);
+  expect(lostSpace(draft), tag).toEqual([]);
+  expect(doorErrors(level, s), tag).toEqual([]);
+  // Règles de portes jamais relâchées sans cage d'escalier imposée.
+  expect(draft.building!.relaxed, tag).toBeUndefined();
+  if (draft.building!.court.length) expect(courtErrors(draft, level, s), tag).toEqual([]);
+  // Mode Rectangulaires : aucune rotonde ni octogone.
+  if (p.roomShapes === 'rect') expect(level.rooms.every((r) => r.shape.kind === 'rect'), tag).toBe(true);
+  return { level, draft };
+}
+
+/** Salles de l'axe en rotonde ou en octogone (centrées sur l'axe). */
+const axisShaped = (level: Level, s: Sym) => level.rooms.filter((r) => {
+  if (r.shape.kind !== 'round' && r.shape.kind !== 'octagon') return false;
+  const [lo, hi] = span(s, r.shape.rect);
+  return lo + hi === 2 * s.axis;
+});
+
+describe('bâtiment symétrique : balayage', () => {
+  const FOOTPRINTS = ['rect', 't', 'cross', 'u'] as const;
+  const EDGES = ['edge-s', 'edge-n', 'edge-e', 'edge-w'] as const;
+  const COUNTS = [5, 12, 25, 40];
+  const SEEDS = 4;
+  for (const roomShapes of ['rect', 'varied'] as const) {
+    for (const footprint of FOOTPRINTS) {
+      test(`${roomShapes}, emprise ${footprint} : 4 bords × ${SEEDS} seeds`, () => {
+        for (const entrance of EDGES) {
+          for (let i = 0; i < SEEDS; i++) {
+            const p = normalizeParams({ seed: `sym-${roomShapes}-${footprint}-${entrance}-${i}`, symmetric: true, roomShapes, footprint, entrance, roomCount: COUNTS[i % COUNTS.length]! });
+            const { draft } = checkPlan(p);
+            expect(draft.building!.side).toBe(entrance.slice(-1));
+            // L'emprise en U garde sa cour (sauf à très peu de salles, où elle devient un rectangle).
+            if (footprint === 'u' && p.roomCount >= 12) expect(draft.building!.court.length, p.seed).toBe(2);
+          }
+        }
+      });
+    }
+  }
+
+  test('entrée centrale ou sur un bord quelconque : un bord est tiré', () => {
+    const sides = new Set<string>();
+    for (const entrance of ['center', 'edge-any'] as const) {
+      for (let i = 0; i < 8; i++) {
+        const p = normalizeParams({ seed: `sym-bord-${entrance}-${i}`, symmetric: true, entrance, roomCount: 14 });
+        sides.add(checkPlan(p).draft.building!.side);
+      }
+    }
+    expect(sides.size).toBeGreaterThan(2);
   });
+
+  test('orientation : le plan tourné est le plan du sud tourné', () => {
+    // Même graine : seul le bord change (rien n'est tiré pour un bord demandé), le plan canonique est le même.
+    const turn = { n: (p: Point, w: number, h: number) => ({ x: w - 1 - p.x, y: h - 1 - p.y }), e: (p: Point, w: number) => ({ x: p.y, y: w - 1 - p.x }), w: (p: Point, _w: number, h: number) => ({ x: h - 1 - p.y, y: p.x }) };
+    for (const roomShapes of ['rect', 'varied'] as const) {
+      const base = { seed: `sym-tour-${roomShapes}`, symmetric: true, roomShapes, roomCount: 16 } as const;
+      const south = generate(normalizeParams({ ...base, entrance: 'edge-s' })).levels[0]!;
+      const { w, h } = south.bounds;
+      for (const side of ['n', 'e', 'w'] as const) {
+        const level = generate(normalizeParams({ ...base, entrance: `edge-${side}` })).levels[0]!;
+        const quarter = side !== 'n';
+        expect(level.bounds).toEqual({ x: 0, y: 0, w: quarter ? h : w, h: quarter ? w : h });
+        const cells = (lv: Level) => new Set(lv.rooms.flatMap((r) => shapeCells(r.shape).map(pointKey)));
+        const turned = new Set([...cells(south)].map((k) => {
+          const [x, y] = k.split(',').map(Number) as [number, number];
+          return pointKey(turn[side]({ x, y }, w, h));
+        }));
+        expect(cells(level)).toEqual(turned);
+        const doors = (lv: Level) => lv.doors.map((d) => `${d.orientation}:${pointKey(d.at)}`).sort();
+        const flip = (o: 'h' | 'v') => (quarter ? (o === 'h' ? 'v' : 'h') : o);
+        expect(doors(level)).toEqual(south.doors.map((d) => `${flip(d.orientation)}:${pointKey(turn[side](d.at, w, h))}`).sort());
+      }
+    }
+  });
+
+  test('Variées : rotonde ou octogone sur l\'axe dans une part notable des plans', () => {
+    let shaped = 0, total = 0;
+    const kinds = new Set<string>();
+    let middle = 0;
+    for (const footprint of ['rect', 't', 'cross', 'u'] as const) {
+      for (let i = 0; i < 10; i++) {
+        const p = normalizeParams({ seed: `sym-var-${footprint}-${i}`, symmetric: true, roomShapes: 'varied', footprint, roomCount: [12, 25][i % 2]!, entrance: (['edge-s', 'edge-e'] as const)[i % 2] });
+        const { level, draft } = checkPlan(p);
+        const on = axisShaped(level, symOf(draft));
+        total++;
+        if (on.length) shaped++;
+        for (const r of on) kinds.add(r.shape.kind);
+        if (on.some((r) => !r.big)) middle++;
+        // Les ailes restent rectangulaires.
+        expect(level.rooms.filter((r) => r.shape.kind !== 'rect').length, p.seed).toBe(on.length);
+      }
+    }
+    expect(shaped / total).toBeGreaterThanOrEqual(0.5);
+    expect([...kinds].sort()).toEqual(['octagon', 'round']);
+    expect(middle).toBeGreaterThan(0);
+  });
+
   test('déterminisme', () => {
-    const p = normalizeParams({ seed: 'sym-det', symmetric: true, roomCount: 20 });
+    const p = normalizeParams({ seed: 'sym-det', symmetric: true, roomCount: 20, roomShapes: 'varied', entrance: 'edge-any' });
     expect(generate(p)).toEqual(generate(p));
+  });
+});
+
+describe('arbre d\'accès', () => {
+  test('une petite pièce latérale n\'ouvre pas sur une pièce de l\'axe (son reflet serait une boucle)', () => {
+    // Grande salle atteinte seulement par la petite pièce 2 (et son reflet 3) : sans pièce traversante vers l'axe,
+    // aucun arbre strict n'existe (la découpe est alors refaite).
+    const X = 10;
+    const parts: Part[] = [
+      { rect: { x: 10, y: 10, w: 1, h: 5 }, kind: 'gallery', twin: 0 },
+      { rect: { x: 5, y: 5, w: 11, h: 3 }, kind: 'room', big: true, twin: 1 },
+      { rect: { x: 6, y: 9, w: 3, h: 4 }, kind: 'room', twin: 3 },
+      { rect: { x: 12, y: 9, w: 3, h: 4 }, kind: 'room', twin: 2 },
+    ];
+    expect(placeDoors(new Rng('arbre'), parts, X, { x: X, y: 15 }, 0, false)).toBeNull();
   });
 });
 
@@ -229,7 +382,7 @@ describe('portes et vides', () => {
   // Balayage plus large, toutes emprises et tailles : règles de portes, vides, natures tirées.
   const plans = () => {
     const out: { p: GenerationParams; level: Level; draft: Draft }[] = [];
-    for (const footprint of ['rect', 't', 'cross'] as const) {
+    for (const footprint of ['rect', 't', 'cross', 'u'] as const) {
       for (const roomCount of [6, 14, 30]) {
         for (let i = 0; i < 8; i++) {
           const p = normalizeParams({ seed: `pv-${footprint}-${roomCount}-${i}`, symmetric: true, footprint, roomCount, loopRate: 0.3 });
@@ -243,11 +396,12 @@ describe('portes et vides', () => {
   test('règles de portes et de vides ; chaque nature de vide apparaît', () => {
     const seen = new Set<string>();
     for (const { p, level, draft } of plans()) {
-      const axis = draft.building!.axis;
+      const s = symOf(draft);
       expect(checkInvariants(generate(p), p), p.seed).toEqual([]);
-      expect(doorErrors(level, axis), p.seed).toEqual([]);
-      expect(voidErrors(draft, level, axis), p.seed).toEqual([]);
+      expect(doorErrors(level, s), p.seed).toEqual([]);
+      expect(voidErrors(draft, level, s), p.seed).toEqual([]);
       expect(lostSpace(draft), p.seed).toEqual([]);
+      expect(draft.building!.relaxed, p.seed).toBeUndefined();
       for (const f of level.features ?? []) seen.add(f.kind);
       if (draft.building!.empty.length) seen.add('empty');
       if (level.doors.some((d) => d.forced === 'secret')) seen.add('secret');
@@ -346,7 +500,7 @@ describe('emprise imposée', () => {
 describe('pickFootprint', () => {
   test('emprise plus grande pour plus de salles', () => {
     const area = (bs: Band[]) => bs.reduce((s, b) => s + b.h * b.hw, 0);
-    for (const kind of ['rect', 't', 'cross'] as const) {
+    for (const kind of ['rect', 't', 'cross', 'u'] as const) {
       expect(area(pickFootprint(new Rng('a'), kind, 30))).toBeGreaterThan(area(pickFootprint(new Rng('a'), kind, 8)));
     }
   });

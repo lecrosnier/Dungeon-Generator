@@ -300,6 +300,11 @@ function checkLevel(level: Level, p: GenerationParams, symmetric: boolean, error
     } else if (!edges.some((e) => touches[e] && onEdge[e])) {
       errors.push(`entrée ou porte extérieure hors du bord ${p.entrance}`);
     }
+    // Plan symétrique (spec §5.3, §5.5) : la porte extérieure est sur l'axe, au milieu de son bord.
+    if (symmetric) {
+      const middle = onEdge.n || onEdge.s ? out.at.x === b.x + (b.w - 1) / 2 : out.at.y === b.y + (b.h - 1) / 2;
+      if (!middle) errors.push(`porte extérieure ${fmt(out.at)} hors du milieu de son bord`);
+    }
   }
 
   // Accessibilité et profondeur : BFS depuis l'entrée sur les connexions.

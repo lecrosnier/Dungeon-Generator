@@ -1,6 +1,8 @@
 import { pointKey, rectCells, type Point, type Rect } from '../../core/geometry';
 import type { Rng } from '../../core/rng';
 import type { DraftDoor } from '../layout';
+import { shapeDoorSlots } from '../../core/shapes';
+import { axisShape, type AxisKind } from './axis';
 import type { VoidFill } from './cut';
 
 /** Seuil des petites pièces (spec §5.3) : moins de 16 cases. */
@@ -23,6 +25,8 @@ export interface Part {
   fill?: VoidFill;
   /** Vide isolé autour d'une cage imposée (ou de son reflet) : la cage. */
   stairwell?: Rect;
+  /** Pièce d'axe carrée du mode Variées (rotonde ou octogone) : portes sur ses seuls emplacements. */
+  shape?: AxisKind;
 }
 
 /** Petite pièce (spec §5.3) : salle latérale de moins de 16 cases (ni galerie, ni grande salle). */
@@ -72,10 +76,14 @@ export function doorGraph(parts: readonly Part[], X: number, entrance: Point): D
     });
   };
 
+  // Rotonde, octogone : une porte n'est posée que sur un emplacement de porte de la forme.
+  const slots = new Map<number, Set<string>>();
+  parts.forEach((p, i) => { if (p.shape) slots.set(i, new Set(shapeDoorSlots(axisShape(p.shape, p.rect)).map((d) => pointKey(d.at)))); });
   const byPart = new Map<number, Candidate[]>();
   const adj = new Map<number, Set<number>>();
   const push = (a: number, b: number, door: DraftDoor) => {
     if (!left(a) || !left(b) || door.at.x > X) return;
+    if ([a, b].some((i) => slots.has(i) && !slots.get(i)!.has(pointKey(door.at)))) return;
     // Entre deux pièces de l'axe, la porte est sur l'axe : elle est son propre reflet.
     if (onAxis(a) && onAxis(b) && door.at.x !== X) return;
     const c: Candidate = { a, b, door, good: !againstJunction(door) && !tooClose(door.at, [entrance], X) };
@@ -133,7 +141,8 @@ const mirrorDoor = (d: DraftDoor, X: number): DraftDoor => ({ ...d, at: { x: 2 *
  * les unes des autres (sauf une porte et son reflet), jamais contre un croisement de murs ; si aucun arbre ne
  * passe ainsi, les règles sont relâchées. Puis `loops` portes de boucle environ, en miroir, entre pièces qui ne
  * sont ni petites ni secrètes. La porte d'une pièce secrète est imposée `secret`. Sans arbre strict, null, ou
- * arbre aux règles relâchées si `relax`.
+ * arbre aux règles relâchées si `relax` (`relaxed` vrai). Une petite pièce latérale n'ouvre jamais sur une pièce de
+ * l'axe hors de l'axe : le reflet de cette porte ferait une boucle sur sa jumelle.
  */
 export function placeDoors(
   rng: Rng,
@@ -142,7 +151,7 @@ export function placeDoors(
   entrance: Point,
   loops: number,
   relax: boolean,
-): { links: Link[]; reached: Set<number> } | null {
+): { links: Link[]; reached: Set<number>; relaxed: boolean } | null {
   const g = doorGraph(parts, X, entrance);
   const blocked = new Set<number>();
   const leaves = new Set<number>();
@@ -165,11 +174,12 @@ export function placeDoors(
     if ([...want].every((i) => t.reached.has(i))) tree = t;
   }
   if (!tree && !relax) return null;
+  const relaxed = !tree;
   tree ??= accessTree(rng.fork('relaxed'), g, leaves, entrance, true);
   const { links, placed, reached } = tree;
   for (const i of [...reached]) reached.add(parts[i]!.twin);
   addLoops(rng.fork('loops'), g, links, placed, reached, loops);
-  return { links, reached };
+  return { links, reached, relaxed };
 }
 
 function accessTree(rng: Rng, g: DoorGraph, leaves: ReadonlySet<number>, entrance: Point, relaxed: boolean) {
@@ -188,6 +198,9 @@ function accessTree(rng: Rng, g: DoorGraph, leaves: ReadonlySet<number>, entranc
       .sort((u, v) => Number(parts[v]!.kind === 'gallery') - Number(parts[u]!.kind === 'gallery') || u - v);
     for (const j of next) {
       if (reached.has(j)) continue;
+      // Une petite pièce latérale n'ouvre pas sur une pièce de l'axe : le reflet de cette porte serait une boucle
+      // sur la petite pièce jumelle.
+      if (onAxis(j) && !onAxis(i) && isSmall(parts[i]!)) continue;
       const cands = mine.filter((c) => c.a === j || c.b === j);
       const strict = cands.filter((c) => c.good && !tooClose(c.door.at, placed, X));
       const pool = strict.length || !relaxed
