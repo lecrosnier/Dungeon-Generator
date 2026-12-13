@@ -345,9 +345,61 @@ export class RoomPlacer {
     return placed;
   }
 
+  /**
+   * `wall-row` (spec style symétrique §6 bis) : objets le long des deux murs longs (nord et sud, ou ouest et est
+   * pour une salle plus haute que large), dos au mur, alignés à une case d'écart en partant d'un angle tiré ; les
+   * deux murs se remplissent tour à tour, aux mêmes positions, face à face. Le second mur n'est garni que si une
+   * allée d'une case au moins reste entre les deux rangées. Sur une salle à forme (rotonde, octogone), chaque
+   * position se pose contre la paroi, au plus près du mur long. Renvoie le nombre d'objets posés (au plus `max`).
+   */
+  placeWallRows(prop: PropId, max: number, allowed: () => boolean): number {
+    const b = this.bounds;
+    const fp = PROP_FOOTPRINT[prop]!;
+    const wide = b.w >= b.h;
+    const sides = wide ? (['n', 's'] as const) : (['w', 'e'] as const);
+    const walls = (wide ? b.h : b.w) >= 2 * fp.h + 1 ? sides : sides.slice(0, 1);
+    const [alo, ahi] = wide ? [b.x, b.x + b.w] : [b.y, b.y + b.h];
+    const reverse = this.rng.chance(0.5);
+    // curseur de chaque mur : début de l'empreinte le long du mur, de l'angle de départ vers l'autre
+    const cursor = walls.map(() => (reverse ? ahi - fp.w : alo));
+    const inside = (a: number) => a >= alo && a + fp.w <= ahi;
+    let placed = 0;
+    while (placed < max && allowed() && cursor.some(inside)) {
+      walls.forEach((side, i) => {
+        while (placed < max && allowed() && inside(cursor[i]!)) {
+          const c = this.wallRowCandidate(prop, side, cursor[i]!);
+          const ok = c !== null && this.tryPlace(prop, c);
+          cursor[i]! += (reverse ? -1 : 1) * (ok ? fp.w + 1 : 1);
+          if (ok) { placed++; break; }
+        }
+      });
+    }
+    return placed;
+  }
+
+  /** Pose dos au mur `side` à la position `a` le long du mur : au plus près de ce mur, l'arrière contre la paroi. */
+  private wallRowCandidate(prop: PropId, side: 'n' | 's' | 'e' | 'w', a: number): Candidate | null {
+    const b = this.bounds;
+    const rot = SIDE_ROT[side];
+    const { w, h } = oriented(prop, rot);
+    const [dx, dy] = SIDE_VEC[side];
+    const vertical = side === 'n' || side === 's';
+    const span = vertical ? b.h - h : b.w - w;
+    for (let i = 0; i <= span; i++) {
+      const d = side === 'n' || side === 'w' ? i : span - i;
+      const r = vertical ? { x: a, y: b.y + d, w, h, rot } : { x: b.x + d, y: a, w, h, rot };
+      const cells = rectCellsOf(r);
+      if (!cells.every((p) => this.full.has(pointKey(p)))) continue;
+      const back = cells.filter((p) => (dx > 0 ? p.x === r.x + w - 1 : dx < 0 ? p.x === r.x : dy > 0 ? p.y === r.y + h - 1 : p.y === r.y));
+      return back.every((p) => this.isWall(p.x + dx, p.y + dy)) ? r : null;
+    }
+    return null;
+  }
+
   candidates(item: RecipeItem, prop: PropId): Candidate[] {
     switch (item.rule) {
-      case 'wall': return this.wallCandidates(prop);
+      case 'wall':
+      case 'wall-row': return this.wallCandidates(prop);
       case 'corner': return this.cornerCandidates(prop);
       case 'center': return this.centerCandidates(prop);
       case 'scatter': return this.scatterCandidates(prop);
@@ -372,6 +424,12 @@ function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () 
     let prop: PropId | undefined = item.prop;
     while (prop !== undefined && placer.placeRows(prop, n, allowed) === 0) prop = PROP_FOOTPRINT[prop]!.smaller;
     return;
+  }
+  if (item.rule === 'wall-row') {
+    // rangées le long des murs longs ; si aucune empreinte n'y tient (petite salle, murs longs pris), règle `wall`
+    for (let prop: PropId | undefined = item.prop; prop !== undefined; prop = PROP_FOOTPRINT[prop]!.smaller) {
+      if (placer.placeWallRows(prop, n, allowed) > 0) return;
+    }
   }
   const lists = new Map<PropId, Candidate[]>();
   const list = (p: PropId) => lists.get(p) ?? lists.set(p, placer.candidates(item, p)).get(p)!;

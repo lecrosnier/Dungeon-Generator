@@ -27,7 +27,7 @@ export const castle: Theme = {
       { prop: 'crate', rule: 'wall', count: [1, 2] },
     ] },
     { id: 'barracks', place: [], repeat: true, recipe: [
-      { prop: 'bedroll', rule: 'wall', count: [4, 8] },
+      { prop: 'bedroll', rule: 'wall-row', count: [4, 8] },
       { prop: 'chest', rule: 'wall', count: [2, 3] },
       { prop: 'weapon-rack', rule: 'wall', count: [1, 2] },
     ] },

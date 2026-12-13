@@ -40,7 +40,9 @@ const solid = findLevel('feat-solid', { footprint: 'cross' }, has('solid'));
 const court = findLevel('feat-court', { footprint: 'u', roomCount: 20 }, has('void'));
 
 // Gel du rendu des plans non symétriques (calculé à la base 1449c4c, avant le dessin des vides et le décor des
-// galeries) : thème, état, aperçu interactif, dans les 4 styles.
+// galeries) : thème, état, aperçu interactif, dans les 4 styles. Rendus à thème Château et Temple mis à jour avec la
+// règle `wall-row` (§6 bis) : relevé des objets, seules les casernes et les cellules de moines changent (thème
+// Aucun et égouts inchangés).
 test('plans non symétriques : SVG inchangé (empreintes figées à 1449c4c)', () => {
   const out: string[] = [];
   for (const [seed, extra] of [['sym-svg-a', { roomCount: 14 }], ['sym-svg-v', { roomCount: 18, roomShapes: 'varied', bigRooms: 1 }]] as const) {
@@ -51,12 +53,12 @@ test('plans non symétriques : SVG inchangé (empreintes figées à 1449c4c)', (
     }
   }
   expect(out).toEqual([
-    'sym-svg-a/ink-woven/castle/ruined fb297fe98107074577a34145ae3de79f',
-    'sym-svg-a/ink-chaotic/temple/webs 61354ac38d08a2fbe569d91e0586583d',
+    'sym-svg-a/ink-woven/castle/ruined 2590401f656a72a5fe5b46c7d3e56bbd',
+    'sym-svg-a/ink-chaotic/temple/webs 186af7f4a56216ba3e431ffe376ea1ce',
     'sym-svg-a/plain/sewer/classic b39af82ea59899533fbedf3a6febb57b',
     'sym-svg-a/blueprint/none/ruined 6ab7486b3432cad53bf79bf951b4b1c0',
-    'sym-svg-v/ink-woven/castle/ruined dfec175e75aff137da7126544c22d03b',
-    'sym-svg-v/ink-chaotic/temple/webs 5a918ca9a1de3fb780a652fc05d573fe',
+    'sym-svg-v/ink-woven/castle/ruined e5796a14cca5d149a216562dab731b2c',
+    'sym-svg-v/ink-chaotic/temple/webs 88ca261fee3cf32ff267d2f70bd7a3c6',
     'sym-svg-v/plain/sewer/classic 60a2d67f184551381e972c4945c32057',
     'sym-svg-v/blueprint/none/ruined fd3826159c6a6fa1396c65d325c2c168',
   ]);

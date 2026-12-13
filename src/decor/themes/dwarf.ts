@@ -16,7 +16,7 @@ export const dwarf: Theme = {
       { prop: 'chains', rule: 'wall', count: [2, 3] },
     ] },
     { id: 'barracks', place: [], repeat: true, recipe: [
-      { prop: 'bedroll', rule: 'wall', count: [4, 8] },
+      { prop: 'bedroll', rule: 'wall-row', count: [4, 8] },
       { prop: 'chest', rule: 'wall', count: [1, 3] },
     ] },
     { id: 'great-hall', place: ['G'], repeat: false, recipe: [

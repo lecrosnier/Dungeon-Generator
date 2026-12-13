@@ -180,6 +180,10 @@ test('5a : none+classic inchangé', () => {
 // les salles des fonctions dont la recette a changé bougent, chapelle d'entrée (salle 2 de « a », 1 de « theme »)
 // en crypte et chapelle des ancêtres (salle 7 de « a ») en nains. Vérifié par un relevé des objets : toutes les
 // autres salles gardent exactement leurs objets ; égouts et dragon sont inchangés.
+// Mises à jour avec la règle `wall-row` (style symétrique §6 bis : literie et cercueils en rangées le long des
+// murs longs) : seuls les caveaux (crypte) et les casernes (nains) bougent. Vérifié par un relevé des objets (ces
+// 8 rendus, les gels de symmetric-render.test.ts et 30 plans × 11 thèmes) : seules les salles des fonctions passées
+// en `wall-row` changent ; égouts et dragon (dortoir des kobolds resté en `wall`) sont inchangés.
 test('5b : rendu des thèmes de 5a inchangé', () => {
   const prints = ['a', 'theme'].flatMap((seed) => {
     const level = generate(normalizeParams({ seed, roomCount: 12, roomShapes: 'varied' })).levels[0]!;
@@ -188,18 +192,18 @@ test('5b : rendu des thèmes de 5a inchangé', () => {
   });
   expect(prints).toMatchInlineSnapshot(`
     [
-      "a/crypt/ink-woven f534b9bb9fc5f0a31c5678514fcaed0f",
-      "a/crypt/plain f4d2c8f40508f7c3ed19ae4ec5c000d9",
-      "a/dwarf/ink-woven 3b7951b47d6e4f11eadac438aae5fdb7",
-      "a/dwarf/plain f75537dcb95f372552c0eccb23fd59af",
+      "a/crypt/ink-woven 5514f0f615c5a7d07e4b04ee4508a891",
+      "a/crypt/plain 8a90bb9d4c372bc5d9683c304b42d5e5",
+      "a/dwarf/ink-woven cf997eea30546a2b6be20ff97fcea2b6",
+      "a/dwarf/plain 1c170a7a0f4cbcda91f5424698fa4e76",
       "a/sewer/ink-woven 332293c30e734c07422756cdc2029d4d",
       "a/sewer/plain fec148f757d493c202c234d15b86842e",
       "a/dragon/ink-woven 08524738d5bdcc9c694aa8d1c5d27d83",
       "a/dragon/plain 4e91eb536b6316ae29c091ae60b87edc",
-      "theme/crypt/ink-woven 5d3213dc31e7140e1b43399a3b66d738",
-      "theme/crypt/plain 905b085e26523e6af3b157afb04e659f",
-      "theme/dwarf/ink-woven 1f9b55d2a62468512657bf62377f0fac",
-      "theme/dwarf/plain 911fb15d654d9e04d96ffbb9cba2994c",
+      "theme/crypt/ink-woven f13d9c5c7462ca504d5d3ffa68d29805",
+      "theme/crypt/plain 62856b7eec7b35c2e0854b410303afb8",
+      "theme/dwarf/ink-woven 3de2df46c688f7de123379f81347d95c",
+      "theme/dwarf/plain 385f2f6384d3d749615974ced299e082",
       "theme/sewer/ink-woven d56202ee8cd2afab2d0989380ab30479",
       "theme/sewer/plain e263c943822e9995a42e59d00e0ffcea",
       "theme/dragon/ink-woven ef222259db4d939f674bb8f90df305bf",
