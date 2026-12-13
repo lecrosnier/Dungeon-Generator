@@ -9,6 +9,7 @@ import { addLoops } from './loops';
 import { addPassageSlots, assignPassageDoors } from './passages';
 import { growCavern } from './caves/cavern';
 import { caveWorkAreaSide, growCaves } from './caves/chain';
+import { countRooms, growBuildingAttempts } from './building/build';
 
 /** Tentatives de croissance : la zone est agrandie de 25 % à chaque nouvelle tentative (§5.5, étape 3). */
 const ATTEMPTS = 4;
@@ -25,7 +26,7 @@ export function generate(input: GenerationParams): Dungeon {
   const planned = Math.round(params.loopRate * params.roomCount);
   const target = params.corridorCount === 'auto' ? null : params.corridorCount;
 
-  if (params.symmetric) throw new Error('generate: plan symétrique non implémenté');
+  if (params.symmetric) return finish(params, root, growBuildingAttempts(params, root), null);
   if (CAVE_MODES.has(params.roomShapes)) return finish(params, root, growCaveAttempts(params, root), null);
 
   let best: { draft: Draft; kinds: KindChooser } | null = null;
@@ -67,20 +68,23 @@ function growCaveAttempts(params: GenerationParams, root: Rng): Draft {
  */
 function finish(params: GenerationParams, root: Rng, draft: Draft, target: number | null): Dungeon {
   const warnings: GenerationWarning[] = [];
-  if (draft.rooms.length < params.roomCount) {
-    warnings.push({ code: 'rooms-short', placed: draft.rooms.length, requested: params.roomCount });
+  // Plan symétrique : les galeries ne comptent pas dans le nombre de salles (spec §5.1).
+  const placed = params.symmetric ? countRooms(draft) : draft.rooms.length;
+  if (placed < params.roomCount) {
+    warnings.push({ code: 'rooms-short', placed, requested: params.roomCount });
   }
   const corridors = draft.connections.filter((c) => c.kind === 'corridor').length;
   if (target !== null && Math.abs(corridors - target) > 1) {
     warnings.push({ code: 'corridors-off', actual: corridors, target });
   }
   // Salles rondes : salles taillées seulement (en Mixte, §5.3 ; jamais en Grottes ni en Caverne).
-  if (params.roundRooms !== 'auto' && (!CAVE_MODES.has(params.roomShapes) || params.roomShapes === 'mixed')) {
+  // Plan symétrique : « Salles rondes » et « Grandes salles » sont ignorés (spec §4).
+  if (!params.symmetric && params.roundRooms !== 'auto' && (!CAVE_MODES.has(params.roomShapes) || params.roomShapes === 'mixed')) {
     const rounds = draft.rooms.filter((r) => r.shape.kind === 'round').length;
     if (rounds < params.roundRooms) warnings.push({ code: 'round-short', placed: rounds, requested: params.roundRooms });
   }
   const bigs = draft.bigRooms?.length ?? 0;
-  if (bigs < params.bigRooms) warnings.push({ code: 'big-short', placed: bigs, requested: params.bigRooms });
+  if (!params.symmetric && bigs < params.bigRooms) warnings.push({ code: 'big-short', placed: bigs, requested: params.bigRooms });
   const dungeon = finalize(draft, params, warnings);
   // Types de portes : après le plan, sur leur propre flux (changer un pourcentage ne déplace rien).
   const doorKinds = root.fork('doorKinds');

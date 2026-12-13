@@ -12,6 +12,8 @@ export interface DraftRoom {
   key: number;
   shape: RoomShape;
   isEntrance: boolean;
+  /** Galerie d'un plan symétrique (traitée comme une salle). */
+  gallery?: true;
 }
 
 export interface DraftDoor {
@@ -45,6 +47,13 @@ export interface Draft {
   entranceDoor: DraftDoor;
   /** Clés des grandes salles posées (présent seulement si des grandes salles sont demandées). */
   bigRooms?: number[];
+  /** Vides dessinés d'un plan symétrique (recopiés dans `Level.features`). */
+  features?: { kind: 'stairwell' | 'solid'; rect: Rect }[];
+  /**
+   * Plan symétrique, repère canonique (interne, non recopié dans le niveau) : colonne d'axe, rectangles des
+   * bandes de l'emprise et tous les vides (dessinés ou non).
+   */
+  building?: { axis: number; footprint: Rect[]; voids: Rect[] };
 }
 
 const ROOM_SIZE = [3, 8] as const;

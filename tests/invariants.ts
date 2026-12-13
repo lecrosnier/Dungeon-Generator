@@ -287,10 +287,12 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
       w: out.at.x === b.x,
       e: out.at.x === b.x + b.w - 1,
     };
-    const edges = p.entrance === 'edge-any' ? (['n', 's', 'e', 'w'] as const)
-      : p.entrance === 'center' ? []
-      : [({ 'edge-n': 'n', 'edge-s': 's', 'edge-e': 'e', 'edge-w': 'w' } as const)[p.entrance]];
-    if (p.entrance === 'center') {
+    // Plan symétrique : l'entrée est toujours sur un bord ; `center` y tire un bord (spec §5.5).
+    const entry = p.symmetric && p.entrance === 'center' ? 'edge-any' : p.entrance;
+    const edges = entry === 'edge-any' ? (['n', 's', 'e', 'w'] as const)
+      : entry === 'center' ? []
+      : [({ 'edge-n': 'n', 'edge-s': 's', 'edge-e': 'e', 'edge-w': 'w' } as const)[entry]];
+    if (entry === 'center') {
       const cx = b.x + Math.floor(b.w / 2);
       const cy = b.y + Math.floor(b.h / 2);
       if (!containsWithin(r, { x: cx, y: cy }, 3)) errors.push(`entrée centrale loin du centre`);
