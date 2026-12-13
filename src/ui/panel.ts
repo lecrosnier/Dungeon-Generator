@@ -168,6 +168,9 @@ export function mountPanel(
     passageDoors: Number(passage.value),
     bigRooms: Math.max(0, Math.floor(Number(bigCount.value)) || 0),
     bigRoomSize: bigSize.value as GenerationParams['bigRoomSize'],
+    // Contrôles du plan symétrique : tâche d'interface ultérieure.
+    symmetric: false,
+    footprint: 'auto',
   });
 
   const syncRound = (p: GenerationParams): void => {

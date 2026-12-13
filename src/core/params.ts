@@ -1,4 +1,4 @@
-import type { DoorMix, EntrancePosition, GenerationParams } from './model';
+import { CAVE_MODES, type DoorMix, type EntrancePosition, type Footprint, type GenerationParams } from './model';
 import { GENERATOR_VERSION } from './version';
 
 export const DEFAULT_PARAMS: Omit<GenerationParams, 'seed'> = {
@@ -13,7 +13,13 @@ export const DEFAULT_PARAMS: Omit<GenerationParams, 'seed'> = {
   passageDoors: 0,
   bigRooms: 0,
   bigRoomSize: 'large',
+  symmetric: false,
+  footprint: 'auto',
 };
+
+const FOOTPRINTS: readonly Footprint[] = ['auto', 'rect', 't', 'cross', 'u'];
+/** Clés d'URL de l'emprise (`croix` pour `cross`). */
+const FOOTPRINT_KEYS: Record<Footprint, string> = { auto: 'auto', rect: 'rect', t: 't', cross: 'croix', u: 'u' };
 
 const ROOM_SHAPES: readonly GenerationParams['roomShapes'][] = ['rect', 'varied', 'caves', 'cavern', 'mixed'];
 const ENTRANCES: readonly EntrancePosition[] = ['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'];
@@ -60,6 +66,7 @@ export function normalizeParams(p: Partial<GenerationParams>): GenerationParams 
   // nombre de salles est celui du contrôle d'interface) ; au-delà, la génération avertit (round-short).
   const roundRooms =
     typeof p.roundRooms === 'number' && Number.isInteger(p.roundRooms) && p.roundRooms >= 0 ? p.roundRooms : 'auto';
+  const roomShapes = ROOM_SHAPES.find((s) => s === p.roomShapes) ?? DEFAULT_PARAMS.roomShapes;
   return {
     seed: typeof p.seed === 'string' ? p.seed : '',
     roomCount,
@@ -67,12 +74,14 @@ export function normalizeParams(p: Partial<GenerationParams>): GenerationParams 
     corridorCount,
     entrance: ENTRANCES.find((e) => e === p.entrance) ?? DEFAULT_PARAMS.entrance,
     loopRate,
-    roomShapes: ROOM_SHAPES.find((s) => s === p.roomShapes) ?? DEFAULT_PARAMS.roomShapes,
+    roomShapes,
     roundRooms,
     doorMix: normalizeDoorMix(p.doorMix),
     passageDoors: boundedInt(p.passageDoors, PASSAGE_DOORS_RANGE, DEFAULT_PARAMS.passageDoors),
     bigRooms: boundedInt(p.bigRooms, BIG_ROOMS_RANGE, DEFAULT_PARAMS.bigRooms),
     bigRoomSize: p.bigRoomSize === 'xlarge' ? 'xlarge' : 'large',
+    symmetric: p.symmetric === true && !CAVE_MODES.has(roomShapes),
+    footprint: FOOTPRINTS.find((f) => f === p.footprint) ?? DEFAULT_PARAMS.footprint,
   };
 }
 
@@ -99,6 +108,8 @@ export function paramsToQuery(p: GenerationParams): string {
   if (p.passageDoors !== DEFAULT_PARAMS.passageDoors) q.set('pd', String(p.passageDoors));
   if (p.bigRooms !== DEFAULT_PARAMS.bigRooms) q.set('big', String(p.bigRooms));
   if (p.bigRoomSize !== DEFAULT_PARAMS.bigRoomSize) q.set('bigs', BIG_SIZE_KEYS[p.bigRoomSize]);
+  if (p.symmetric) q.set('sym', '1');
+  if (p.footprint !== DEFAULT_PARAMS.footprint) q.set('emp', FOOTPRINT_KEYS[p.footprint]);
   q.set('v', String(GENERATOR_VERSION));
   return q.toString();
 }
@@ -133,6 +144,8 @@ export function paramsFromQuery(q: string): { params: GenerationParams; version:
     passageDoors: parseNumber(sp.get('pd')),
     bigRooms: parseNumber(sp.get('big')),
     bigRoomSize: sp.get('bigs') === BIG_SIZE_KEYS.xlarge ? 'xlarge' : 'large',
+    symmetric: sp.get('sym') === '1',
+    footprint: FOOTPRINTS.find((f) => FOOTPRINT_KEYS[f] === sp.get('emp')),
   };
   return { params: normalizeParams(partial), version: v !== undefined && Number.isInteger(v) ? v : null };
 }

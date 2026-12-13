@@ -25,6 +25,7 @@ export function generate(input: GenerationParams): Dungeon {
   const planned = Math.round(params.loopRate * params.roomCount);
   const target = params.corridorCount === 'auto' ? null : params.corridorCount;
 
+  if (params.symmetric) throw new Error('generate: plan symétrique non implémenté');
   if (CAVE_MODES.has(params.roomShapes)) return finish(params, root, growCaveAttempts(params, root), null);
 
   let best: { draft: Draft; kinds: KindChooser } | null = null;

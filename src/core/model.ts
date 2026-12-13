@@ -39,7 +39,13 @@ export interface GenerationParams {
   /** Nombre de grandes salles (0–3) et leur taille (3b §5.7). */
   bigRooms: number;
   bigRoomSize: 'large' | 'xlarge';
+  /** Plan symétrique (bâtiment) ; ignoré hors modes rect et varied. */
+  symmetric: boolean;
+  /** Emprise du bâtiment symétrique ; `auto` : tirée au hasard. */
+  footprint: Footprint;
 }
+
+export type Footprint = 'auto' | 'rect' | 't' | 'cross' | 'u';
 
 /** Modes de grotte (3b §5) : Grottes, Caverne, Mixte. */
 export const CAVE_MODES: ReadonlySet<GenerationParams['roomShapes']> = new Set(['caves', 'cavern', 'mixed']);
@@ -65,6 +71,8 @@ export interface Level {
   corridors: Corridor[];
   doors: Door[];
   connections: Connection[];
+  /** Vides d'un plan symétrique (cage d'escalier, massif plein) ; absent pour les autres plans. */
+  features?: { kind: 'stairwell' | 'solid'; rect: Rect }[];
 }
 
 export interface Room {
@@ -74,6 +82,8 @@ export interface Room {
   depth: number;
   /** Grande salle (5a) ; absent pour les salles ordinaires. */
   big?: true;
+  /** Galerie d'un plan symétrique (traitée comme une salle) ; absent sinon. */
+  gallery?: true;
 }
 
 export interface Corridor {
