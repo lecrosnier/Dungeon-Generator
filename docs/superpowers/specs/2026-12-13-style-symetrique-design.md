@@ -100,6 +100,20 @@ Prototype jetable validé par l'utilisateur : `apercus-prototype/symetrique-prot
 - La grande salle porte `big` : elle attire les fonctions G et F du thème.
 - Toutes les règles de décor existantes s'appliquent (ouvertures libres, très grandes salles, petites salles).
 
+## 6 bis. Corrections du point d'arrêt (décisions de l'utilisateur)
+
+- **Lits en rangées.** Nouvelle règle de pose `wall-row` : objets alignés le long des murs longs, même orientation (dos au mur), espacés d'une case, en partant d'un angle, les deux murs longs face à face avec une allée au milieu. Elle remplace `wall` pour la literie (`bedroll`, `bed`) dans toutes les fonctions de dortoir, caserne, cellules et appartements des 11 thèmes, et pour les cercueils des caveaux. **Exception voulue par l'utilisateur : le dortoir des kobolds garde un aspect désordonné** (règle `wall` actuelle). *(Mon choix : le dortoir gobelin aussi reste désordonné, pour la même raison.)* Le décor de ces salles change dans les thèmes existants ; les empreintes figées sont mises à jour avec un commentaire.
+- **Cages d'escalier accessibles.** La cage d'escalier n'est plus un vide : c'est une petite salle (`Room.stairs: true`), numérotée, nommée « Escalier » dans la légende, les pages et l'info-bulle, à **une seule porte**, de préférence sur une galerie, l'escalier dessiné à l'intérieur (marches et flèche, comme la feature actuelle). Pas de fonction de thème ni de recette. Elle ne compte pas dans `roomCount`. Les cages imposées (argument de fonction) deviennent de telles salles. `Level.features` garde `solid` et `void`.
+- **Pas de vide sans explication sur le pourtour** du bâtiment (il se confondrait avec l'extérieur).
+- **Environnement** (option de rendu, plans symétriques seulement) : `RenderOptions.environment: 'underground' | 'grass' | 'paving' | 'dirt'`, défaut `'underground'` ; URL `env=herbe|dallage|terre` (omis pour souterrain).
+  - **Souterrain** : rendu actuel, inchangé.
+  - **Herbe** : hors du bâtiment, la roche est remplacée par de l'herbe (touffes éparses) avec **quelques arbres** (symbole `tree`, environ un pour 40 cases d'extérieur, jamais à moins de 2 cases du mur) ; seul un anneau d'une case de maçonnerie reste hachuré autour du bâtiment, comme un mur épais.
+  - **Dallage** : un **parvis dallé de 3 cases** autour du bâtiment (joints décalés), puis de l'herbe avec quelques arbres au-delà.
+  - **Terre battue** : sol de terre (petits points et cailloux épars) sur tout l'extérieur, sans arbres.
+  - La cour du U et les renfoncements de façade prennent le sol extérieur.
+  - Pour un plan non symétrique, l'option est ignorée (et grisée au panneau). Tirages : `fork('render').fork('exterior')`, sans toucher aux autres flux.
+- Les autres propositions du point d'arrêt sont validées : angles des rotondes en maçonnerie ; la rotonde du milieu peut couper la galerie en croix ; galeries nommées « Galerie », inondées en thème égouts comme les couloirs.
+
 ## 7. Tests
 
 - Le plan est symétrique : pour chaque salle, sa salle miroir existe (même forme reflétée) ; pour chaque porte, sa porte miroir existe (sauf pièce secrète si la porte est sur l'axe).
