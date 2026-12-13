@@ -123,6 +123,18 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
   }
   const entranceDoor: DraftDoor = { at: { x: X, y: bounds.y + bounds.h - 1 }, orientation: 'h', outside: true };
   const loops = Math.round(params.loopRate * params.roomCount);
+  // Emprise bâtie, cour exclue (la galerie d'axe la traverse) : un vide sans explication ne touche jamais l'extérieur.
+  const built = new Set<string>();
+  rects.forEach((r, i) => {
+    const b = bands[i]!;
+    const parts = b.court === undefined ? [r] : [{ ...r, w: b.hw - b.court }, mirror({ ...r, w: b.hw - b.court }), { x: X, y: r.y, w: 1, h: r.h }];
+    for (const p of parts) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) built.add(`${x},${y}`);
+  });
+  const onPerimeter = (r: Rect): boolean => {
+    for (let x = r.x; x < r.x + r.w; x++) if (!built.has(`${x},${r.y - 2}`) || !built.has(`${x},${r.y + r.h + 1}`)) return true;
+    for (let y = r.y; y < r.y + r.h; y++) if (!built.has(`${r.x - 2},${y}`) || !built.has(`${r.x + r.w + 1},${y}`)) return true;
+    return false;
+  };
 
   /**
    * Une découpe complète (essai `k`) : galerie d'axe, grande salle, coupes, vides tirés, portes. Null si les
@@ -183,7 +195,7 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
       return parts;
     };
     const fixed = mid ? 3 : 2;
-    drawVoids(rng.fork(label('voids')), cut, half, assemble, X, entranceDoor.at, target, fixed);
+    drawVoids(rng.fork(label('voids')), cut, half, assemble, X, entranceDoor.at, target, fixed, onPerimeter);
     const parts = assemble();
     const doors = placeDoors(rng.fork(label('doors')), parts, X, entranceDoor.at, loops, k === CUT_TRIES - 1);
     return doors && { parts, doors, g };
@@ -259,11 +271,15 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
  * Vides tirés (spec §5.4, §6 bis) : de 0 à 3 selon la taille, chacun d'une nature tirée, pris parmi les petites
  * pièces latérales gauches non traversantes (leur retrait ne coupe aucune autre salle de l'entrée) ; le reflet
  * suit. La pièce secrète et la cage d'escalier restent des salles à porte unique (feuilles) ; la cage est prise
- * contre une galerie si possible. Une cage ou un vide sans sol retire une salle du compte : une coupe de plus la
- * rend (la pièce secrète, elle, compte comme salle). `fixed` : nombre de morceaux de l'axe en tête du plan complet (le morceau
+ * contre une galerie si possible. Un vide sans explication ne touche jamais le pourtour (`onPerimeter` : mur
+ * extérieur ou cour). Une cage ou un vide sans sol retire une salle du compte : une coupe de plus la rend (la pièce
+ * secrète, elle, compte comme salle). `fixed` : nombre de morceaux de l'axe en tête du plan complet (le morceau
  * gauche `i` de `half` y est en `fixed + 2i`).
  */
-function drawVoids(rng: Rng, cut: Rng, half: Work[], assemble: () => Part[], X: number, entrance: Point, target: number, fixed: number): void {
+function drawVoids(
+  rng: Rng, cut: Rng, half: Work[], assemble: () => Part[], X: number, entrance: Point, target: number, fixed: number,
+  onPerimeter: (r: Rect) => boolean,
+): void {
   const n = rng.int(0, Math.min(MAX_VOIDS, Math.round(target / PIECES_PER_VOID)));
   const kinds = Array.from({ length: n }, () => rng.pick(VOID_KINDS));
   for (const kind of kinds) {
@@ -279,6 +295,7 @@ function drawVoids(rng: Rng, cut: Rng, half: Work[], assemble: () => Part[], X: 
     const all = reach(g, blocked, leaves);
     let pool = parts.flatMap((p, i) => {
       if (p.rect.x > X || !isSmall(p) || p.secret || p.stairs || !all.has(i)) return [];
+      if (kind === 'empty' && onPerimeter(p.rect)) return [];
       const b = new Set(blocked), l = new Set(leaves);
       (leaf ? l : b).add(i);
       const r = reach(g, b, l);

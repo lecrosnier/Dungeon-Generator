@@ -214,6 +214,22 @@ function stairsErrors(level: Level): string[] {
   return errors;
 }
 
+/**
+ * Pas de vide sans explication sur le pourtour (spec §6 bis) : au-delà de chaque mur d'un vide `empty`, la case
+ * voisine (à 2 cases du vide) est dans l'emprise bâtie (ni extérieur, ni cour).
+ */
+function perimeterErrors(draft: Draft): string[] {
+  const inside = new Set(draft.building!.footprint.flatMap((r) => rectCells(r).map(pointKey)));
+  const errors: string[] = [];
+  for (const v of draft.building!.empty) {
+    const ring: Point[] = [];
+    for (let x = v.x; x < v.x + v.w; x++) ring.push({ x, y: v.y - 2 }, { x, y: v.y + v.h + 1 });
+    for (let y = v.y; y < v.y + v.h; y++) ring.push({ x: v.x - 2, y }, { x: v.x + v.w + 1, y });
+    if (ring.some((c) => !inside.has(pointKey(c)))) errors.push(`vide sans explication ${rectKey(v)} sur le pourtour`);
+  }
+  return errors;
+}
+
 function reachable(level: Level): boolean {
   const seen = new Set([level.rooms[0]!.id]);
   const queue = [level.rooms[0]!.id];
@@ -283,6 +299,7 @@ function checkPlan(p: GenerationParams): { level: Level; draft: Draft } {
   expect(lostSpace(draft), tag).toEqual([]);
   expect(doorErrors(level, s), tag).toEqual([]);
   expect(stairsErrors(level), tag).toEqual([]);
+  expect(perimeterErrors(draft), tag).toEqual([]);
   // Règles de portes jamais relâchées sans cage d'escalier imposée.
   expect(draft.building!.relaxed, tag).toBeUndefined();
   if (draft.building!.court.length) expect(courtErrors(draft, level, s), tag).toEqual([]);
@@ -422,6 +439,7 @@ describe('portes et vides', () => {
       expect(voidErrors(draft, level, s), p.seed).toEqual([]);
       expect(lostSpace(draft), p.seed).toEqual([]);
       expect(stairsErrors(level), p.seed).toEqual([]);
+      expect(perimeterErrors(draft), p.seed).toEqual([]);
       expect(draft.building!.relaxed, p.seed).toBeUndefined();
       for (const f of level.features ?? []) if (f.kind !== 'void') seen.add(f.kind);
       const stairs = level.rooms.filter((r) => r.stairs);
@@ -448,17 +466,20 @@ describe('portes et vides', () => {
     expect(onGallery / stairDoors).toBeGreaterThanOrEqual(0.9);
   });
 
-  test('cages d\'escalier : nommées par le modèle (`stairs`), hors du compte des salles', () => {
-    let stairs = 0;
-    for (const { p, level } of plans()) {
+  test('cages d\'escalier hors du compte des salles ; jamais de vide sans explication sur le pourtour', () => {
+    let stairs = 0, empties = 0;
+    for (const { p, level, draft } of plans()) {
       stairs += level.rooms.filter((r) => r.stairs).length;
+      empties += draft.building!.empty.length;
       const d = generate(p);
       const counted = level.rooms.filter((r) => !r.gallery && !r.stairs).length;
       const short = d.warnings.find((w) => w.code === 'rooms-short');
       if (short) expect(short.placed, p.seed).toBe(counted);
       else expect(counted, p.seed).toBeGreaterThanOrEqual(p.roomCount);
+      expect(perimeterErrors(draft), p.seed).toEqual([]);
     }
     expect(stairs).toBeGreaterThan(0);
+    expect(empties).toBeGreaterThan(0);
   });
 
   test('pièce secrète : porte secrète même à 0 % de secrètes, et avec d\'autres types tirés', () => {
