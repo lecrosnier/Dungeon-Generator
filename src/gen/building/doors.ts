@@ -21,10 +21,10 @@ export interface Part {
   twin: number;
   /** Pièce secrète : une seule porte, imposée `secret`. */
   secret?: true;
-  /** Vide tiré : sa nature. */
+  /** Cage d'escalier : une seule porte, sur une galerie de préférence (spec §6 bis). */
+  stairs?: true;
+  /** Vide : sa nature. */
   fill?: VoidFill;
-  /** Vide isolé autour d'une cage imposée (ou de son reflet) : la cage. */
-  stairwell?: Rect;
   /** Pièce d'axe carrée du mode Variées (rotonde ou octogone) : portes sur ses seuls emplacements. */
   shape?: AxisKind;
 }
@@ -157,12 +157,12 @@ export function placeDoors(
   const leaves = new Set<number>();
   parts.forEach((p, i) => {
     if (p.kind === 'void') blocked.add(i);
-    if (p.secret) leaves.add(i);
+    if (p.secret || p.stairs) leaves.add(i);
   });
   // Petites pièces non traversantes : feuilles, tant que tout le reste reste atteint.
   const all = reach(g, blocked, leaves).size;
   parts.forEach((p, i) => {
-    if (p.rect.x > X || !isSmall(p) || p.secret) return;
+    if (p.rect.x > X || !isSmall(p) || p.secret || p.stairs) return;
     leaves.add(i);
     if (reach(g, blocked, leaves).size < all) leaves.delete(i);
   });
@@ -182,41 +182,61 @@ export function placeDoors(
   return { links, reached, relaxed };
 }
 
+/**
+ * Arbre d'accès (parcours en largeur, galeries d'abord). Une cage d'escalier voisine d'une galerie n'est ouverte
+ * que depuis une galerie ; si aucune porte n'y passe, elle est ouverte à la fin depuis une autre pièce atteinte.
+ */
 function accessTree(rng: Rng, g: DoorGraph, leaves: ReadonlySet<number>, entrance: Point, relaxed: boolean) {
   const { parts, X } = g;
   const onAxis = (i: number) => parts[i]!.twin === i;
+  const isGallery = (i: number) => parts[i]!.kind === 'gallery';
   const placed: Point[] = [entrance];
   const links: Link[] = [];
   const add = (l: Link) => { links.push(l); placed.push(l.door.at); };
   const reached = new Set<number>([0]);
   const queue = [0];
+  /** Ouvre `j` depuis `i` (atteinte) par une porte tirée ; faux si aucune porte ne passe. */
+  const open = (i: number, j: number): boolean => {
+    const cands = (g.byPart.get(i) ?? []).filter((c) => c.a === j || c.b === j);
+    const strict = cands.filter((c) => c.good && !tooClose(c.door.at, placed, X));
+    const pool = strict.length || !relaxed
+      ? strict
+      : [cands.filter((c) => !tooClose(c.door.at, placed, X)), cands.filter((c) => c.good), cands].find((p) => p.length)!;
+    if (pool.length === 0) return false;
+    const door: DraftDoor = { ...rng.pick(pool).door };
+    if (parts[j]!.secret) door.forced = 'secret';
+    add({ a: i, b: j, door, isLoop: false });
+    reached.add(j);
+    if (!leaves.has(j)) queue.push(j);
+    if (door.at.x !== X) {
+      // Reflet : la pièce jumelle est atteinte par la porte reflétée (boucle si la pièce atteinte est sur l'axe).
+      add({ a: parts[i]!.twin, b: parts[j]!.twin, door: mirrorDoor(door, X), isLoop: onAxis(j) });
+    }
+    return true;
+  };
+  const nearGallery = (j: number) => [...(g.adj.get(j) ?? [])].some(isGallery);
+  const deferred: number[] = [];
   for (let head = 0; head < queue.length; head++) {
     const i = queue[head]!;
     const mine = g.byPart.get(i) ?? [];
     const next = [...new Set(mine.map((c) => (c.a === i ? c.b : c.a)))]
       .filter((j) => parts[j]!.kind !== 'void')
-      .sort((u, v) => Number(parts[v]!.kind === 'gallery') - Number(parts[u]!.kind === 'gallery') || u - v);
+      .sort((u, v) => Number(isGallery(v)) - Number(isGallery(u)) || u - v);
     for (const j of next) {
       if (reached.has(j)) continue;
       // Une petite pièce latérale n'ouvre pas sur une pièce de l'axe : le reflet de cette porte serait une boucle
       // sur la petite pièce jumelle.
       if (onAxis(j) && !onAxis(i) && isSmall(parts[i]!)) continue;
-      const cands = mine.filter((c) => c.a === j || c.b === j);
-      const strict = cands.filter((c) => c.good && !tooClose(c.door.at, placed, X));
-      const pool = strict.length || !relaxed
-        ? strict
-        : [cands.filter((c) => !tooClose(c.door.at, placed, X)), cands.filter((c) => c.good), cands].find((p) => p.length)!;
-      if (pool.length === 0) continue;
-      const door: DraftDoor = { ...rng.pick(pool).door };
-      if (parts[j]!.secret) door.forced = 'secret';
-      add({ a: i, b: j, door, isLoop: false });
-      reached.add(j);
-      if (!leaves.has(j)) queue.push(j);
-      if (door.at.x !== X) {
-        // Reflet : la pièce jumelle est atteinte par la porte reflétée (boucle si la pièce atteinte est sur l'axe).
-        add({ a: parts[i]!.twin, b: parts[j]!.twin, door: mirrorDoor(door, X), isLoop: onAxis(j) });
-      }
+      // Cage d'escalier : sur une galerie de préférence.
+      if (parts[j]!.stairs && !isGallery(i) && nearGallery(j)) { deferred.push(j); continue; }
+      open(i, j);
     }
+  }
+  for (const j of deferred) {
+    if (reached.has(j)) continue;
+    const from = [...reached].filter((i) => !(onAxis(j) && !onAxis(i) && isSmall(parts[i]!)))
+      .sort((u, v) => Number(isGallery(v)) - Number(isGallery(u)) || u - v);
+    for (const i of from) if (open(i, j)) break;
   }
   return { links, placed, reached };
 }
@@ -231,7 +251,7 @@ function addLoops(rng: Rng, g: DoorGraph, links: Link[], placed: Point[], reache
   const { parts, X } = g;
   const pairKey = (a: number, b: number) => (a < b ? `${a}|${b}` : `${b}|${a}`);
   const linked = new Set(links.map((l) => pairKey(l.a, l.b)));
-  const open = (i: number) => reached.has(i) && !parts[i]!.secret && !isSmall(parts[i]!);
+  const open = (i: number) => reached.has(i) && !parts[i]!.secret && !parts[i]!.stairs && !isSmall(parts[i]!);
   const pairs: [number, number][] = [];
   for (const [a, ns] of g.adj) {
     for (const b of ns) {

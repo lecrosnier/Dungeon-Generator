@@ -35,7 +35,7 @@ function findLevel(prefix: string, extra: Partial<GenerationParams>, ok: (lv: Le
 }
 
 const has = (kind: string) => (lv: Level) => (lv.features ?? []).some((f) => f.kind === kind);
-const stair = findLevel('feat-stair', {}, has('stairwell'));
+const stair = findLevel('feat-stair', {}, (lv) => lv.rooms.some((r) => r.stairs));
 const solid = findLevel('feat-solid', { footprint: 'cross' }, has('solid'));
 const court = findLevel('feat-court', { footprint: 'u', roomCount: 20 }, has('void'));
 
@@ -67,33 +67,41 @@ test('plans non symétriques : SVG inchangé (empreintes figées à 1449c4c)', (
 describe('vides dessinés (spec §5.4, §6)', () => {
   const within = (r: Rect, fr: Rect) => r.x >= fr.x && r.y >= fr.y && r.x + r.w <= fr.x + fr.w && r.y + r.h <= fr.y + fr.h;
 
-  test.each(STYLE_IDS)('%s : une cage ou un massif dessiné par feature, dans le cadre, 2 décimales au plus', (style) => {
+  test.each(STYLE_IDS)('%s : un massif dessiné par feature, un escalier par cage, dans le cadre, 2 décimales au plus', (style) => {
     for (const { seed, level } of [stair, solid, court]) {
       const svg = renderLevel(level, seed, normalizeRender({ style }));
       const fr = buildGeometry(level).frame;
       const feats = level.features ?? [];
-      for (const kind of ['stairwell', 'solid'] as const) {
+      for (const kind of ['solid'] as const) {
         const want = feats.filter((f) => f.kind === kind);
         const drawn = [...svg.matchAll(new RegExp(`<g class="feature ${kind}" data-rect="([-\\d]+) ([-\\d]+) (\\d+) (\\d+)"`, 'g'))]
           .map((m) => ({ x: +m[1]!, y: +m[2]!, w: +m[3]!, h: +m[4]! }));
         expect(drawn, `${seed} ${kind}`).toEqual(want.map((f) => f.rect));
         for (const r of drawn) expect(within(r, fr)).toBe(true);
       }
-      // un vide sans explication ne dessine rien
+      // un vide sans explication ne dessine rien ; plus de feature `stairwell`
       expect(svg).not.toContain('feature void');
+      expect(svg).not.toContain('feature stairwell');
+      // escalier dessiné dans chaque cage, sur son rectangle
+      const cages = level.rooms.filter((r) => r.stairs);
+      const steps = [...svg.matchAll(/<g class="stairs" data-room="(\d+)" data-rect="([-\d]+) ([-\d]+) (\d+) (\d+)"/g)];
+      expect(steps.map((m) => +m[1]!), seed).toEqual(cages.map((r) => r.id));
+      for (const [i, m] of steps.entries()) expect({ x: +m[2]!, y: +m[3]!, w: +m[4]!, h: +m[5]! }).toEqual(cages[i]!.shape.rect);
+      for (const m of svg.matchAll(/<g class="stairs".*?<\/g><\/g>/g)) expect(m[0]).not.toMatch(/\d\.\d{3,}/);
       // nombres des vides dessinés (les hachures encrées ont déjà leur 0.085 de trait)
       for (const m of svg.matchAll(/<g class="feature [^"]*".*?<\/g><\/g>|<g class="feature solid".*?<\/g>/g)) expect(m[0]).not.toMatch(/\d\.\d{3,}/);
       // après le sol, avant les murs
-      if (feats.some((f) => f.kind !== 'void')) {
-        expect(svg.indexOf('class="feature')).toBeGreaterThan(svg.indexOf('class="floor"'));
-        expect(svg.indexOf('class="feature')).toBeLessThan(svg.indexOf('class="walls"'));
+      for (const cls of ['class="feature', 'class="stairs"']) {
+        if (!svg.includes(cls)) continue;
+        expect(svg.indexOf(cls)).toBeGreaterThan(svg.indexOf('class="floor"'));
+        expect(svg.indexOf(cls)).toBeLessThan(svg.indexOf('class="walls"'));
       }
     }
   });
 
   test('cage : marches et flèche ; massif : bloc d\'encre, trait clair hachuré en Plan bleu', () => {
     const ink = renderLevel(stair.level, stair.seed, normalizeRender({ style: 'ink-woven' }));
-    expect(ink).toMatch(/class="feature stairwell"[^>]*>.*class="steps".*class="arrow"/);
+    expect(ink).toMatch(/class="stairs"[^>]*>.*class="steps".*class="arrow"/);
     const blocks = renderLevel(solid.level, solid.seed, normalizeRender({ style: 'plain' }));
     expect(blocks).toMatch(/class="feature solid"[^>]*><rect [^>]*fill="#000000"/);
     const blue = renderLevel(solid.level, solid.seed, normalizeRender({ style: 'blueprint' }));
@@ -135,7 +143,7 @@ describe('galeries : décor et noms (spec §6)', () => {
       for (const id of themes) {
         const theme = getTheme(id);
         const fns = assignFunctions(level, theme, seed);
-        expect(fns.size, `${seed} ${id}`).toBe(level.rooms.length - gal.length);
+        expect(fns.size, `${seed} ${id}`).toBe(level.rooms.filter((r) => !r.stairs).length - gal.length);
         for (const g of gal) expect(fns.has(g)).toBe(false);
         // une retouche sur une galerie est ignorée
         expect(assignFunctions(level, theme, seed, new Map([[gal[0]!, theme.functions[0]!.id]])).has(gal[0]!)).toBe(false);
@@ -173,7 +181,7 @@ describe('galeries : décor et noms (spec §6)', () => {
         if (theme === 'castle') {
           const lines = legendLines(level, names);
           for (const g of gal) expect(lines).toContain(`${g}. Galerie`);
-          for (const r of level.rooms.filter((x) => !x.gallery)) expect(svg).toContain(`data-label-room="${r.id}"`);
+          for (const r of level.rooms.filter((x) => !x.gallery && !x.stairs)) expect(svg).toContain(`data-label-room="${r.id}"`);
         }
       }
     }
@@ -192,5 +200,60 @@ describe('galeries : décor et noms (spec §6)', () => {
     // un niveau de seules galeries garde un repaire
     const only = { ...levels[0]!.level, rooms: levels[0]!.level.rooms.filter((r) => r.gallery) };
     expect(chooseLair(only)?.gallery).toBe(true);
+  });
+});
+
+describe('cages d\'escalier : salles (spec §6 bis)', () => {
+  const themes: ThemeId[] = ['castle', 'crypt', 'sewer', 'dwarf'];
+  const levels = Array.from({ length: 6 }, (_, i) => findLevel(`stairs-${i}`, { roomCount: 14 + 3 * i }, (lv) => lv.rooms.some((r) => r.stairs)));
+  const cages = (lv: Level) => lv.rooms.filter((r) => r.stairs).map((r) => r.id);
+
+  test('ni fonction, ni décor, ni eau de recette, ni menu', () => {
+    for (const { seed, level } of levels) {
+      for (const id of themes) {
+        const theme = getTheme(id);
+        const fns = assignFunctions(level, theme, seed);
+        for (const c of cages(level)) {
+          expect(fns.has(c), `${seed} ${id}`).toBe(false);
+          expect(functionMenu(level, theme, seed, NO_RETOUCHES, c)).toBeNull();
+        }
+        const water = waterCells(level, theme, fns, seed);
+        const props = placeDecor(level, theme, fns, [], water, seed);
+        for (const p of props) expect(cages(level), `${seed} ${id} ${p.prop}`).not.toContain(p.roomId);
+        // pas inondée en égouts : l'escalier reste lisible
+        for (const r of level.rooms.filter((x) => x.stairs)) for (const c of rectCells(r.shape.rect)) expect(water.has(`${c.x},${c.y}`)).toBe(false);
+      }
+    }
+  });
+
+  test('nommées « Escalier » : noms, légende, pages, info-bulle ; numérotées, pas de zone de menu', () => {
+    for (const { seed, level } of levels) {
+      for (const theme of ['none', 'castle'] as const) {
+        const names = roomNames(level, seed, theme, NO_RETOUCHES);
+        for (const c of cages(level)) expect(names.get(c)).toBe('Escalier');
+        const pages = roomPages(level, 'a4', 10, false, names);
+        for (const c of cages(level)) expect(pages.some((p) => p.label.startsWith(`Salle ${c} — Escalier`))).toBe(true);
+        const svg = renderLevel(level, seed, normalizeRender({ style: 'plain', theme }), { interactive: true });
+        for (const c of cages(level)) {
+          expect(svg).not.toContain(`data-label-room="${c}"`);
+          expect(svg).toMatch(new RegExp(`data-room="${c}"[^>]*><title>${c}\\. Escalier — `));
+        }
+        const lines = legendLines(level, names);
+        for (const c of cages(level)) expect(lines).toContain(`${c}. Escalier`);
+      }
+    }
+  });
+
+  test('jamais repaire des toiles', () => {
+    for (const { level } of levels) expect(cages(level)).not.toContain(chooseLair(level)!.id);
+  });
+
+  test('page de la salle : l\'escalier y est dessiné', () => {
+    const { seed, level } = levels[0]!;
+    const c = level.rooms.find((r) => r.stairs)!;
+    const pages = roomPages(level, 'a4', 10, true, roomNames(level, seed, 'none', NO_RETOUCHES));
+    const page = pages.find((p) => p.label.startsWith(`Salle ${c.id} `))!;
+    const svg = renderLevel(level, seed, normalizeRender({ style: 'plain' }), { view: page.view, floorFilter: page.floorFilter! });
+    expect(svg).toContain(`<g class="stairs" data-room="${c.id}"`);
   });
 });

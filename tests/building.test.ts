@@ -196,6 +196,24 @@ function voidErrors(draft: Draft, level: Level, s: Sym): string[] {
   return [...errors, ...undeclaredVoids(draft)];
 }
 
+/**
+ * Cages d'escalier (spec §6 bis) : petites salles `stairs`, exactement une porte, atteintes depuis l'entrée, sans
+ * pièce secrète ; features limitées aux massifs et aux vides.
+ */
+function stairsErrors(level: Level): string[] {
+  const errors: string[] = [];
+  const doorsOf = new Map<number, number>();
+  for (const c of level.connections) for (const id of [c.a, c.b]) doorsOf.set(id, (doorsOf.get(id) ?? 0) + 1);
+  const reached = reachedFrom(level);
+  for (const r of level.rooms.filter((x) => x.stairs)) {
+    if (r.gallery || r.big) errors.push(`escalier ${r.id} galerie ou grande salle`);
+    if (doorsOf.get(r.id) !== 1) errors.push(`escalier ${r.id} à ${doorsOf.get(r.id) ?? 0} portes`);
+    if (!reached.has(r.id)) errors.push(`escalier ${r.id} inaccessible`);
+  }
+  for (const f of level.features ?? []) if (f.kind !== 'solid' && f.kind !== 'void') errors.push(`feature ${f.kind}`);
+  return errors;
+}
+
 function reachable(level: Level): boolean {
   const seen = new Set([level.rooms[0]!.id]);
   const queue = [level.rooms[0]!.id];
@@ -255,8 +273,8 @@ function checkPlan(p: GenerationParams): { level: Level; draft: Draft } {
   // Entrée = galerie d'axe ; une grande salle.
   expect(level.rooms[0]!.gallery, tag).toBe(true);
   expect(level.rooms.filter((r) => r.big).length, tag).toBe(1);
-  // Nombre de salles (galeries exclues) : à 3 près, ou avertissement.
-  const n = level.rooms.filter((r) => !r.gallery).length;
+  // Nombre de salles (galeries et cages d'escalier exclues) : à 3 près, ou avertissement.
+  const n = level.rooms.filter((r) => !r.gallery && !r.stairs).length;
   const short = d.warnings.some((w) => w.code === 'rooms-short');
   expect(Math.abs(n - p.roomCount) <= 3 || (short && n < p.roomCount), `${tag} : ${n} salles`).toBe(true);
   expect(n, tag).toBeLessThanOrEqual(p.roomCount + 2);
@@ -264,6 +282,7 @@ function checkPlan(p: GenerationParams): { level: Level; draft: Draft } {
   expect(voidErrors(draft, level, s), tag).toEqual([]);
   expect(lostSpace(draft), tag).toEqual([]);
   expect(doorErrors(level, s), tag).toEqual([]);
+  expect(stairsErrors(level), tag).toEqual([]);
   // Règles de portes jamais relâchées sans cage d'escalier imposée.
   expect(draft.building!.relaxed, tag).toBeUndefined();
   if (draft.building!.court.length) expect(courtErrors(draft, level, s), tag).toEqual([]);
@@ -393,16 +412,31 @@ describe('portes et vides', () => {
     return out;
   };
 
-  test('règles de portes et de vides ; chaque nature de vide apparaît', () => {
+  test('règles de portes et de vides ; chaque nature de vide apparaît ; cages d\'escalier sur une galerie de préférence', () => {
     const seen = new Set<string>();
+    let stairDoors = 0, onGallery = 0;
     for (const { p, level, draft } of plans()) {
       const s = symOf(draft);
       expect(checkInvariants(generate(p), p), p.seed).toEqual([]);
       expect(doorErrors(level, s), p.seed).toEqual([]);
       expect(voidErrors(draft, level, s), p.seed).toEqual([]);
       expect(lostSpace(draft), p.seed).toEqual([]);
+      expect(stairsErrors(level), p.seed).toEqual([]);
       expect(draft.building!.relaxed, p.seed).toBeUndefined();
       for (const f of level.features ?? []) if (f.kind !== 'void') seen.add(f.kind);
+      const stairs = level.rooms.filter((r) => r.stairs);
+      if (stairs.length) seen.add('stairwell');
+      // porte de la cage : sur une galerie quand la cage en longe une (mur commun)
+      const overlap = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0) >= 0;
+      const alongs = (r: Rect, g: Rect) => (overlap(r.y, r.y + r.h - 1, g.y, g.y + g.h - 1) && (g.x === r.x + r.w + 1 || r.x === g.x + g.w + 1))
+        || (overlap(r.x, r.x + r.w - 1, g.x, g.x + g.w - 1) && (g.y === r.y + r.h + 1 || r.y === g.y + g.h + 1));
+      for (const r of stairs) {
+        if (!level.rooms.some((g) => g.gallery && alongs(r.shape.rect, g.shape.rect))) continue;
+        const c = level.connections.find((x) => x.a === r.id || x.b === r.id)!;
+        const other = level.rooms.find((x) => x.id === (c.a === r.id ? c.b : c.a))!;
+        stairDoors++;
+        if (other.gallery) onGallery++;
+      }
       if (draft.building!.empty.length) seen.add('empty');
       if (level.doors.some((d) => d.forced === 'secret')) seen.add('secret');
       // vides sans explication et cour : features `void` (roche pleine au rendu), rien d'autre
@@ -410,6 +444,21 @@ describe('portes et vides', () => {
       expect(voids, p.seed).toEqual([...draft.building!.empty, ...draft.building!.court].map(rectKey).sort());
     }
     expect([...seen].sort()).toEqual(['empty', 'secret', 'solid', 'stairwell']);
+    expect(stairDoors).toBeGreaterThan(4);
+    expect(onGallery / stairDoors).toBeGreaterThanOrEqual(0.9);
+  });
+
+  test('cages d\'escalier : nommées par le modèle (`stairs`), hors du compte des salles', () => {
+    let stairs = 0;
+    for (const { p, level } of plans()) {
+      stairs += level.rooms.filter((r) => r.stairs).length;
+      const d = generate(p);
+      const counted = level.rooms.filter((r) => !r.gallery && !r.stairs).length;
+      const short = d.warnings.find((w) => w.code === 'rooms-short');
+      if (short) expect(short.placed, p.seed).toBe(counted);
+      else expect(counted, p.seed).toBeGreaterThanOrEqual(p.roomCount);
+    }
+    expect(stairs).toBeGreaterThan(0);
   });
 
   test('pièce secrète : porte secrète même à 0 % de secrètes, et avec d\'autres types tirés', () => {
@@ -470,32 +519,27 @@ describe('emprise imposée', () => {
     expect(lostSpace(draft)).toEqual([]);
   });
 
-  test('cage d\'escalier imposée conservée', () => {
+  test('cage d\'escalier imposée : une salle `stairs` à porte unique, son reflet aussi', () => {
     const { axis, rects } = bandRects(bands);
     const band1 = rects[1]!;
     // Dans l'aile gauche de la bande du milieu, contre le mur extérieur. (Placée à 4 cases du bord, elle couperait
     // de l'entrée la bande de 3 cases restée à l'extérieur, que le générateur change alors en vide.)
     const stair: Rect = { x: axis - 18, y: band1.y + 1, w: 4, h: 4 };
     const draft = growBuilding(new Rng('imp'), params, { bands, stairwells: [stair] });
-    const floor = new Set(draft.rooms.flatMap((r) => shapeCells(r.shape).map(pointKey)));
-    for (const c of rectCells(stair)) expect(floor.has(pointKey(c))).toBe(false);
-    expect(draft.features).toContainEqual({ kind: 'stairwell', rect: stair });
-    // Le reflet est un vide aussi (le plan reste symétrique).
-    for (const c of rectCells(mirrorRect(stair, axis))) expect(floor.has(pointKey(c))).toBe(false);
-    // Vides : la cage (agrandie des restes trop minces) et son reflet, plus d'éventuels vides tirés ; aucune pièce
-    // coupée de l'entrée (elle serait un vide non déclaré).
-    const voids = draft.building!.voids;
-    const inside = (r: Rect, s: Rect) => s.x >= r.x && s.y >= r.y && s.x + s.w <= r.x + r.w && s.y + s.h <= r.y + r.h;
-    expect(voids.some((v) => inside(v, stair))).toBe(true);
-    expect(voids.some((v) => inside(v, mirrorRect(stair, axis)))).toBe(true);
-    // Restes minces autour de la cage : massifs déclarés ; reflet de la cage : vide sans explication.
+    const stairs = draft.rooms.filter((r) => r.stairs).map((r) => r.shape.rect);
+    expect(stairs).toContainEqual(stair);
+    // Le reflet est une cage aussi (le plan reste symétrique).
+    expect(stairs).toContainEqual(mirrorRect(stair, axis));
+    expect(stairs).toHaveLength(2);
+    // Restes minces autour de la cage : massifs déclarés ; plus aucune feature `stairwell`.
     expect(undeclaredVoids(draft)).toEqual([]);
     expect(draft.features!.filter((f) => f.kind === 'solid').length).toBeGreaterThan(0);
+    expect(draft.features!.every((f) => f.kind === 'solid' || f.kind === 'void')).toBe(true);
     expect(lostSpace(draft)).toEqual([]);
-    expect(draft.building!.empty).toContainEqual(mirrorRect(stair, axis));
-    // Toujours un plan valide une fois finalisé.
+    // Toujours un plan valide une fois finalisé : chaque cage a une porte et est atteinte.
     const level = finalize(draft, params, []).levels[0]!;
-    expect(level.features).toContainEqual({ kind: 'stairwell', rect: stair });
+    expect(level.rooms.filter((r) => r.stairs).map((r) => r.shape.rect)).toContainEqual(stair);
+    expect(stairsErrors(level)).toEqual([]);
     expect(reachable(level)).toBe(true);
   });
 });

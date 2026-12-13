@@ -31,6 +31,7 @@ export function finalize(draft: Draft, params: GenerationParams, warnings: Gener
     const room: Room = { id: i + 1, shape: r.shape, role: r.isEntrance ? 'entrance' : 'normal', depth: depthByKey[key] as number };
     if (bigKeys.has(key)) room.big = true;
     if (r.gallery) room.gallery = true;
+    if (r.stairs) room.stairs = true;
     return room;
   });
 

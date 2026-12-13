@@ -14,6 +14,8 @@ export interface DraftRoom {
   isEntrance: boolean;
   /** Galerie d'un plan symétrique (traitée comme une salle). */
   gallery?: true;
+  /** Cage d'escalier d'un plan symétrique (salle à une porte). */
+  stairs?: true;
 }
 
 export interface DraftDoor {
@@ -49,8 +51,8 @@ export interface Draft {
   entranceDoor: DraftDoor;
   /** Clés des grandes salles posées (présent seulement si des grandes salles sont demandées). */
   bigRooms?: number[];
-  /** Vides d'un plan symétrique : cages, massifs, vides sans explication et cour (recopiés dans `Level.features`). */
-  features?: { kind: 'stairwell' | 'solid' | 'void'; rect: Rect }[];
+  /** Vides d'un plan symétrique : massifs, vides sans explication et cour (recopiés dans `Level.features`). */
+  features?: { kind: 'solid' | 'void'; rect: Rect }[];
   /**
    * Plan symétrique (interne, non recopié dans le niveau), dans le repère du plan tourné : bord d'entrée
    * (`side`), coordonnée de l'axe (colonne si l'entrée est au nord ou au sud, rangée sinon), rectangles bâtis de

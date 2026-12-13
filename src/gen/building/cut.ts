@@ -18,19 +18,22 @@ export interface Region {
   crossable: boolean;
 }
 
-/** Nature d'un vide tiré (spec §5.4) ; la pièce secrète est une salle (`Piece.secret`), pas un vide. */
-export type VoidFill = 'stairwell' | 'solid' | 'empty';
+/**
+ * Nature d'un vide sans sol (spec §5.4, §6 bis) : massif plein ou vide sans explication. La pièce secrète et la
+ * cage d'escalier sont des salles (`Piece.secret`, `Piece.stairs`), pas des vides.
+ */
+export type VoidFill = 'solid' | 'empty';
 
-/** Morceau de la moitié gauche : pièce, galerie transversale ou vide (cage d'escalier imposée, vide tiré). */
+/** Morceau de la moitié gauche : pièce, galerie transversale ou vide (massif autour d'une cage imposée, vide tiré). */
 export interface Piece {
   rect: Rect;
   kind: 'room' | 'gallery' | 'void';
-  /** Vide tiré : sa nature. */
+  /** Vide : sa nature. */
   fill?: VoidFill;
-  /** Vide isolé autour d'une cage imposée : la cage elle-même (le reste du vide est fait de restes trop minces). */
-  stairwell?: Rect;
   /** Pièce secrète (salle à porte unique `secret`). */
   secret?: true;
+  /** Cage d'escalier (salle à porte unique, hors du compte des salles ; spec §6 bis). */
+  stairs?: true;
 }
 
 /** Morceau en cours de découpe. */
@@ -50,9 +53,9 @@ function cutAt(rng: Rng, lo: number, hi: number): number {
 }
 
 /**
- * Isole un vide imposé `s` dans la zone `r` par coupes droites (colonnes d'abord, puis rangées dans la colonne
- * du vide). Un reste trop étroit pour une pièce (moins de 3 cases plus le mur) est absorbé par le vide, qui
- * s'agrandit d'autant : renvoie le vide agrandi et les pièces autour.
+ * Isole une cage imposée `s` dans la zone `r` par coupes droites (colonnes d'abord, puis rangées dans la colonne
+ * de la cage). Un reste trop étroit pour une pièce (moins de 3 cases plus le mur) est absorbé autour de la cage
+ * (massif) : renvoie le rectangle de la cage agrandie et les pièces autour.
  */
 function isolate(r: Rect, s: Rect): { hole: Rect; around: Rect[] } {
   const gap = (n: number) => n >= MIN_SIDE + 1; // reste ≥ 3 cases plus la case de mur
@@ -71,16 +74,27 @@ function isolate(r: Rect, s: Rect): { hole: Rect; around: Rect[] } {
 /**
  * Découpe la moitié gauche (spec §5.2) : coupes droites successives jusqu'à `target` pièces (ou plus de coupe
  * possible), la pièce coupée tirée au prorata de son aire ; une coupe horizontale d'une pièce assez haute qui
- * touche l'axe peut devenir une galerie transversale d'une case. Les vides imposés (`holes`, chacun contenu dans
- * une zone) sont isolés d'abord et jamais coupés.
+ * touche l'axe peut devenir une galerie transversale d'une case. Les cages d'escalier imposées (`holes`, chacune
+ * contenue dans une zone) sont isolées d'abord et jamais coupées ; elles ne comptent pas dans `target`.
  */
 export function cutHalf(rng: Rng, regions: readonly Region[], target: number, holes: readonly Rect[] = []): Work[] {
   const work = startHalf(regions, holes);
-  while (work.filter((p) => p.kind === 'room').length < target && cutOnce(rng, work));
+  while (work.filter((p) => p.kind === 'room' && !p.stairs).length < target && cutOnce(rng, work));
   return work;
 }
 
-/** Zones prêtes à découper, vides imposés isolés. */
+/** `outer` privé de `inner` (contenu) : bandes gauche et droite sur toute la hauteur, puis haut et bas. */
+export function rectMinus(outer: Rect, inner: Rect): Rect[] {
+  const out: Rect[] = [];
+  const ox1 = outer.x + outer.w, oy1 = outer.y + outer.h, ix1 = inner.x + inner.w, iy1 = inner.y + inner.h;
+  if (inner.x > outer.x) out.push({ x: outer.x, y: outer.y, w: inner.x - outer.x, h: outer.h });
+  if (ix1 < ox1) out.push({ x: ix1, y: outer.y, w: ox1 - ix1, h: outer.h });
+  if (inner.y > outer.y) out.push({ x: inner.x, y: outer.y, w: inner.w, h: inner.y - outer.y });
+  if (iy1 < oy1) out.push({ x: inner.x, y: iy1, w: inner.w, h: oy1 - iy1 });
+  return out;
+}
+
+/** Zones prêtes à découper, cages imposées isolées (salles `stairs`, entourées de leurs massifs). */
 function startHalf(regions: readonly Region[], holes: readonly Rect[]): Work[] {
   const work: Work[] = [];
   for (const reg of regions) {
@@ -93,7 +107,8 @@ function startHalf(regions: readonly Region[], holes: readonly Rect[]): Work[] {
       const { hole, around } = isolate(h.rect, s);
       rects.splice(host, 1);
       rects = rects.concat(around.map((rect) => ({ rect, axisEdge: h.axisEdge && right(rect) === right(h.rect) })));
-      work.push({ rect: hole, kind: 'void', stairwell: s, axisEdge: false, crossable: false });
+      work.push({ rect: s, kind: 'room', stairs: true, axisEdge: false, crossable: false });
+      for (const rect of rectMinus(hole, s)) work.push({ rect, kind: 'void', fill: 'solid', axisEdge: false, crossable: false });
     }
     for (const x of rects) work.push({ rect: x.rect, kind: 'room', axisEdge: x.axisEdge, crossable: reg.crossable });
   }
@@ -105,7 +120,7 @@ function startHalf(regions: readonly Region[], holes: readonly Rect[]): Work[] {
  * deux (ou en trois avec une galerie transversale). Faux si aucune pièce n'est coupable.
  */
 export function cutOnce(rng: Rng, work: Work[]): boolean {
-  const open = work.filter((p) => p.kind === 'room' && !p.secret && (p.rect.w >= SPLITTABLE || p.rect.h >= SPLITTABLE));
+  const open = work.filter((p) => p.kind === 'room' && !p.secret && !p.stairs && (p.rect.w >= SPLITTABLE || p.rect.h >= SPLITTABLE));
   if (open.length === 0) return false;
   const p = rng.weighted(open, open.map((q) => q.rect.w * q.rect.h));
   work.splice(work.indexOf(p), 1, ...split(rng, p));

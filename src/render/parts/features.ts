@@ -1,4 +1,4 @@
-import type { Rect } from '../../core/geometry';
+import { rectCells, type Rect } from '../../core/geometry';
 import type { Level } from '../../core/model';
 import { f } from '../fmt';
 import type { RenderStyle, StylePalette } from '../styles';
@@ -17,19 +17,26 @@ const BLUE_OUTLINE = 0.08;
 const BLUE_HATCH = 0.05;
 
 /**
- * Vides dessinés d'un plan symétrique (spec §5.4, §6), après le sol et avant les murs : cage d'escalier
- * (rectangle au papier fermé d'un trait de mur, marches parallèles au petit côté, flèche de montée vers le
- * milieu du plan) et massif plein (bloc d'encre ; Plan bleu : trait clair hachuré). Un vide `void` ne dessine
- * rien : la roche pleine vient de la géométrie (`buildGeometry`). Page de salle masquée (`floorFilter`) : rien,
- * la page ne montre que le sol de la salle. Chaque vide est un `<g class="feature <kind>" data-rect="x y w h">`.
+ * Vides dessinés d'un plan symétrique (spec §5.4, §6), après le sol et avant les murs : massif plein (bloc
+ * d'encre ; Plan bleu : trait clair hachuré). Un vide `void` ne dessine rien : la roche pleine vient de la
+ * géométrie (`buildGeometry`). Page de salle masquée (`floorFilter`) : rien, la page ne montre que le sol de la
+ * salle. Chaque vide est un `<g class="feature <kind>" data-rect="x y w h">`. Puis l'escalier de chaque cage
+ * (`Room.stairs`, spec §6 bis) : `<g class="stairs" data-room="n" data-rect="x y w h">`, dessiné aussi sur la page
+ * de sa salle.
  */
 export function featuresSvg(level: Level, palette: StylePalette, style: RenderStyle, floorFilter?: ReadonlySet<string>): string {
-  if (!level.features || floorFilter) return '';
   let out = '';
-  for (const { kind, rect } of level.features) {
-    if (kind === 'void') continue;
-    const body = kind === 'stairwell' ? stairwellSvg(rect, level.bounds, palette, style) : solidSvg(rect, palette, style);
-    out += `<g class="feature ${kind}" data-rect="${rect.x} ${rect.y} ${rect.w} ${rect.h}">${body}</g>`;
+  if (!floorFilter) {
+    for (const { kind, rect } of level.features ?? []) {
+      if (kind === 'void') continue;
+      out += `<g class="feature ${kind}" data-rect="${rect.x} ${rect.y} ${rect.w} ${rect.h}">${solidSvg(rect, palette, style)}</g>`;
+    }
+  }
+  for (const room of level.rooms) {
+    if (!room.stairs) continue;
+    const r = room.shape.rect;
+    if (floorFilter && !rectCells(r).every((c) => floorFilter.has(`${c.x},${c.y}`))) continue;
+    out += `<g class="stairs" data-room="${room.id}" data-rect="${r.x} ${r.y} ${r.w} ${r.h}">${stairsSvg(r, level.bounds, palette, style)}</g>`;
   }
   return out;
 }
@@ -38,7 +45,11 @@ function rectAttrs(r: Rect): string {
   return `x="${f(r.x)}" y="${f(r.y)}" width="${f(r.w)}" height="${f(r.h)}"`;
 }
 
-function stairwellSvg(r: Rect, bounds: Rect, palette: StylePalette, style: RenderStyle): string {
+/**
+ * Escalier d'une cage : marches parallèles au petit côté sur toute la salle, flèche de montée au milieu du petit
+ * côté, vers le milieu du plan (deux cages en miroir ont des flèches en miroir). Les murs de la salle la ferment.
+ */
+function stairsSvg(r: Rect, bounds: Rect, palette: StylePalette, style: RenderStyle): string {
   const { ink, paper } = palette;
   const along = r.h >= r.w; // marches empilées le long du grand côté
   const len = along ? r.h : r.w;
@@ -62,11 +73,10 @@ function stairwellSvg(r: Rect, bounds: Rect, palette: StylePalette, style: Rende
     ? `M${f(mid)} ${f(to)}L${f(mid + ARROW_HEAD_W)} ${f(base)}L${f(mid - ARROW_HEAD_W)} ${f(base)}Z`
     : `M${f(to)} ${f(mid)}L${f(base)} ${f(mid - ARROW_HEAD_W)}L${f(base)} ${f(mid + ARROW_HEAD_W)}Z`;
   const thin = f(style.decorStroke), arrowW = f(style.decorStroke * 1.6);
-  return `<rect ${rectAttrs(r)} fill="${paper}"/>`
-    + `<path class="steps" d="${steps}" fill="none" stroke="${ink}" stroke-width="${thin}"/>`
+  // fond au papier : la grille ne traverse pas les marches
+  return `<rect ${rectAttrs(r)} fill="${paper}"/><path class="steps" d="${steps}" fill="none" stroke="${ink}" stroke-width="${thin}"/>`
     + `<g class="arrow"><path d="${shaft}${head}" fill="${paper}" stroke="${paper}" stroke-width="${f(ARROW_HALO)}" stroke-linejoin="round"/>`
-    + `<path d="${shaft}" fill="none" stroke="${ink}" stroke-width="${arrowW}"/><path d="${head}" fill="${ink}"/></g>`
-    + `<rect ${rectAttrs(r)} fill="none" stroke="${ink}" stroke-width="${f(style.wall.width)}"/>`;
+    + `<path d="${shaft}" fill="none" stroke="${ink}" stroke-width="${arrowW}"/><path d="${head}" fill="${ink}"/></g>`;
 }
 
 function solidSvg(r: Rect, palette: StylePalette, style: RenderStyle): string {
