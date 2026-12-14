@@ -12,6 +12,8 @@ import { renderLevel } from '../src/render/svg';
 const fp = (s: string): string => hashString(s).map((n) => n.toString(16).padStart(8, '0')).join('');
 const symLevel = (seed: string, extra: Partial<GenerationParams> = {}): Level =>
   generate(normalizeParams({ seed, symmetric: true, roomCount: 18, roomShapes: 'varied', ...extra })).levels[0]!;
+const treeCells = (t: { x: number; y: number; size: number }): Point[] =>
+  Array.from({ length: t.size * t.size }, (_, i) => ({ x: t.x + (i % t.size), y: t.y + Math.floor(i / t.size) }));
 const N8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
 
 describe('environnement : options et lien (spec §6 bis)', () => {
@@ -124,8 +126,8 @@ describe('sol extérieur', () => {
     }
   });
 
-  test('dallage : parvis de 3 cases, puis herbe ; herbe et dallage : arbres à 2 cases au moins du mur, environ 1 pour 40 cases ; terre : sans arbres', () => {
-    let trees = 0, grass = 0;
+  test('dallage : parvis de 3 cases, puis herbe ; herbe et dallage : arbres à 2 cases au moins du mur, environ 1 pour 40 cases, un sur quatre en 2×2 ; terre : sans arbres', () => {
+    let trees = 0, grass = 0, big = 0, all = 0;
     for (const { seed, level } of plans) {
       const geom = buildGeometry(level, undefined, EXTERIOR_MARGIN);
       const d = builtDistance(level);
@@ -140,11 +142,25 @@ describe('sol extérieur', () => {
         } else expect(lay.paving).toEqual([]);
         if (environment === 'dirt') expect(lay.trees).toEqual([]);
         for (const t of lay.trees) {
-          // sur l'herbe, à 2 cases au moins de tout mur ou case bâtie : ses 8 voisines sont extérieures
-          expect(cells.has(pointKey(t))).toBe(true);
-          expect(paving.has(pointKey(t))).toBe(false);
-          for (const [dx, dy] of N8) expect(cells.has(`${t.x + dx},${t.y + dy}`), `${seed} arbre ${pointKey(t)}`).toBe(true);
-          expect(d(t)).toBeGreaterThanOrEqual(3);
+          // sur l'herbe, à 2 cases au moins de tout mur ou case bâtie : ses cases et leurs 8 voisines sont extérieures
+          expect([1, 2]).toContain(t.size);
+          for (const c of treeCells(t)) {
+            expect(cells.has(pointKey(c))).toBe(true);
+            expect(paving.has(pointKey(c))).toBe(false);
+            for (const [dx, dy] of N8) expect(cells.has(`${c.x + dx},${c.y + dy}`), `${seed} arbre ${pointKey(t)}`).toBe(true);
+            expect(d(c)).toBeGreaterThanOrEqual(3);
+          }
+        }
+        // jamais de chevauchement : au moins une case libre entre deux arbres
+        for (const [i, a] of lay.trees.entries()) {
+          for (const b of lay.trees.slice(i + 1)) {
+            const gap = Math.max(b.x - (a.x + a.size), a.x - (b.x + b.size), b.y - (a.y + a.size), a.y - (b.y + b.size));
+            expect(gap, `${seed} ${environment} arbres ${pointKey(a)} ${pointKey(b)}`).toBeGreaterThanOrEqual(1);
+          }
+        }
+        if (environment !== 'dirt') {
+          big += lay.trees.filter((t) => t.size === 2).length;
+          all += lay.trees.length;
         }
         if (environment === 'grass') {
           trees += lay.trees.length;
@@ -154,6 +170,31 @@ describe('sol extérieur', () => {
     }
     expect(trees).toBeGreaterThanOrEqual(Math.round((grass / 40) * 0.6));
     expect(trees).toBeLessThanOrEqual(Math.round((grass / 40) * 1.2));
+    // environ un arbre sur quatre est un grand arbre de 2×2 (§6 ter)
+    expect(big / all).toBeGreaterThanOrEqual(0.12);
+    expect(big / all).toBeLessThanOrEqual(0.4);
+  });
+
+  test('grand arbre : symbole de 2×2 cases, couronne plus large, dans son emprise', () => {
+    const { seed, level } = plans[0]!;
+    const geom = buildGeometry(level, undefined, EXTERIOR_MARGIN);
+    // mêmes tirages que le rendu
+    const lay = exteriorLayout(level, geom, 'grass', new Rng(seed).fork('render').fork('exterior'));
+    expect(lay.trees.some((t) => t.size === 2)).toBe(true);
+    const svg = renderLevel(level, seed, normalizeRender({ style: 'plain', environment: 'grass' }));
+    const groups = [...svg.matchAll(/<g class="tree( big)?">(.*?<\/g>)<\/g>/g)];
+    expect(groups.length).toBe(lay.trees.length);
+    expect(groups.filter((m) => m[1]).length).toBe(lay.trees.filter((t) => t.size === 2).length);
+    for (const [m, t] of groups.map((g, i) => [g, lay.trees[i]!] as const)) {
+      const nums = [...m[2]!.matchAll(/ d="([^"]*)"/g)].flatMap((x) => (x[1]!.match(/-?\d+(\.\d+)?/g) ?? []).map(Number));
+      const xs = nums.filter((_, i) => i % 2 === 0), ys = nums.filter((_, i) => i % 2 === 1);
+      expect(Math.min(...xs)).toBeGreaterThanOrEqual(t.x - 0.05);
+      expect(Math.max(...xs)).toBeLessThanOrEqual(t.x + t.size + 0.05);
+      expect(Math.min(...ys)).toBeGreaterThanOrEqual(t.y - 0.05);
+      expect(Math.max(...ys)).toBeLessThanOrEqual(t.y + t.size + 0.05);
+      // couronne plus large : le grand arbre déborde d'une case
+      if (t.size === 2) expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(1.5);
+    }
   });
 
   test.each(STYLE_IDS)('%s : sol dessiné avant le sol du bâtiment, 2 décimales au plus, Plan bleu en trait clair', (style) => {

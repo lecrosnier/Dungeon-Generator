@@ -14,10 +14,14 @@ import type { RenderStyle, StylePalette } from '../styles';
 export const EXTERIOR_MARGIN = 7;
 /** Parvis dallé : cases au-delà de l'anneau de maçonnerie. */
 const PAVING_WIDTH = 3;
-/** Un arbre pour environ 40 cases d'herbe, jamais à moins de 2 cases d'un mur, jamais collés (pas de 3 cases). */
+/**
+ * Un arbre pour environ 40 cases d'herbe, jamais à moins de 2 cases d'un mur, jamais collés (2 cases libres au
+ * moins entre deux arbres) ; environ un sur quatre est un grand arbre de 2×2 cases (spec §6 ter).
+ */
 const CELLS_PER_TREE = 40;
 const TREE_MIN_DIST = 3;
-const TREE_SPACING = 3;
+const TREE_GAP = 2;
+const BIG_TREE_PROBABILITY = 0.25;
 /** Herbe : part des cases qui reçoivent une touffe. Terre battue : points et cailloux. */
 const TUFT_PROBABILITY = 0.35;
 const DOT_PROBABILITY = 0.55;
@@ -45,16 +49,18 @@ export interface ExteriorLayout {
   cells: Point[];
   /** Parvis dallé (Dallage seulement). */
   paving: Point[];
-  /** Cases des arbres (Herbe et Dallage). */
-  trees: Point[];
+  /** Arbres (Herbe et Dallage) : case nord-ouest et côté (1 ou 2 cases). */
+  trees: Tree[];
 }
+
+export interface Tree { x: number; y: number; size: 1 | 2 }
 
 /**
  * Cases extérieures : hors sol, à plus d'une case du bâti (sol, carré des salles à forme et massifs ; l'anneau d'une case reste en
  * maçonnerie), reliées au bord du cadre (cour du U et renfoncements de façade compris, vides sans explication
  * exclus car fermés) ; plus la case devant chaque porte extérieure. Dallage : le parvis est fait des cases à 3 cases
  * au plus de l'anneau. Arbres (sauf Terre battue) : sur l'herbe, à 2 cases au moins de tout mur, environ un pour
- * 40 cases d'herbe, tirés sur `rng`.
+ * 40 cases d'herbe, un sur quatre environ en 2×2, tirés sur `rng` (`trees` : places, `tree-size` : tailles).
  */
 export function exteriorLayout(level: Level, geom: RenderGeometry, environment: Exclude<Environment, 'underground'>, rng: Rng): ExteriorLayout {
   const fr = geom.frame;
@@ -116,15 +122,23 @@ export function exteriorLayout(level: Level, geom: RenderGeometry, environment: 
   const paving = environment === 'paving' ? cells.filter((c) => dAt(c.x, c.y) <= 1 + PAVING_WIDTH) : [];
   const paved = new Set(paving.map(pointKey));
 
-  const trees: Point[] = [];
+  const trees: Tree[] = [];
   if (environment !== 'dirt') {
     const grass = cells.filter((c) => !paved.has(pointKey(c)));
     const want = Math.round(grass.length / CELLS_PER_TREE);
-    const spots = grass.filter((c) => dAt(c.x, c.y) >= TREE_MIN_DIST && N8.every(([dx, dy]) => isExt(c.x + dx, c.y + dy) && !paved.has(`${c.x + dx},${c.y + dy}`)));
+    // case d'arbre : sur l'herbe, à 2 cases au moins du bâti, ses 8 voisines sur l'herbe
+    const spot = (x: number, y: number) => isExt(x, y) && !paved.has(`${x},${y}`) && dAt(x, y) >= TREE_MIN_DIST
+      && N8.every(([dx, dy]) => isExt(x + dx, y + dy) && !paved.has(`${x + dx},${y + dy}`));
+    const spots = grass.filter((c) => spot(c.x, c.y));
+    const fits = (t: Tree) => [[0, 0], [1, 0], [0, 1], [1, 1]].slice(0, t.size === 2 ? 4 : 1).every(([dx, dy]) => spot(t.x + dx!, t.y + dy!));
+    const clear = (t: Tree) => trees.every((o) => Math.max(o.x - (t.x + t.size), t.x - (o.x + o.size), o.y - (t.y + t.size), t.y - (o.y + o.size)) >= TREE_GAP);
+    const size = rng.fork('tree-size');
     for (const c of rng.fork('trees').shuffle(spots)) {
       if (trees.length >= want) break;
-      if (trees.some((t) => Math.max(Math.abs(t.x - c.x), Math.abs(t.y - c.y)) < TREE_SPACING)) continue;
-      trees.push(c);
+      // grand arbre tiré : 2×2 s'il tient, sinon un arbre d'une case
+      const options: Tree[] = size.chance(BIG_TREE_PROBABILITY) ? [{ ...c, size: 2 }, { ...c, size: 1 }] : [{ ...c, size: 1 }];
+      const t = options.find((o) => fits(o) && clear(o));
+      if (t) trees.push(t);
     }
     trees.sort((a, b) => a.y - b.y || a.x - b.x);
   }
@@ -160,7 +174,7 @@ export function exteriorSvg(
     }
   }
   const paved = new Set(lay.paving.map(pointKey));
-  const treeAt = new Set(lay.trees.map(pointKey));
+  const treeAt = new Set(lay.trees.flatMap((t) => rectCells({ x: t.x, y: t.y, w: t.size, h: t.size }).map(pointKey)));
   const ground = rng.fork('ground');
   let grass = '', joints = '', dots = '', pebbles = '';
   for (const c of lay.cells) {
@@ -196,8 +210,8 @@ export function exteriorSvg(
     d ? `<path d="${d}" fill="none" stroke="${ink}" stroke-width="${f(width)}" stroke-linecap="${cap}"/>` : '';
   const inked = style.wall.jitter > 0;
   const trees = lay.trees.map((t) => {
-    const svg = SYMBOLS.tree!({ prop: 'tree', x: t.x, y: t.y, w: 1, h: 1, rot: 0, roomId: 0 }, ink, blue ? palette.rock : palette.paper, style.decorStroke, inked ? rng.fork(`tree-${t.x},${t.y}`) : null);
-    return `<g class="tree">${svg}</g>`;
+    const svg = SYMBOLS.tree!({ prop: 'tree', x: t.x, y: t.y, w: t.size, h: t.size, rot: 0, roomId: 0 }, ink, blue ? palette.rock : palette.paper, style.decorStroke, inked ? rng.fork(`tree-${t.x},${t.y}`) : null);
+    return `<g class="tree${t.size === 2 ? ' big' : ''}">${svg}</g>`;
   }).join('');
   const back = blue || !cover ? '' : `<path class="ground" d="${cover}" fill="${palette.paper}"/>`;
   return `<g class="exterior ${environment}">${back}${stroke(grass, TUFT_STROKE)}${stroke(joints, JOINT_STROKE, 'butt')}`
