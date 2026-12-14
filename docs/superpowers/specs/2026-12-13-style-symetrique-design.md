@@ -52,7 +52,7 @@ Prototype jetable validé par l'utilisateur : `apercus-prototype/symetrique-prot
   - Rectangle : bande du fond + corps, même largeur.
   - En T : bande du fond large, corps plus étroit.
   - En croix : bande du fond étroite, bande du milieu large (les ailes), bande d'entrée étroite.
-  - En U : bande du fond large ; deux ailes latérales qui descendent jusqu'au bord d'entrée. Entre elles, une cour non bâtie (dessinée comme l'extérieur), traversée par la galerie d'axe : un couloir muré qui va du mur d'entrée à la bande du fond et coupe la cour en deux. La porte d'entrée reste dans le mur extérieur, sur l'axe. Les murs des ailes côté cour n'ont ni porte ni fenêtre. *(Mon choix, après relecture : garde les invariants d'entrée existants.)*
+  - En U : bande du fond large ; deux ailes latérales qui descendent jusqu'au bord d'entrée. Entre elles, une **cour d'honneur** (salle « Cour », voir §6 ter), fermée côté entrée par un mur percé de la porte d'entrée.
 - `auto` tire une emprise au hasard.
 - **Dimensionnement :** la taille de l'emprise est choisie pour approcher `roomCount`. Les galeries ne comptent pas dans `roomCount` ; les pièces secrètes y comptent ; les autres vides non. *(Mon choix, conforme au prototype validé.)* Les pièces latérales vont par paires : le nombre obtenu peut différer de 1 à 3 ; on vise le plus proche sans dépasser `roomCount + 2`. S'il en manque, avertissement `rooms-short` existant.
 - **Emprise imposée** : la fonction de génération accepte, en argument seulement (ni dans `GenerationParams` ni dans l'URL), une emprise sous forme de **liste de bandes** (hauteur, demi-largeur), exprimée dans le repère canonique (axe nord-sud, entrée au sud, avant la rotation de §5.5), et une liste optionnelle de **cages d'escalier imposées** (rectangles dans ce repère), conservées comme vides. Sans elle, l'emprise est tirée comme ci-dessus. *(Mon choix : les bandes gardent la découpe simple ; le multi-niveau pourra les réutiliser.)* *(Pour le multi-niveau : étages supérieurs de même emprise ou plus petits, contenus dedans, même axe ; sous-sol possiblement plus grand — règles validées par l'utilisateur.)*
@@ -110,7 +110,7 @@ Prototype jetable validé par l'utilisateur : `apercus-prototype/symetrique-prot
   - **Herbe** : hors du bâtiment, la roche est remplacée par de l'herbe (touffes éparses) avec **quelques arbres** (symbole `tree`, environ un pour 40 cases d'extérieur, jamais à moins de 2 cases du mur) ; seul un anneau d'une case de maçonnerie reste hachuré autour du bâtiment, comme un mur épais.
   - **Dallage** : un **parvis dallé de 3 cases** autour du bâtiment (joints décalés), puis de l'herbe avec quelques arbres au-delà.
   - **Terre battue** : sol de terre (petits points et cailloux épars) sur tout l'extérieur, sans arbres.
-  - La cour du U et les renfoncements de façade prennent le sol extérieur.
+  - La cour du U prend le sol extérieur (§6 ter) ; les renfoncements de façade aussi.
   - Pour un plan non symétrique, l'option est ignorée (et grisée au panneau). Tirages : `fork('render').fork('exterior')`, sans toucher aux autres flux.
 - Les autres propositions du point d'arrêt sont validées : angles des rotondes en maçonnerie ; la rotonde du milieu peut couper la galerie en croix ; galeries nommées « Galerie », inondées en thème égouts comme les couloirs.
 
@@ -138,7 +138,7 @@ Une fois le générateur et le dessin des vides faits : images des 4 emprises, e
 - Vides : 0 à 3, toujours en paires ou sur l'axe ; la pièce secrète a toujours une porte secrète.
 - Nombre de salles approché (écart ≤ 3), à cause des paires.
 - Génération axe nord-sud puis rotation.
-- Emprise en U : galerie d'axe murée à travers la cour, entrée dans le mur extérieur.
+- Emprise en U : cour d'honneur fermée, entrée au milieu de son mur extérieur (§6 ter).
 - Galeries hors du compte `roomCount`, pièces secrètes dedans.
 - « Portes de passage » grisé en mode symétrique.
 - Emprise imposée : liste de bandes dans le repère canonique, plus cages d'escalier imposées ; argument de fonction seulement.
