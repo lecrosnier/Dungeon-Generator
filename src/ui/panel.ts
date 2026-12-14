@@ -42,6 +42,14 @@ export function lockedInShapes(shapes: RoomShapes, symmetric = false): {
   };
 }
 
+/**
+ * État de la case « Plan symétrique » après normalisation : en mode de grotte la génération l'ignore (paramètre
+ * ramené à faux) mais la case garde le choix de l'utilisateur (grisée), pour le retrouver au retour en Rect.
+ */
+export function symmetricChecked(shapes: RoomShapes, normalized: boolean, current: boolean): boolean {
+  return lockedInShapes(shapes).symmetric ? current : normalized;
+}
+
 /** Valeurs brutes des contrôles de la section Rendu (menus en texte, case à cocher en booléen). */
 export interface RenderControls {
   style: string;
@@ -219,7 +227,7 @@ export function mountPanel(
 
   const sync = (p: GenerationParams): void => {
     environment.disabled = !p.symmetric;
-    symmetric.checked = p.symmetric;
+    symmetric.checked = symmetricChecked(p.roomShapes, p.symmetric, symmetric.checked);
     footprint.value = p.footprint;
     shapes.value = p.roomShapes;
     passage.value = String(p.passageDoors);

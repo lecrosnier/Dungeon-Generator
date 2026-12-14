@@ -58,7 +58,7 @@ export interface Draft {
    * (`side`), coordonnée de l'axe (colonne si l'entrée est au nord ou au sud, rangée sinon), rectangles bâtis de
    * l'emprise (cour exclue), tous les vides (dessinés ou non) et, parmi eux, les vides sans explication (`empty`,
    * ni salle ni dessin), cour d'une emprise en U (`court`, non bâtie, extérieur) ; `relaxed` : portes posées aux
-   * règles relâchées (dernier recours, jamais attendu sans cage d'escalier imposée).
+   * règles relâchées (dernier recours : rare, environ 1 plan sur 4000, même sans cage d'escalier imposée).
    */
   building?: { axis: number; side: Side; footprint: Rect[]; voids: Rect[]; empty: Rect[]; court: Rect[]; relaxed?: true };
 }

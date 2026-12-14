@@ -573,3 +573,38 @@ describe('pickFootprint', () => {
     }
   });
 });
+
+describe('cages d\'escalier et salles secrètes : une seule porte', () => {
+  test('balayage de plans symétriques (dont sw3029) : une porte par cage et par salle secrète, tout atteignable', () => {
+    const fps = ['rect', 't', 'cross', 'u'] as const;
+    const entrances = ['edge-s', 'edge-n', 'edge-e', 'edge-w', 'center', 'edge-any'] as const;
+    const counts = [2, 3, 4, 60, 30, 45];
+    const loops = [0, 0.2, 0.5];
+    const bad: string[] = [];
+    for (let s = 2600; s < 3700; s++) {
+      const p = normalizeParams({
+        seed: 'sw' + s, symmetric: true, footprint: fps[s % 4], roomCount: counts[s % 6]!, roomShapes: s % 2 ? 'varied' : 'rect',
+        loopRate: loops[s % 3]!, entrance: entrances[s % 6]!, doorMix: { locked: 10, secret: 20, portcullis: 10, arch: 10 },
+      });
+      const L = generate(p).levels[0]!;
+      const adj = new Map<number, number[]>();
+      for (const c of L.connections) {
+        (adj.get(c.a) ?? adj.set(c.a, []).get(c.a)!).push(c.b);
+        (adj.get(c.b) ?? adj.set(c.b, []).get(c.b)!).push(c.a);
+      }
+      const seen = new Set([1]);
+      const q = [1];
+      while (q.length) for (const j of adj.get(q.pop()!) ?? []) if (!seen.has(j)) { seen.add(j); q.push(j); }
+      if (seen.size !== L.rooms.length) bad.push(`${p.seed} inatteignable`);
+      const doorOf = (c: Level['connections'][number]): number | undefined =>
+        c.via.kind === 'direct' || c.via.kind === 'gallery' ? c.via.door : undefined;
+      const forced = (c: Level['connections'][number]): boolean => L.doors.find((d) => d.id === doorOf(c))?.forced === 'secret';
+      for (const r of L.rooms) {
+        const mine = L.connections.filter((c) => c.a === r.id || c.b === r.id);
+        const secret = mine.length > 0 && mine.every(forced);
+        if ((r.stairs || secret) && mine.length !== 1) bad.push(`${p.seed} salle ${r.id} : ${mine.length} portes`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+});

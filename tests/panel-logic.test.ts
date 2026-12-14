@@ -63,3 +63,12 @@ test('panneau : menu Environnement, lu et écrit avec le rendu (style symétriqu
   }
   expect(renderFromControls({ ...renderToControls(normalizeRender({})), environment: 'lave' }).environment).toBe('underground');
 });
+
+test('symmetricChecked : la case garde le choix de l\'utilisateur en mode de grotte', async () => {
+  const { symmetricChecked } = await import('../src/ui/panel');
+  expect(symmetricChecked('caves', false, true)).toBe(true);
+  expect(symmetricChecked('mixed', false, true)).toBe(true);
+  expect(symmetricChecked('cavern', false, false)).toBe(false);
+  expect(symmetricChecked('rect', true, false)).toBe(true);
+  expect(symmetricChecked('varied', false, true)).toBe(false);
+});

@@ -226,6 +226,12 @@ describe('cages d\'escalier : salles (spec §6 bis)', () => {
     }
   });
 
+  test('pas de gravats dans les cages d\'escalier', () => {
+    for (const { seed, level } of levels) {
+      for (const p of rubbleProps(level, new Set(), seed)) expect(cages(level), `${seed} ${p.prop}`).not.toContain(p.roomId);
+    }
+  });
+
   test('nommées « Escalier » : noms, légende, pages, info-bulle ; numérotées, pas de zone de menu', () => {
     for (const { seed, level } of levels) {
       for (const theme of ['none', 'castle'] as const) {

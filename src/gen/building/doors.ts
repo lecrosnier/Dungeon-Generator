@@ -234,7 +234,7 @@ function accessTree(rng: Rng, g: DoorGraph, leaves: ReadonlySet<number>, entranc
   }
   for (const j of deferred) {
     if (reached.has(j)) continue;
-    const from = [...reached].filter((i) => !(onAxis(j) && !onAxis(i) && isSmall(parts[i]!)))
+    const from = [...reached].filter((i) => !leaves.has(i) && !(onAxis(j) && !onAxis(i) && isSmall(parts[i]!)))
       .sort((u, v) => Number(isGallery(v)) - Number(isGallery(u)) || u - v);
     for (const i of from) if (open(i, j)) break;
   }
