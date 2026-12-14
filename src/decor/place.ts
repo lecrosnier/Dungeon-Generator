@@ -462,6 +462,8 @@ function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () 
  * murs. Si la recette n'a rien posé, ses éléments sont réessayés un par un sans limite de densité jusqu'à en
  * poser un. Une empreinte qui ne tient pas est remplacée par sa variante `smaller`, sinon omise. `partial` :
  * cases partielles du niveau (`buildGeometry(level).partialCells`), à passer si on les a déjà ; calculées sinon.
+ * `messy` (état À l'abandon, spec style symétrique §6 ter) : les éléments `wall-row` sont posés en désordre, par
+ * la règle `wall`.
  */
 export function placeDecor(
   level: Level,
@@ -471,6 +473,7 @@ export function placeDecor(
   water: ReadonlySet<string>,
   seed: string,
   partial?: ReadonlySet<string>,
+  messy = false,
 ): PlacedProp[] {
   const decor = new Rng(seed).fork('decor');
   let owners: Map<string, number> | null = null;
@@ -485,7 +488,8 @@ export function placeDecor(
     const dense = () => placer.covered >= DECOR_DENSITY * placer.freeCount;
     // très grandes salles : facteur de taille ; k = 1 sous 80 cases libres, sans aucun tirage de plus
     const k = Math.max(1, Math.floor(placer.freeCount / CELLS_PER_FACTOR));
-    for (const item of fn.recipe) {
+    const recipe = messy ? fn.recipe.map((item) => (item.rule === 'wall-row' ? { ...item, rule: 'wall' as const } : item)) : fn.recipe;
+    for (const item of recipe) {
       const fill = item.count === 'fill';
       const base = item.count === 'fill' ? Infinity : rng.int(item.count[0], item.count[1]);
       const factor = item.rule === 'center' && UNIQUE_CENTER.has(item.prop) ? 1 : k;
@@ -499,7 +503,7 @@ export function placeDecor(
       if (item.rule === 'corner' && k >= 2 && left > 0) placeItem(placer, { ...item, rule: 'wall' }, left, allowed);
     }
     // au moins un objet par salle : sans limite de densité, un élément après l'autre jusqu'à en poser un
-    for (const item of fn.recipe) {
+    for (const item of recipe) {
       if (placer.out.length > 0) break;
       placer.countsCover = item.count !== 'fill';
       placeItem(placer, item, 1, () => true);

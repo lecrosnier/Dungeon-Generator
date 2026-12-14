@@ -34,7 +34,8 @@ const BLEED = 0.03;
 /**
  * Objets posés, cases d'eau et toiles du niveau, avant dessin (spec §6.3). Tout est vide avec
  * Thème = Aucun et État = Classique (aucun tirage), et avec État = Épuré. Sans thème, À l'abandon et Toiles
- * ajoutent leurs gravats ou leurs toiles au plan nu. À l'abandon, les objets du thème sont renversés ou cassés
+ * ajoutent leurs gravats ou leurs toiles au plan nu. À l'abandon, les rangées (`wall-row`) sont posées en désordre
+ * (règle `wall`), puis les objets du thème sont renversés ou cassés
  * (`ruinProps`), puis les gravats (`prop: 'rubble'`, dans `props`) se posent autour. Le décor se calcule
  * toujours sur le niveau entier, pour qu'une page de salle montre les mêmes objets que le plan ; avec
  * `floorFilter`, seuls les objets entièrement dans les cases filtrées, l'eau de ces cases et leurs toiles
@@ -59,7 +60,8 @@ export function decorLayout(
     const theme = getTheme(themeId);
     const functions = assignFunctions(level, theme, seed, ctx.functionOverrides);
     water = waterCells(level, theme, functions, seed);
-    props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial);
+    // À l'abandon : rangées (lits, cercueils) en désordre (spec style symétrique §6 ter)
+    props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state === 'ruined');
   }
   if (state === 'ruined') {
     props = ruinProps(props, seed);

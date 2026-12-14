@@ -415,11 +415,22 @@ describe('wall-row', () => {
     for (const p of props) expect([0, 180]).toContain(p.rot);
   });
 
-  test('recettes : literie des dortoirs, casernes, cellules et appartements, cercueils des caveaux ; kobolds et gobelins gardent `wall`', () => {
+  test('À l\'abandon (§6 ter) : les rangées sont posées en désordre, comme la règle `wall`', () => {
+    const level = levelOf([{ x: 2, y: 2, w: 13, h: 7 }], [[{ x: 0, y: 5 }]], [{ x: 1, y: 5 }]);
+    const wallTheme = oneFn([{ prop: 'bedroll', rule: 'wall', count: [6, 6] }]);
+    for (const s of ['a', 'b', 'c']) {
+      const messy = placeDecor(level, rowTheme('bedroll', 6), new Map([[0, 'x']]), [], new Set(), s, undefined, true);
+      expect(messy, s).toEqual(placeDecor(level, wallTheme, new Map([[0, 'x']]), [], new Set(), s));
+      // sans désordre, les rangées restent des rangées (et diffèrent de `wall`)
+      expect(placeDecor(level, rowTheme('bedroll', 6), new Map([[0, 'x']]), [], new Set(), s), s).not.toEqual(messy);
+    }
+  });
+
+  test('recettes : literie des dortoirs, casernes, cellules et appartements, cercueils des caveaux et de la crypte du temple ; kobolds et gobelins gardent `wall`', () => {
     const rows = new Set(THEME_IDS.flatMap((id) => getTheme(id).functions.flatMap((f) => f.recipe.filter((r) => r.rule === 'wall-row').map((r) => `${id}/${f.id}/${r.prop}`))));
     expect([...rows].sort()).toEqual([
       'castle/barracks/bedroll', 'crypt/vault/coffin', 'dwarf/barracks/bedroll', 'elven/apartments/bed',
-      'mine/miners-dormitory/bedroll', 'temple/monk-cells/bed', 'wizard/apartments/bed',
+      'mine/miners-dormitory/bedroll', 'temple/crypt/coffin', 'temple/monk-cells/bed', 'wizard/apartments/bed',
     ]);
     const rule = (id: ThemeId, fn: string, prop: PropId) => getTheme(id).functions.find((f) => f.id === fn)!.recipe.find((r) => r.prop === prop)!.rule;
     expect(rule('dragon', 'kobold-dormitory', 'bedroll')).toBe('wall');
