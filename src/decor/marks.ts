@@ -35,13 +35,20 @@ const manhattan = (a: Point, b: Point): number => Math.abs(a.x - b.x) + Math.abs
  * Torches murales de l'état En activité (spec lieux et états §7 et §11 point 1) : dans chaque salle (hors cages
  * d'escalier et cour), une pour environ `CELLS_PER_TORCH` cases, sur une case qui touche la roche, sans objet, hors
  * du numéro (marge d'une demi-case), à plus d'une case des ouvertures, à `TORCH_SPACING` cases au moins l'une de
- * l'autre ; dans les couloirs, une pour environ `CORRIDOR_STEP` cases, réparties, loin des portes et des salles. Tirages sur
+ * l'autre ; dans les couloirs, une pour environ `CORRIDOR_STEP` cases, réparties, loin des portes et des salles.
+ * Jamais sur les cases de `rails` (rails des wagonnets). Tirages sur
  * `fork('decor').fork('state').fork('torches').fork('room-<id>' | 'corridor-<id>')`.
  */
-export function torchMarks(level: Level, props: readonly PlacedProp[], seed: string, partial: ReadonlySet<string>): Mark[] {
+export function torchMarks(
+  level: Level,
+  props: readonly PlacedProp[],
+  seed: string,
+  partial: ReadonlySet<string>,
+  rails: readonly { cells: readonly Point[] }[] = [],
+): Mark[] {
   const root = new Rng(seed).fork('decor').fork('state').fork('torches');
   const owners = floorOwners(level);
-  const taken = new Set<string>();
+  const taken = new Set<string>(rails.flatMap((r) => r.cells.map(pointKey)));
   for (const p of props) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) taken.add(`${x},${y}`);
   const walls = (c: Point): Side[] => SIDES.filter((s) => !owners.has(`${c.x + SIDE_VEC[s][0]},${c.y + SIDE_VEC[s][1]}`));
   const out: Mark[] = [];
@@ -92,16 +99,23 @@ const BARRICADES = 2;
 
 /**
  * Barricades de planches de l'état Occupé (spec lieux et états §7 et §11 point 2) : `BARRICADES` portes de salle
- * (ni porte extérieure, ni emplacement de passage, ni porte secrète), d'abord celles des salles de camp
- * (`campfire`), puis les autres, chaque groupe dans un ordre tiré. La marque est dessinée devant la porte, dans la
- * salle (`at`, la porte du côté `dir`) : la porte et l'accès ne changent pas. Tirage sur
- * `fork('decor').fork('state').fork('barricades')`.
+ * (ni porte extérieure, ni emplacement de passage, ni porte secrète). La marque est dessinée devant la porte, dans
+ * la salle (`at`, la porte du côté `dir`) : la porte et l'accès ne changent pas. Préférences, dans l'ordre : une
+ * case `at` lisible (ni sous le numéro, marge comprise, ni partielle), puis une salle de camp (`campfire`) ; à
+ * préférence égale, ordre tiré. Tirage sur `fork('decor').fork('state').fork('barricades')`.
  */
-export function barricadeMarks(level: Level, props: readonly PlacedProp[], seed: string): Mark[] {
+export function barricadeMarks(level: Level, props: readonly PlacedProp[], seed: string, partial: ReadonlySet<string>): Mark[] {
   const rng = new Rng(seed).fork('decor').fork('state').fork('barricades');
   const roomAt = new Map<string, Room>();
   for (const r of level.rooms) for (const c of shapeCells(r.shape)) roomAt.set(pointKey(c), r);
+  const labels = new Map(level.rooms.map((r) => [r.id, labelCells(r)]));
   const camps = new Set(props.filter((p) => p.prop === 'campfire').map((p) => p.roomId));
+  // rang d'une marque : 0 le mieux (case lisible, salle de camp) à 3
+  const rank = (m: Mark): number => {
+    const k = pointKey(m.at);
+    const hidden = partial.has(k) || labels.get(m.roomId!)!.has(k);
+    return (hidden ? 2 : 0) + (camps.has(m.roomId!) ? 0 : 1);
+  };
   const front = (d: Door): Mark | null => {
     let best: Mark | null = null;
     for (const s of SIDES) {
@@ -110,7 +124,7 @@ export function barricadeMarks(level: Level, props: readonly PlacedProp[], seed:
       const room = roomAt.get(pointKey(at));
       if (!room) continue;
       const m: Mark = { kind: 'barricade', doorId: d.id, roomId: room.id, at, dir: s };
-      if (!best || (camps.has(room.id) && !camps.has(best.roomId!))) best = m;
+      if (!best || rank(m) < rank(best)) best = m;
     }
     return best;
   };
@@ -119,6 +133,5 @@ export function barricadeMarks(level: Level, props: readonly PlacedProp[], seed:
     .map(front)
     .filter((m): m is Mark => m !== null);
   const order = rng.shuffle(marks);
-  const first = order.filter((m) => camps.has(m.roomId!));
-  return [...first, ...order.filter((m) => !camps.has(m.roomId!))].slice(0, BARRICADES);
+  return [0, 1, 2, 3].flatMap((r) => order.filter((m) => rank(m) === r)).slice(0, BARRICADES);
 }

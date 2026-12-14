@@ -146,7 +146,7 @@ describe('stocks pleins, restes et éclairage éteint (lieux et états)', () => 
 });
 
 describe('ajouts d\'état (lieux et états §8)', () => {
-  const NEW = ['loot', 'campfire', 'fur-bedroll', ...Object.keys(PROP_FOOTPRINT).filter((id) => id.endsWith('-broken'))];
+  const NEW = ['loot', 'campfire', 'fur-bedroll', 'flotsam', ...Object.keys(PROP_FOOTPRINT).filter((id) => id.endsWith('-broken'))];
 
   test('objets et variantes cassées : 4 styles, 4 rotations, nombres à 2 décimales, dans l\'empreinte', () => {
     for (const id of ['bed', 'bookshelf', 'desk', 'minecart', 'pew', 'shelf', 'tool-rack', 'weapon-rack']) {

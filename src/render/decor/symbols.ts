@@ -834,6 +834,17 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     }
     s.ellipse(0.5, 0.4, 0.24, 0.14, `fill="${s.ink}" fill-opacity="0.3" ${s.thin()}`);
   }),
+  flotsam: draw((s) => {
+    // débris flottants (Inondé) : rides autour, planche brisée en biais, caisse éventrée et éclat
+    s.line(s.blobD([[0.08, 0.5], [0.2, 0.14], [0.56, 0.08], [0.9, 0.24], [0.92, 0.62], [0.7, 0.9], [0.3, 0.92], [0.1, 0.78]]), true,
+      'stroke-opacity="0.5" stroke-dasharray="0.16 0.08"');
+    const plank = s.poly([[0.16, 0.36], [0.78, 0.2], [0.74, 0.3], [0.82, 0.34], [0.2, 0.5]]);
+    s.path(plank).tone(plank, 0.2);
+    s.line(s.poly([[0.3, 0.38], [0.6, 0.3]], false), true);
+    s.path(s.poly(turnedRect(0.56, 0.66, 0.3, 0.26, 0.35)));
+    s.line(s.poly(turnedRect(0.56, 0.66, 0.18, 0.14, 0.35)), true);
+    s.path(s.poly(turnedRect(0.28, 0.7, 0.2, 0.07, -0.6)), s.thin());
+  }),
   // variantes cassées du mobilier (spec lieux et états §8), à l'empreinte de l'objet intact
   'bed-broken': draw((s) => {
     // cadre effondré d'un côté, couverture glissée, planche détachée

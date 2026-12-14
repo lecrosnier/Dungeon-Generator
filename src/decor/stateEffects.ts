@@ -3,6 +3,7 @@ import type { Level, Room } from '../core/model';
 import { Rng } from '../core/rng';
 import { shapeCells } from '../core/shapes';
 import { f } from '../render/fmt';
+import type { FloodLevels } from './flood';
 import type { StateId } from './ids';
 import { labelCells } from './label';
 import { floorOwners, openingsOf } from './openings';
@@ -28,6 +29,8 @@ export interface StateEnv {
   pillarRooms: readonly number[];
   water: ReadonlySet<string>;
   partial: ReadonlySet<string>;
+  /** Paliers de l'état Inondé (`floodLevels`) : objets immergés et débris flottants ; absent hors de cet état. */
+  flood?: FloodLevels;
 }
 
 /** L'état retire-t-il toujours cet objet ? (Occupé : les stocks sont pillés.) */
@@ -73,15 +76,19 @@ const cellKeys = (p: PlacedProp): string[] => {
  *    et Occupé : `TOPPLE_RATE`), puis variantes des stocks et éclairage allumé ou éteint ;
  * 4. ajouts de l'état : `additions` (gravats…), qui reçoit les objets et rend la liste complétée ; en Occupé,
  *    camps (`campfire` entouré de `fur-bedroll`), butin (`loot`, à la place des stocks pillés) et os ; en
- *    araignées (avec un thème), os dans les salles envahies (`occupiedAdditions`, `webBones`) ;
+ *    araignées (avec un thème), os dans les salles envahies (`occupiedAdditions`, `webBones`) ; en activité (avec
+ *    un thème), un brasero allumé par salle qui a la place (`activeBraziers`) ; en inondé (avec un thème), débris
+ *    flottants dans les salles noyées (`floodDebris`) ;
  * 5. repli des petites salles : une salle que les effets ont vidée (elle avait des objets après la pose, elle
  *    n'en a plus hors gravats) reçoit, s'il a la place, un objet de la recette de l'état, sinon de la recette
  *    d'origine (sans les stocks en Occupé), qui subit les effets 3 ; il évite les objets déjà posés ;
  * 6. densité : les étapes 2 et 3 ne font que retirer ou remplacer des objets à la même empreinte, et le repli ne
  *    pose qu'un objet dans une salle vide, comme celui de `placeDecor` : la limite `DECOR_DENSITY` de la pose
- *    est donc tenue sans autre retrait.
+ *    est donc tenue sans autre retrait ;
+ * puis, en inondé, les objets des salles au palier 2 sont à demi immergés (`submerged: 'half'`), ceux du palier 3
+ * sous l'eau (`'full'`), hors débris flottants.
  * Tirages sur `new Rng(seed).fork('decor').fork('state').fork('<effet>').fork('room-<id>')` (`keep`, `topple`,
- * `camps`, `loot`, `bones`, `fallback`) ; la ruine garde son flux. En activité, aucun tirage. Les ajouts tiennent
+ * `camps`, `loot`, `bones`, `braziers`, `debris`, `fallback`) ; la ruine garde son flux. Les ajouts tiennent
  * la densité : ils ne dépassent pas `DECOR_DENSITY` des cases libres, objets déjà posés comptés (le butin posé
  * sur la case d'un stock pillé la remplace et ne compte pas).
  */
@@ -114,15 +121,24 @@ export function applyStateEffects(
   if (additions) out = additions(out);
   if (state === 'occupied') out = occupiedAdditions(out, looted, root, env);
   if (state === 'webs' && env.theme) out = webBones(out, root, env, seed);
+  if (state === 'active' && env.theme) out = activeBraziers(out, root, env);
+  if (state === 'flooded' && env.theme && env.flood) out = floodDebris(out, root, env, env.flood);
   // 5. repli des petites salles
-  return refill(props, out, state, root.fork('fallback'), env);
+  out = refill(props, out, state, root.fork('fallback'), env);
+  if (state !== 'flooded' || !env.flood) return out;
+  const tiers = env.flood.rooms;
+  return out.map((p) => {
+    const t = p.prop === 'flotsam' ? 0 : tiers.get(p.roomId) ?? 0;
+    return t === 2 ? { ...p, submerged: 'half' } : t === 3 ? { ...p, submerged: 'full' } : p;
+  });
 }
 
 function refill(placed: readonly PlacedProp[], props: PlacedProp[], state: StateId, root: Rng, env: StateEnv): PlacedProp[] {
   const { level, theme } = env;
   if (!theme) return props;
   const had = new Set(placed.map((p) => p.roomId));
-  const has = new Set(props.filter((p) => p.prop !== 'rubble').map((p) => p.roomId));
+  // les gravats et les débris flottants ne meublent pas une salle
+  const has = new Set(props.filter((p) => p.prop !== 'rubble' && p.prop !== 'flotsam').map((p) => p.roomId));
   const emptied = level.rooms.filter((r) => had.has(r.id) && !has.has(r.id));
   if (emptied.length === 0) return props;
   const occupied = new Set(props.flatMap(cellKeys));
@@ -212,7 +228,7 @@ class Adder {
   }
 
   /** Pose jusqu'à `n` objets `prop` (1 case) par `candidates`, dans la limite de la densité ; renvoie le nombre posé. */
-  scatter(room: Room, rng: Rng, prop: PropId, n: number, rule: 'scatter' | 'wall'): number {
+  scatter(room: Room, rng: Rng, prop: PropId, n: number, rule: 'scatter' | 'wall', extra: Partial<PlacedProp> = {}): number {
     const placer = this.placer(room, rng);
     const budget = this.room(placer, room.id);
     const list = rule === 'wall' ? placer.wallCandidates(prop) : placer.scatterCandidates(prop);
@@ -221,7 +237,7 @@ class Adder {
       if (k >= n || (k + 1) * c.w * c.h > budget) break;
       if (placer.tryPlace(prop, c)) k++;
     }
-    this.commit(placer.out);
+    this.commit(placer.out, extra);
     return k;
   }
 }
@@ -319,6 +335,38 @@ function webBones(props: PlacedProp[], root: Rng, env: StateEnv, seed: string): 
     const rng = bones.fork(`room-${room.id}`);
     const [lo, hi] = lair ? LAIR_BONES : WEB_BONES;
     adder.scatter(room, rng, 'bones', rng.int(lo, hi), 'scatter');
+  }
+  return adder.props;
+}
+
+/**
+ * En activité (spec lieux et états §7, « braseros où il y a la place ») : un brasero allumé dans chaque salle qui
+ * n'en a pas et qui a la place (densité, ouvertures, numéro), ni galerie, ni cage d'escalier, ni cour.
+ */
+function activeBraziers(props: PlacedProp[], root: Rng, env: StateEnv): PlacedProp[] {
+  const adder = new Adder(props, env);
+  const braziers = root.fork('braziers');
+  for (const room of env.level.rooms) {
+    if (!hall(room) || room.gallery || props.some((p) => p.prop === 'brazier' && p.roomId === room.id)) continue;
+    adder.scatter(room, braziers.fork(`room-${room.id}`), 'brazier', 1, 'scatter', { lit: true });
+  }
+  return adder.props;
+}
+
+/** Débris flottants par salle noyée : un, et deux dans les salles de plus de `DEBRIS_BIG_ROOM` cases. */
+const DEBRIS_BIG_ROOM = 20;
+
+/**
+ * Inondé (spec lieux et états §7) : quelques débris flottants (`flotsam`) dans les salles au palier 3, hors des
+ * ouvertures et de leurs abords, dans la limite de densité.
+ */
+function floodDebris(props: PlacedProp[], root: Rng, env: StateEnv, flood: FloodLevels): PlacedProp[] {
+  const adder = new Adder(props, env);
+  const debris = root.fork('debris');
+  for (const room of env.level.rooms) {
+    if (!hall(room) || flood.rooms.get(room.id) !== 3) continue;
+    const n = shapeCells(room.shape).length > DEBRIS_BIG_ROOM ? 2 : 1;
+    adder.scatter(room, debris.fork(`room-${room.id}`), 'flotsam', n, 'scatter');
   }
   return adder.props;
 }

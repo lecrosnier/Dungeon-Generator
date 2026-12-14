@@ -9,6 +9,7 @@ import { assignFunctions } from '../src/decor/assign';
 import { STATE_IDS, THEME_IDS, type StateId, type ThemeId } from '../src/decor/ids';
 import { labelCells } from '../src/decor/label';
 import { floorOwners, openingsOf } from '../src/decor/openings';
+import { floodLevels, type FloodLevels } from '../src/decor/flood';
 import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, RoomPlacer, stateRecipe, type PlacedProp } from '../src/decor/place';
 import { applyStateEffects, KEEP_RATE } from '../src/decor/stateEffects';
 import { PROP_TAG } from '../src/decor/tags';
@@ -33,10 +34,13 @@ const cellsOf = (p: PlacedProp): Point[] => {
 const baseOf = (prop: PropId): PropId => prop.replace(/-(full|remnant|broken)$/, '');
 
 const LEVELS = new Map<number, Level>();
+/** Plan `st<i>` tout juste généré (jamais passé au décor). */
+const freshLevel = (i: number): Level =>
+  generate(normalizeParams({ seed: `st${i}`, roomCount: (i % 14) + 4, roomShapes: SHAPES[i % SHAPES.length]! })).levels[0]!;
 function levelFor(i: number): Level {
   let lv = LEVELS.get(i);
   if (!lv) {
-    lv = generate(normalizeParams({ seed: `st${i}`, roomCount: (i % 14) + 4, roomShapes: SHAPES[i % SHAPES.length]! })).levels[0]!;
+    lv = freshLevel(i);
     LEVELS.set(i, lv);
   }
   return lv;
@@ -486,7 +490,19 @@ describe('Occupé par des monstres', () => {
           expect(taken.has(pointKey(m.at)), seed).toBe(false);
         }
         // la barricade est une marque : les portes du niveau ne changent pas
-        expect(level.doors.every((d) => d.kind !== 'barricade' || d.passage)).toBe(true);
+        expect(level.doors, seed).toEqual(freshLevel(i).doors);
+        // devant une porte dont la case n'est ni sous le numéro ni partielle, quand il y en a
+        const partial = new Set(buildGeometry(level).partialCells.map(pointKey));
+        const good = (at: Point, roomId: number) => {
+          const room = level.rooms.find((r) => r.id === roomId)!;
+          return !labelCells(room).has(pointKey(at)) && !partial.has(pointKey(at));
+        };
+        const goodDoors = eligible.filter((d) => N4.some(([dx, dy]) => {
+          const at = { x: d.at.x + dx, y: d.at.y + dy };
+          const room = level.rooms.find((r) => shapeCells(r.shape).some((c) => c.x === at.x && c.y === at.y));
+          return room !== undefined && good(at, room.id);
+        }));
+        expect(bars.filter((m) => good(m.at, m.roomId!)).length, seed).toBe(Math.min(2, goodDoors.length));
       }
     }
     expect(bones).toBeGreaterThan(15);
@@ -573,6 +589,9 @@ describe('En activité', () => {
           if (c.x !== cart.x || c.y !== cart.y) expect(taken.has(k), `${seed} rail sous ${taken.get(k)}`).toBe(false);
         });
       }
+      // les torches évitent les rails
+      const railCells = new Set(out.rails.flatMap((r) => r.cells.map(pointKey)));
+      for (const m of out.marks) expect(railCells.has(pointKey(m.at)), `${seed} torche sur un rail`).toBe(false);
       for (const state of STATE_IDS) if (state !== 'active') expect(layout(level, seed, 'mine', state).rails, state).toEqual([]);
       expect(layout(level, seed, 'dwarf', 'active').rails).toEqual([]);
     }
@@ -592,16 +611,161 @@ test('Occupé : un objet central unique (télescope) n\'est jamais multiplié, m
   }
 });
 
-test('page de salle : marques, fissures et rails des seules cases de la page', () => {
+test('page de salle : eau, marques, fissures et rails des seules cases de la page', () => {
   const level = levelFor(9), seed = 'st9';
-  const room = level.rooms[0]!;
-  const filter = new Set(shapeCells(room.shape).map(pointKey));
-  for (const state of ['active', 'ruined', 'occupied'] as const) {
+  const tiers = floodLevels(level);
+  const deep = level.rooms.find((r) => tiers.rooms.get(r.id) === 3)!;
+  let wet = 0;
+  for (const room of [level.rooms[0]!, deep]) for (const state of ['active', 'ruined', 'occupied', 'flooded'] as const) {
+    const filter = new Set(shapeCells(room.shape).map(pointKey));
     const opts = normalizeRender({ theme: 'mine', state });
     const full = decorLayout(level, opts, seed, { pillars: [], functionOverrides: new Map(), geom: buildGeometry(level) });
     const part = decorLayout(level, opts, seed, { pillars: [], functionOverrides: new Map(), geom: buildGeometry(level, filter), floorFilter: filter });
+    // eau de l'état, fissures, torches et barricades : rien d'une autre salle
+    for (const k of part.flood.keys()) expect(filter.has(k), k).toBe(true);
+    expect([...part.flood]).toEqual([...full.flood].filter(([k]) => filter.has(k)));
+    wet += part.flood.size;
+    for (const m of part.marks) expect(filter.has(pointKey(m.at))).toBe(true);
     expect(part.marks).toEqual(full.marks.filter((m) => filter.has(pointKey(m.at))));
     expect(part.cracks).toEqual(full.cracks.filter((c) => filter.has(`${c.x},${c.y}`)));
     expect(part.rails).toEqual(full.rails.filter((r) => r.cells.every((c) => filter.has(pointKey(c)))));
   }
+  expect(wet).toBeGreaterThan(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Inondé (spec lieux et états §7 « Eau » et §11 point 4)
+
+/** Distance de marche de chaque case de sol depuis l'entrée (porte extérieure et salle d'entrée). */
+function walk(level: Level): Map<string, number> {
+  const floor = floorOf(level);
+  const start = [
+    ...level.doors.filter((d) => d.outside).map((d) => d.at),
+    ...level.rooms.filter((r) => r.role === 'entrance').flatMap((r) => shapeCells(r.shape)),
+  ];
+  const dist = new Map<string, number>(start.map((c) => [pointKey(c), 0]));
+  const queue = [...start];
+  for (let i = 0; i < queue.length; i++) {
+    const c = queue[i]!;
+    for (const [dx, dy] of N4) {
+      const q = { x: c.x + dx, y: c.y + dy }, k = pointKey(q);
+      if (!floor.has(k) || dist.has(k)) continue;
+      dist.set(k, dist.get(pointKey(c))! + 1);
+      queue.push(q);
+    }
+  }
+  return dist;
+}
+
+/** Paliers et distances moyennes des salles (hors cour) et des couloirs. */
+function zones(level: Level, tiers: FloodLevels): { d: number; tier: number; what: string }[] {
+  const dist = walk(level);
+  const mean = (cells: readonly Point[]) => cells.reduce((s, c) => s + (dist.get(pointKey(c)) ?? 0), 0) / cells.length;
+  return [
+    ...level.rooms.filter((r) => !r.court).map((r) => ({ d: mean(shapeCells(r.shape)), tier: tiers.rooms.get(r.id)!, what: `salle ${r.id}` })),
+    ...level.corridors.map((c) => ({ d: mean(c.cells), tier: tiers.corridors.get(c.id)!, what: `couloir ${c.id}` })),
+  ];
+}
+
+describe('Inondé', () => {
+  test('paliers : croissent avec la distance de marche ; entrée sèche ou en flaques ; salles du fond noyées', () => {
+    const seen = new Set<number>();
+    for (let i = 0; i < 30; i++) {
+      const level = levelFor(i), seed = `st${i}`;
+      const tiers = floodLevels(level);
+      const zs = zones(level, tiers);
+      for (const z of zs) {
+        expect([0, 1, 2, 3], `${seed} ${z.what}`).toContain(z.tier);
+        seen.add(z.tier);
+      }
+      for (const a of zs) for (const b of zs) if (a.d < b.d) expect(a.tier, `${seed} ${a.what} / ${b.what}`).toBeLessThanOrEqual(b.tier);
+      for (const r of level.rooms.filter((q) => q.role === 'entrance')) expect(tiers.rooms.get(r.id), seed).toBeLessThanOrEqual(1);
+      const rooms = zs.filter((z) => z.what.startsWith('salle'));
+      const far = Math.max(...rooms.map((z) => z.d));
+      for (const z of rooms) if (z.d === far) expect(z.tier, `${seed} ${z.what}`).toBe(3);
+      for (const r of level.rooms.filter((q) => q.court)) expect(tiers.rooms.get(r.id)).toBe(0);
+    }
+    expect([...seen].sort()).toEqual([0, 1, 2, 3]);
+  });
+
+  test('eau par case : palier de sa salle ou de son couloir, sans doubler l\'eau du lieu', () => {
+    for (let i = 0; i < 12; i++) {
+      const level = levelFor(i), seed = `st${i}`;
+      const tiers = floodLevels(level);
+      for (const themeId of ['none', 'sewer', 'mine'] as const) {
+        const out = layout(level, seed, themeId, 'flooded');
+        expect(out.flood.size, `${seed} ${themeId}`).toBeGreaterThan(0);
+        // l'eau du lieu ne change pas, et l'eau de l'état ne la recouvre pas
+        expect([...out.water].sort()).toEqual([...layout(level, seed, themeId, 'active').water].sort());
+        for (const k of out.water) expect(out.flood.has(k), `${seed} ${themeId} ${k}`).toBe(false);
+        for (const room of level.rooms) {
+          for (const c of shapeCells(room.shape)) {
+            const k = pointKey(c);
+            if (!out.water.has(k)) expect(out.flood.get(k) ?? 0, `${seed} ${themeId} ${k}`).toBe(tiers.rooms.get(room.id));
+          }
+        }
+      }
+      for (const state of STATE_IDS) if (state !== 'flooded') expect(layout(level, seed, 'sewer', state).flood.size, state).toBe(0);
+    }
+  });
+
+  test('objets : à demi immergés au palier 2, sous l\'eau au palier 3 ; débris flottants au palier 3, hors des ouvertures', () => {
+    let half = 0, full = 0, debris = 0;
+    for (let i = 0; i < 20; i++) {
+      const level = levelFor(i), seed = `st${i}`;
+      const tiers = floodLevels(level);
+      const owners = floorOwners(level);
+      for (const themeId of ['mine', 'castle', 'sewer'] as const) {
+        const { props } = layout(level, seed, themeId, 'flooded');
+        for (const p of props) {
+          const tier = tiers.rooms.get(p.roomId)!;
+          if (p.prop === 'flotsam') {
+            debris++;
+            expect(tier, `${seed} ${themeId}`).toBe(3);
+            expect(p.submerged).toBeUndefined();
+            const room = level.rooms.find((r) => r.id === p.roomId)!;
+            const openings = new Set(openingsOf(room, owners).map(pointKey));
+            expect(openings.has(pointKey(p)), `${seed} ${themeId} débris sur une ouverture`).toBe(false);
+            continue;
+          }
+          expect(p.submerged, `${seed} ${themeId} ${p.prop} palier ${tier}`).toBe(tier === 2 ? 'half' : tier === 3 ? 'full' : undefined);
+          if (p.submerged === 'half') half++;
+          if (p.submerged === 'full') full++;
+        }
+        for (const state of STATE_IDS) {
+          if (state === 'flooded') continue;
+          const other = layout(level, seed, themeId, state).props;
+          expect(other.some((p) => p.submerged !== undefined || p.prop === 'flotsam'), `${seed} ${themeId} ${state}`).toBe(false);
+        }
+      }
+      expect(layout(level, seed, 'none', 'flooded').props).toEqual([]);
+    }
+    expect(half).toBeGreaterThan(30);
+    expect(full).toBeGreaterThan(30);
+    expect(debris).toBeGreaterThan(20);
+  });
+});
+
+test('En activité : un brasero allumé dans les salles qui ont la place, ni galerie, ni escalier, ni cour', () => {
+  let rooms = 0, lit = 0;
+  for (let i = 0; i < 15; i++) {
+    const level = levelFor(i), seed = `st${i}`;
+    for (const themeId of ['mine', 'castle', 'elven'] as const) {
+      const before = new Set(placeDecor(level, getTheme(themeId), assignFunctions(level, getTheme(themeId), seed), [], envOf(level, seed, themeId).water, seed, envOf(level, seed, themeId).partial, 'active')
+        .filter((p) => p.prop === 'brazier').map((p) => p.roomId));
+      const { props } = layout(level, seed, themeId, 'active');
+      for (const p of props.filter((q) => q.prop === 'brazier')) expect(p.lit, `${seed} ${themeId}`).not.toBe(false);
+      for (const room of level.rooms) {
+        const has = props.some((p) => p.prop === 'brazier' && p.roomId === room.id);
+        if (room.gallery || room.stairs || room.court) {
+          if (!before.has(room.id)) expect(has, `${seed} ${themeId} salle ${room.id}`).toBe(false);
+          continue;
+        }
+        rooms++;
+        if (has) lit++;
+      }
+    }
+  }
+  // les salles pleines (stocks débordants, limite de densité) n'en reçoivent pas
+  expect(lit / rooms).toBeGreaterThan(0.25);
 });

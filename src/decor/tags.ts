@@ -68,8 +68,10 @@ const BASE_TAG: Record<PropId, PropTag> = {
   tree: 'other',
   valve: 'other',
   well: 'other',
-  // ajouts d'état (spec lieux et états §7) : butin (ni pillé ni vidé), feu de camp (allumé), couchage en fourrure
+  // ajouts d'état (spec lieux et états §7) : butin (ni pillé ni vidé), débris flottants, feu de camp (allumé),
+  // couchage en fourrure
   loot: 'other',
+  flotsam: 'other',
   campfire: 'light',
   'fur-bedroll': 'furniture',
 };

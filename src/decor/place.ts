@@ -35,6 +35,8 @@ export interface PlacedProp {
   tilt?: number;
   /** Éclairage (étiquette `light`) : allumé (avec sa flamme) ou éteint ; non défini, il est allumé. */
   lit?: boolean;
+  /** État Inondé : à demi immergé (palier 2, ligne de flottaison) ou sous l'eau (palier 3, pâli). */
+  submerged?: 'half' | 'full';
 }
 
 /**
@@ -120,6 +122,7 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   'urn-remnant': { w: 1, h: 1 },
   // ajouts d'état (spec lieux et états §7) : butin et camp des monstres
   loot: { w: 1, h: 1 },
+  flotsam: { w: 1, h: 1 },
   campfire: { w: 1, h: 1 },
   'fur-bedroll': { w: 1, h: 2 },
   // variantes cassées du mobilier (spec lieux et états §8), à l'empreinte de l'objet intact
@@ -141,8 +144,8 @@ const CELLS_PER_FACTOR = 40;
 /** Objets centraux uniques : jamais multipliés par le facteur de taille. */
 const UNIQUE_CENTER: ReadonlySet<PropId> = new Set(['throne', 'altar', 'sarcophagus', 'summoning-circle', 'fountain', 'telescope']);
 
-/** Seule la grille d'égout se pose dans l'eau. */
-const WATER_PROPS: ReadonlySet<PropId> = new Set(['grate']);
+/** Seuls la grille d'égout et les débris flottants (Inondé) se posent dans l'eau. */
+const WATER_PROPS: ReadonlySet<PropId> = new Set(['grate', 'flotsam']);
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 const SIDE_VEC = { n: [0, -1], e: [1, 0], s: [0, 1], w: [-1, 0] } as const;
 /** Rotation d'un objet dos au mur de ce côté. */

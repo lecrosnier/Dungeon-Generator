@@ -26,7 +26,7 @@ const render = (o: Partial<RenderOptions>, floorFilter?: ReadonlySet<string>) =>
   renderLevel(level, seed, normalizeRender(o), { retouches, floorFilter });
 /** Retire les lignes du décor, des toiles et de l'eau (une partie du rendu par ligne). */
 const withoutDecor = (svg: string) =>
-  svg.split('\n').filter((l) => !/class="(decor|webs|water|cracks|rails|rockfall|marks)"/.test(l)).join('\n');
+  svg.split('\n').filter((l) => !/class="(decor|webs|water|flood|cracks|rails|rockfall|marks)"/.test(l)).join('\n');
 
 test('th=crypt ajoute le décor, th=sewer ajoute l\'eau', () => {
   expect(render({ theme: 'none' })).not.toContain('class="decor"');
@@ -215,5 +215,62 @@ describe('états À l\'abandon et Toiles d\'araignées', () => {
     }
     // les toiles ne dépendent pas des objets du thème
     expect(layout('dwarf', 'webs').webs).toEqual(layout('none', 'webs').webs);
+  });
+});
+
+describe('Inondé : eau en paliers', () => {
+  const p12 = normalizeParams({ seed: 'theme', roomCount: 12, roomShapes: 'varied' });
+  const lv12 = generate(p12).levels[0]!;
+  const render12 = (o: Partial<RenderOptions>, floorFilter?: ReadonlySet<string>) =>
+    renderLevel(lv12, p12.seed, normalizeRender(o), { floorFilter });
+
+  test('eau de l\'état sous les objets, contours lissés, objets à demi immergés et pâlis', () => {
+    for (const style of STYLE_IDS) {
+      const svg = render12({ theme: 'mine', state: 'flooded', style });
+      const flood = /<g class="flood" clip-path="url\(#decor-clip\)">(.*?)<\/g>/.exec(svg);
+      expect(flood, style).not.toBeNull();
+      expect(svg.indexOf('class="flood"')).toBeLessThan(svg.indexOf('class="decor"'));
+      // contours arrondis (courbes), et pas d'aplat case par case
+      expect(flood![1]).toMatch(/<path d="M[^"]*Q[^"]*"[^>]*fill-opacity/);
+      expect(flood![1]).not.toMatch(/h1\.06v1\.06/);
+      expect(flood![1]).not.toMatch(/\d\.\d{3}/);
+      expect(/<g class="decor"[^>]*>(.*?)<\/g>\n/.exec(svg)![1]).not.toMatch(/\d\.\d{3}/);
+      // à demi immergés : moitié noyée découpée, ligne de flottaison ; noyés : pâlis
+      expect(svg).toMatch(/<clipPath id="decor-sub-\d+">/);
+      expect(svg).toContain('class="waterline"');
+    }
+    expect(render12({ theme: 'mine', state: 'flooded' })).toBe(render12({ theme: 'mine', state: 'flooded' }));
+    expect(render12({ theme: 'mine', state: 'active' })).not.toContain('class="flood"');
+    // sans thème : l'eau seule, sans objet
+    const none = render12({ state: 'flooded' });
+    expect(none).toContain('class="flood"');
+    expect(none).not.toContain('class="decor"');
+    expect(render12({ state: 'flooded', decor: false })).not.toContain('class="flood"');
+  });
+
+  test('égouts : l\'eau du lieu reste dessinée une fois, l\'eau de l\'état à côté', () => {
+    const svg = render12({ theme: 'sewer', state: 'flooded' });
+    expect(svg).toContain('<g class="water"');
+    expect(svg).toContain('<g class="flood"');
+    const water = /<g class="water"[^>]*>(.*?)<\/g>/.exec(svg)![1]!;
+    const active = /<g class="water"[^>]*>(.*?)<\/g>/.exec(render12({ theme: 'sewer', state: 'active' }))![1]!;
+    expect(water).toBe(active);
+  });
+
+  test('page par salle : l\'eau d\'une autre salle n\'apparaît pas', () => {
+    const opts = normalizeRender({ theme: 'mine', state: 'flooded' });
+    const full = decorLayout(lv12, opts, p12.seed, { pillars: [], functionOverrides: new Map(), geom: buildGeometry(lv12) });
+    let shown = 0;
+    for (const room of lv12.rooms) {
+      const filter = new Set(shapeCells(room.shape).map(pointKey));
+      const geom = buildGeometry(lv12, filter);
+      const part = decorLayout(lv12, opts, p12.seed, { pillars: [], functionOverrides: new Map(), geom, floorFilter: filter });
+      expect([...part.flood]).toEqual([...full.flood].filter(([k]) => filter.has(k)));
+      const style = getStyle('ink-woven');
+      const svg = decorSvg(lv12, opts, p12.seed, { pillars: [], functionOverrides: new Map(), palette: style.palette, style, geom, floorFilter: filter });
+      expect(svg.water.includes('class="flood"'), `salle ${room.id}`).toBe(part.flood.size > 0);
+      if (part.flood.size > 0) shown++;
+    }
+    expect(shown).toBeGreaterThan(0);
   });
 });
