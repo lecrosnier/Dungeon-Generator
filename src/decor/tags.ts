@@ -68,10 +68,17 @@ const BASE_TAG: Record<PropId, PropTag> = {
   tree: 'other',
   valve: 'other',
   well: 'other',
+  // ajouts d'état (spec lieux et états §7) : butin (ni pillé ni vidé), feu de camp (allumé), couchage en fourrure
+  loot: 'other',
+  campfire: 'light',
+  'fur-bedroll': 'furniture',
 };
 
 /** Variantes cassées existantes : elles gardent l'étiquette de leur objet. */
-const BROKEN: readonly PropId[] = ['barrel', 'crate', 'statue', 'table', 'urn'];
+const BROKEN: readonly PropId[] = [
+  'barrel', 'crate', 'statue', 'table', 'urn',
+  'bed', 'bookshelf', 'desk', 'minecart', 'pew', 'shelf', 'tool-rack', 'weapon-rack',
+];
 
 /**
  * Étiquette de chaque objet du catalogue (`PROP_FOOTPRINT`), variantes comprises : une variante (`-full`,

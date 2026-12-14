@@ -1,5 +1,8 @@
+import type { Side } from '../../core/geometry';
 import type { Rng } from '../../core/rng';
+import type { Mark } from '../../decor/marks';
 import type { PlacedProp } from '../../decor/place';
+import type { Crack, Rail, Rockfall } from '../../decor/stateEffects';
 import type { PropId } from '../../decor/types';
 import { f } from '../fmt';
 
@@ -198,6 +201,9 @@ function turnedRect(cu: number, cv: number, w: number, h: number, a: number): Pt
   return ([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]] as const)
     .map(([x, y]): Pt => [cu + x * c - y * sn, cv + x * sn + y * c]);
 }
+
+/** Festons d'un couchage en fourrure (fixes ; la forme varie avec la rotation et le décalage des styles encrés). */
+const FUR_R = [1, 0.92, 1.04, 0.94, 1.02, 0.9, 1, 0.95, 1.03, 0.91, 1.01, 0.93, 1.04, 0.92];
 
 /** Flamme : étoile pleine à l'encre légère sur un aplat de braises. */
 function flame(s: Pen, cu: number, cv: number, r: number): void {
@@ -792,4 +798,213 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.circle(1.5, 1.5, 0.94);
     s.circle(1.5, 1.5, 0.8, s.thin());
   }),
+  // ajouts d'état (spec lieux et états §8) : butin, camp des monstres
+  loot: draw((s) => {
+    // tas cerné de tirets ; sac noué, épée en travers, pièces
+    s.ellipse(0.5, 0.56, 0.42, 0.36, `fill="${s.ink}" fill-opacity="0.12" stroke-dasharray="0.12 0.07" ${s.thin()}`);
+    for (const [u, v] of [[0.66, 0.74], [0.8, 0.56], [0.5, 0.84], [0.78, 0.8]] as const) s.circle(u, v, 0.075, s.thin());
+    s.path(s.poly([[0.2, 0.42], [0.42, 0.36], [0.5, 0.56], [0.44, 0.76], [0.22, 0.8], [0.12, 0.62]]));
+    s.line(s.poly([[0.22, 0.42], [0.3, 0.3], [0.38, 0.38]], false), true);
+    s.line(s.poly([[0.14, 0.18], [0.86, 0.48]], false), false, `stroke-width="${f(s.sw * 1.5)}"`);
+    s.line(s.poly([[0.26, 0.12], [0.18, 0.32]], false), false, `stroke-width="${f(s.sw * 1.3)}"`);
+    s.dot(0.12, 0.17, 0.045);
+  }),
+  campfire: draw((s) => {
+    // foyer de pierres, bûches croisées, grande flamme (allumé : les monstres entretiennent leurs feux)
+    s.circle(0.5, 0.5, 0.33, `fill="${s.ink}" fill-opacity="0.2" stroke="none"`);
+    for (let i = 0; i < 9; i++) s.circle(...polar(0.5, 0.5, 0.37, (i / 9) * 2 * Math.PI + 0.2), 0.075);
+    for (const a of [0.3, 2.4, 4.4]) s.path(s.poly(turnedRect(...polar(0.5, 0.5, 0.12, a), 0.4, 0.1, a)));
+    if (s.lit) {
+      s.path(s.poly(starPts(0.5, 0.5, 0.2, 0.09, 6)), `fill="${s.ink}" fill-opacity="0.8" ${s.thin()}`);
+      s.circle(0.5, 0.5, 0.06, `fill="${s.paper}" stroke="none"`);
+    }
+  }),
+  'fur-bedroll': draw((s) => {
+    // peau aux bords effilochés (festons fixes), mèches, ballot en guise d'oreiller contre le mur
+    const pts = FUR_R.map((k, i): Pt => {
+      const a = (i / FUR_R.length) * 2 * Math.PI;
+      return [0.5 + Math.cos(a) * 0.4 * k, 1 + Math.sin(a) * 0.86 * k];
+    });
+    s.path(s.poly(pts), `fill="${s.paper}"`);
+    s.tone(s.poly(pts), 0.12);
+    for (let i = 0; i < 5; i++) {
+      const v = 0.78 + i * 0.22;
+      s.line(s.poly([[0.32, v], [0.4, v + 0.07]], false), true);
+      s.line(s.poly([[0.58, v + 0.1], [0.66, v + 0.17]], false), true);
+    }
+    s.ellipse(0.5, 0.4, 0.24, 0.14, `fill="${s.ink}" fill-opacity="0.3" ${s.thin()}`);
+  }),
+  // variantes cassées du mobilier (spec lieux et états §8), à l'empreinte de l'objet intact
+  'bed-broken': draw((s) => {
+    // cadre effondré d'un côté, couverture glissée, planche détachée
+    s.path(s.poly([[0.12, 0.1], [0.88, 0.1], [0.88, 1.2], [0.7, 1.36], [0.74, 1.9], [0.12, 1.9]]));
+    s.path(s.rectD(0.12, 0.1, 0.76, 0.1), `fill="${s.ink}" fill-opacity="0.35"`);
+    s.tone(s.poly([[0.16, 0.86], [0.66, 0.74], [0.72, 1.4], [0.7, 1.86], [0.16, 1.86]]), 0.15);
+    s.line(s.poly([[0.16, 0.86], [0.66, 0.74]], false));
+    s.path(s.poly(turnedRect(0.86, 1.62, 0.08, 0.5, 0.35)));
+  }),
+  'bookshelf-broken': draw((s) => {
+    // étagère brisée en deux, livres tombés devant
+    s.path(s.poly([[0.08, 0.14], [0.98, 0.14], [0.9, 0.36], [1.02, 0.6], [0.08, 0.6]]));
+    s.path(s.poly([[1.14, 0.14], [1.92, 0.14], [1.92, 0.6], [1.2, 0.6], [1.1, 0.38]]));
+    for (const [u0, u1] of [[0.16, 0.3], [0.42, 0.52], [1.3, 1.44], [1.6, 1.7]] as const) s.path(s.rectD(u0, 0.2, u1 - u0, 0.3), s.thin());
+    s.path(s.poly(turnedRect(0.56, 0.8, 0.22, 0.14, 0.5)), `fill="${s.ink}" fill-opacity="0.4" ${s.thin()}`);
+    s.path(s.poly(turnedRect(1.06, 0.84, 0.2, 0.13, -0.4)), s.thin());
+    s.path(s.poly(turnedRect(1.5, 0.78, 0.22, 0.14, 1.2)), `fill="${s.ink}" fill-opacity="0.4" ${s.thin()}`);
+  }),
+  'desk-broken': draw((s) => {
+    // plateau fendu, livre et encrier renversés
+    s.path(s.poly([[0.1, 0.14], [1.02, 0.14], [0.94, 0.4], [1.04, 0.7], [0.1, 0.7]]));
+    s.path(s.poly([[1.14, 0.2], [1.9, 0.12], [1.92, 0.66], [1.18, 0.74], [1.08, 0.44]]));
+    s.path(s.poly(turnedRect(0.5, 0.42, 0.5, 0.3, 0.2)));
+    s.circle(1.5, 0.84, 0.07, `fill="${s.ink}" fill-opacity="0.6"`);
+    s.tone(s.blobD([[1.56, 0.78], [1.8, 0.76], [1.84, 0.94], [1.6, 0.96]]), 0.3);
+  }),
+  'minecart-broken': draw((s) => {
+    // caisse de travers, une roue détachée, minerai répandu
+    s.path(s.poly(turnedRect(0.46, 0.44, 0.6, 0.66, 0.3)), `stroke-width="${f(s.sw * 1.3)}"`);
+    s.line(s.poly(turnedRect(0.46, 0.44, 0.42, 0.48, 0.3)), true);
+    s.circle(0.84, 0.82, 0.08, `fill="${s.ink}" fill-opacity="0.6"`);
+    for (const n of [[[0.62, 0.78], [0.72, 0.74], [0.74, 0.86], [0.64, 0.9]], [[0.28, 0.82], [0.38, 0.8], [0.36, 0.92]]] as Pt[][]) {
+      s.path(s.poly(n), `fill="${s.ink}"`);
+    }
+  }),
+  'pew-broken': draw((s) => {
+    // banc rompu au milieu, les deux moitiés de biais, échardes
+    s.path(s.poly([[0.12, 0.2], [1.36, 0.2], [1.3, 0.34], [1.42, 0.5], [1.3, 0.72], [0.12, 0.72]]));
+    s.path(s.rectD(0.06, 0.16, 0.1, 0.62));
+    s.path(s.poly([[1.66, 0.3], [2.88, 0.18], [2.92, 0.7], [1.7, 0.82], [1.6, 0.6], [1.72, 0.48]]));
+    s.path(s.rectD(2.84, 0.16, 0.1, 0.62));
+    s.line(s.poly([[1.46, 0.56], [1.56, 0.62]], false) + s.poly([[1.44, 0.3], [1.54, 0.24]], false), true);
+  }),
+  'shelf-broken': draw((s) => {
+    // planche tombée d'un côté, pots brisés devant
+    s.path(s.poly([[0.08, 0.16], [1.92, 0.16], [1.92, 0.6], [1.2, 0.6], [1.08, 0.42], [0.96, 0.6], [0.08, 0.6]]));
+    for (const u of [0.3, 0.52, 1.6]) s.circle(u, 0.38, 0.08, s.thin());
+    s.line(s.poly(arcPts(1.1, 0.8, 0.1, 3.4, 6.1, 5), false), true);
+    s.line(s.poly(arcPts(1.36, 0.84, 0.08, 0.2, 2.8, 5), false), true);
+  }),
+  'tool-rack-broken': draw((s) => {
+    // barre décrochée, outils tombés en vrac
+    s.path(s.poly([[0.06, 0.14], [0.94, 0.14], [0.96, 0.3], [0.06, 0.3]]));
+    s.path(s.poly(turnedRect(1.42, 0.3, 0.9, 0.16, 0.22)));
+    s.path(s.poly(turnedRect(0.5, 0.62, 0.08, 0.6, 1.1)));
+    s.path(`M${s.pt(0.16, 0.84)}Q${s.pt(0.5, 0.56)} ${s.pt(0.86, 0.78)}Q${s.pt(0.5, 0.7)} ${s.pt(0.16, 0.84)}Z`, `fill="${s.ink}" fill-opacity="0.6"`);
+    s.path(s.poly(turnedRect(1.5, 0.74, 0.07, 0.5, -1.2)));
+    s.path(s.poly(turnedRect(1.3, 0.62, 0.3, 0.16, -1.2)), `fill="${s.ink}" fill-opacity="0.6"`);
+  }),
+  'weapon-rack-broken': draw((s) => {
+    // râtelier fendu, épée et lance tombées devant
+    s.path(s.poly([[0.1, 0.16], [0.96, 0.16], [0.9, 0.34], [0.1, 0.34]]));
+    s.path(s.poly([[1.1, 0.16], [1.9, 0.16], [1.9, 0.34], [1.04, 0.34]]));
+    s.line(s.poly([[0.24, 0.84], [0.8, 0.58]], false));
+    s.line(s.poly([[0.4, 0.62], [0.52, 0.86]], false));
+    s.line(s.poly([[1, 0.8], [1.6, 0.6]], false));
+    s.path(s.poly([[1.6, 0.6], [1.76, 0.5], [1.82, 0.62], [1.68, 0.68]]));
+  }),
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Ajouts d'état hors objets (spec lieux et états §8) : fissures, rails, éboulis, marques
+
+/** Rotation d'un dessin appuyé sur la paroi de ce côté (même convention que les objets : `v = 0` contre elle). */
+const SIDE_ROT: Readonly<Record<Side, 0 | 90 | 180 | 270>> = { n: 0, e: 90, s: 180, w: 270 };
+
+/** Crayon d'un rectangle de cases `w × h` (sur le plan) dont la paroi d'appui est du côté `back`. */
+function penOver(x: number, y: number, w: number, h: number, back: Side, ink: string, paper: string, stroke: number, rng: Rng | null): Pen {
+  return new Pen({ prop: '', x, y, w, h, rot: SIDE_ROT[back], roomId: -1 }, ink, paper, stroke, rng);
+}
+
+/** Fissures : un seul tracé, trait fin ; chaque fissure tient dans sa case (le tracé est déjà irrégulier). */
+export function crackSvg(cracks: readonly Crack[], ink: string, stroke: number): string {
+  return `<path d="${cracks.map((c) => c.d).join('')}" fill="none" stroke="${ink}" stroke-width="${f(stroke * 0.8)}" `
+    + 'stroke-linecap="round" stroke-linejoin="round"/>';
+}
+
+/** Rails d'un wagonnet : deux rails sous ses roues, traverses toutes les 0,33 case. */
+export function railSvg(r: Rail, ink: string, paper: string, stroke: number, rng: Rng | null): string {
+  const a = r.cells[0]!, n = r.cells.length;
+  // repère local : `u` en travers de la voie, `v` le long
+  const s = r.horizontal ? penOver(a.x, a.y, n, 1, 'e', ink, paper, stroke, rng) : penOver(a.x, a.y, 1, n, 'n', ink, paper, stroke, rng);
+  let ties = '';
+  for (let v = 0.17; v < n; v += 0.33) ties += s.poly([[0.04, v], [0.96, v]], false);
+  s.line(ties, false, `stroke-opacity="0.55"`);
+  s.line(s.poly([[0.16, 0.04], [0.16, n - 0.04]], false) + s.poly([[0.84, 0.04], [0.84, n - 0.04]], false), false, `stroke-width="${f(stroke * 1.1)}"`);
+  return s.toString();
+}
+
+/** Pierre irrégulière de rayon `R` autour de `(cu, cv)` (repère local du crayon). */
+function stonePts(cu: number, cv: number, R: number, rng: Rng): Pt[] {
+  const k = rng.int(5, 7);
+  return Array.from({ length: k }, (_, j) => polar(cu, cv, R * (0.8 + rng.next() * 0.3), (j / k) * 2 * Math.PI + rng.next() * 0.4));
+}
+
+/**
+ * Éboulis : poussière et pierres serrées contre la paroi `back`, sur 0,68 case de large ; le passage le long de
+ * l'autre paroi reste clair. Pierres tirées sur `stones` (même dessin dans tous les styles), décalage à main levée
+ * sur `rng`.
+ */
+export function rockfallSvg(rf: Rockfall, ink: string, paper: string, stroke: number, stones: Rng, rng: Rng | null): string {
+  const xs = rf.cells.map((c) => c.x), ys = rf.cells.map((c) => c.y);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  const s = penOver(x, y, Math.max(...xs) - x + 1, Math.max(...ys) - y + 1, rf.back, ink, paper, stroke, rng);
+  const L = s.W;
+  s.tone(s.blobD([[-0.1, 0], [L + 0.1, 0], [L + 0.05, 0.55], [L * 0.7, 0.76], [L * 0.3, 0.74], [-0.05, 0.55]]), 0.16);
+  // grosses pierres contre la paroi (le mur épais en couvre le bord), moyennes devant, cailloux au bord du passage
+  const big = Math.round(L * 2.2), mid = Math.round(L * 2.4);
+  for (let i = 0; i < big; i++) {
+    const R = 0.17 + stones.next() * 0.06;
+    const cu = 0.2 + ((i + stones.next() * 0.6) / big) * (L - 0.4), cv = 0.3 + stones.next() * 0.06;
+    const d = s.poly(stonePts(cu, cv, R, stones));
+    s.path(d);
+    s.tone(d, i % 2 === 0 ? 0.25 : 0.12);
+    s.line(s.poly([[cu - R * 0.3, cv - R * 0.5], [cu, cv], [cu + R * 0.2, cv + R * 0.4]], false), true);
+  }
+  for (let i = 0; i < mid; i++) {
+    const R = 0.07 + stones.next() * 0.04;
+    const cu = 0.12 + ((i + stones.next()) / mid) * (L - 0.24), cv = 0.5 + stones.next() * 0.06;
+    s.path(s.poly(stonePts(cu, cv, R, stones)));
+  }
+  for (let i = 0; i < Math.round(L * 3); i++) s.dot(0.1 + stones.next() * (L - 0.2), 0.62 + stones.next() * 0.06, 0.035);
+  return s.toString();
+}
+
+/**
+ * Torche murale (spec lieux et états §8), lisible sur le plan entier : halo de lumière, fixation épaisse contre
+ * la paroi `dir`, flamme pleine.
+ */
+function torchSvg(m: Mark, ink: string, paper: string, stroke: number, rng: Rng | null): string {
+  const s = penOver(m.at.x, m.at.y, 1, 1, m.dir, ink, paper, stroke, rng);
+  // la base est sous le mur (épais en encre) : la flamme est tenue à près d'une demi-case de la paroi
+  s.circle(0.5, 0.46, 0.46, `fill="${ink}" fill-opacity="0.12" stroke="none"`);
+  s.path(s.rectD(0.36, -0.04, 0.28, 0.14), `fill="${ink}"`);
+  s.line(s.poly([[0.5, 0.06], [0.5, 0.34]], false), false, `stroke-width="${f(stroke * 2.4)}"`);
+  s.path(s.poly(starPts(0.5, 0.48, 0.29, 0.12, 5)), `fill="${ink}" fill-opacity="0.9" ${s.thin()}`);
+  s.circle(0.5, 0.5, 0.06, `fill="${paper}" stroke="none"`);
+  return s.toString();
+}
+
+/**
+ * Barricade de planches (spec lieux et états §8) devant la porte du côté `dir`, dans la case de la salle : deux
+ * planches en travers, une en biais, plus larges que l'ouverture, clouées ; lisible sur le plan entier.
+ */
+function barricadeMarkSvg(m: Mark, ink: string, paper: string, stroke: number, rng: Rng | null): string {
+  const s = penOver(m.at.x, m.at.y, 1, 1, m.dir, ink, paper, stroke, rng);
+  const planks: Pt[][] = [
+    turnedRect(0.5, 0.2, 1.5, 0.2, 0.05),
+    turnedRect(0.5, 0.48, 1.44, 0.2, -0.06),
+    turnedRect(0.5, 0.34, 1.5, 0.18, 0.42),
+  ];
+  for (const pl of planks) {
+    const d = s.poly(pl);
+    s.path(d, `stroke-width="${f(stroke * 1.3)}"`).tone(d, 0.3);
+  }
+  for (const [u, v] of [[-0.12, 0.18], [1.12, 0.21], [-0.1, 0.51], [1.1, 0.45], [0.02, 0.06], [0.98, 0.63]] as const) s.dot(u, v, 0.04);
+  return s.toString();
+}
+
+/** Dessin des marques, par genre. */
+export const MARKS: Record<Mark['kind'], (m: Mark, ink: string, paper: string, stroke: number, rng: Rng | null) => string> = {
+  torch: torchSvg,
+  barricade: barricadeMarkSvg,
 };

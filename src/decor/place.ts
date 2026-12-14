@@ -118,6 +118,19 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   'ore-remnant': { w: 1, h: 1 },
   'urn-full': { w: 1, h: 1 },
   'urn-remnant': { w: 1, h: 1 },
+  // ajouts d'état (spec lieux et états §7) : butin et camp des monstres
+  loot: { w: 1, h: 1 },
+  campfire: { w: 1, h: 1 },
+  'fur-bedroll': { w: 1, h: 2 },
+  // variantes cassées du mobilier (spec lieux et états §8), à l'empreinte de l'objet intact
+  'bed-broken': { w: 1, h: 2 },
+  'bookshelf-broken': { w: 2, h: 1 },
+  'desk-broken': { w: 2, h: 1 },
+  'minecart-broken': { w: 1, h: 1 },
+  'pew-broken': { w: 3, h: 1 },
+  'shelf-broken': { w: 2, h: 1 },
+  'tool-rack-broken': { w: 2, h: 1 },
+  'weapon-rack-broken': { w: 2, h: 1 },
 };
 
 /**
@@ -439,9 +452,16 @@ const PUSHED_FILL = [2, 4] as const;
  * - À l'abandon : les rangées `wall-row` sont posées en désordre, par la règle `wall` (spec style symétrique §6 ter) ;
  * - Occupé : le mobilier est repoussé contre les murs (règle `wall`) ; un élément `fill` devient `PUSHED_FILL`
  *   exemplaires.
- * Sans état, la recette est rendue telle quelle.
+ * Les éléments gardent leur ordre. Sans état, ou quand l'état ne change aucun élément, la recette est rendue telle
+ * quelle (même tableau).
  */
 export function stateRecipe(recipe: readonly RecipeItem[], state?: StateId): readonly RecipeItem[] {
+  const out = changedRecipe(recipe, state);
+  // rien de changé : la recette elle-même, pour que le repli « au moins un objet » ne la réessaie pas deux fois
+  return out.every((item, i) => item === recipe[i]) ? recipe : out;
+}
+
+function changedRecipe(recipe: readonly RecipeItem[], state?: StateId): readonly RecipeItem[] {
   switch (state) {
     case 'active':
       return recipe.map((item) => (PROP_TAG[item.prop] === 'stock' && item.count !== 'fill'
@@ -538,10 +558,12 @@ export function placeDecor(
     // très grandes salles : facteur de taille ; k = 1 sous 80 cases libres, sans aucun tirage de plus
     const k = Math.max(1, Math.floor(placer.freeCount / CELLS_PER_FACTOR));
     const recipe = stateRecipe(fn.recipe, state);
-    for (const item of recipe) {
+    recipe.forEach((item, i) => {
       const fill = item.count === 'fill';
       const base = item.count === 'fill' ? Infinity : rng.int(item.count[0], item.count[1]);
-      const factor = item.rule === 'center' && UNIQUE_CENTER.has(item.prop) ? 1 : k;
+      // l'unicité tient à l'objet central de la recette d'origine, pas à la règle de l'état : un télescope repoussé
+      // contre les murs (Occupé) reste unique ; `stateRecipe` garde l'ordre des éléments
+      const factor = UNIQUE_CENTER.has(item.prop) && fn.recipe[i]!.rule === 'center' ? 1 : k;
       const n = base * factor;
       const allowed = fill ? () => true : () => !dense();
       placer.countsCover = !fill;
@@ -550,7 +572,7 @@ export function placeDecor(
       // un élément d'angle qui n'a pas trouvé assez d'angles continue le long des murs, jusqu'au nombre tiré
       const left = n - (placer.out.length - before);
       if (item.rule === 'corner' && k >= 2 && left > 0) placeItem(placer, { ...item, rule: 'wall' }, left, allowed);
-    }
+    });
     // au moins un objet par salle : sans limite de densité, un élément après l'autre jusqu'à en poser un ; les
     // éléments dont l'état a changé la règle sont réessayés avec leur règle d'origine
     for (const item of recipe === fn.recipe ? recipe : [...recipe, ...fn.recipe]) {

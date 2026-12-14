@@ -46,6 +46,8 @@ const court = findLevel('feat-court', { footprint: 'u', roomCount: 20 }, has('vo
 // relevé des objets, seules les casernes changent (salle 10 de sym-svg-a ; 2, 13 et 17 de sym-svg-v), et sur 32
 // plans × 11 thèmes, seules des salles dont la recette a un élément `wall-row`.
 // Rendus à thème mis à jour avec les états (lieux et états, tâche 2) ; ceux sans thème sont inchangés.
+// Tous mis à jour avec les ajouts d'état (tâche 3) : fissures, éboulis et variantes cassées à l'abandon (sans thème
+// compris), os des salles envahies, torches murales en activité.
 test('plans non symétriques : SVG inchangé (empreintes figées à 1449c4c)', () => {
   const out: string[] = [];
   for (const [seed, extra] of [['sym-svg-a', { roomCount: 14 }], ['sym-svg-v', { roomCount: 18, roomShapes: 'varied', bigRooms: 1 }]] as const) {
@@ -56,14 +58,14 @@ test('plans non symétriques : SVG inchangé (empreintes figées à 1449c4c)', (
     }
   }
   expect(out).toEqual([
-    'sym-svg-a/ink-woven/castle/ruined 19eb0efab814cbc8e9b70fad9bdb24f2',
-    'sym-svg-a/ink-chaotic/temple/webs 429ef4b46e03c39dbbb161afdd7bd220',
-    'sym-svg-a/plain/sewer/active eff7aa2475d12a2cfc2d38a43092d31b',
-    'sym-svg-a/blueprint/none/ruined 6ab7486b3432cad53bf79bf951b4b1c0',
-    'sym-svg-v/ink-woven/castle/ruined 82fe0742bf3176dee50b6f9844bf805c',
-    'sym-svg-v/ink-chaotic/temple/webs 0d2e82b2a38cb28fb1f033a59ac00b10',
-    'sym-svg-v/plain/sewer/active 6305866b4fb62ce155fe7ddc5d240df9',
-    'sym-svg-v/blueprint/none/ruined fd3826159c6a6fa1396c65d325c2c168',
+    'sym-svg-a/ink-woven/castle/ruined c4816c304fc1e2f84b4e516ceff6f423',
+    'sym-svg-a/ink-chaotic/temple/webs 5e18f96b9ff4064981dabefb4fefeb24',
+    'sym-svg-a/plain/sewer/active 995e8b2465c185a313ae720ec2473fa9',
+    'sym-svg-a/blueprint/none/ruined 91841023df4495a1e9bb105df56c1c03',
+    'sym-svg-v/ink-woven/castle/ruined cf4f6617eb6b83595a8f796ffecdcbf4',
+    'sym-svg-v/ink-chaotic/temple/webs 8515aed263295ec369be74efdfab5c66',
+    'sym-svg-v/plain/sewer/active 3d4a321635d955b92aab889f16e8d6a8',
+    'sym-svg-v/blueprint/none/ruined f27be36d46a749e5bbe4cfbe4b2e8a11',
   ]);
 });
 

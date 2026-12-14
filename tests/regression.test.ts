@@ -186,6 +186,8 @@ test('5a : none+active inchangé', () => {
 // en `wall-row` changent ; égouts et dragon (dortoir des kobolds resté en `wall`) sont inchangés.
 // Mises à jour avec les états (lieux et états, tâche 2) : En activité remplit les stocks (×1,5, variantes `-full`)
 // et allume l'éclairage ; seuls les rendus à thème bougent.
+// Mises à jour avec les ajouts d'état (lieux et états, tâche 3) : torches murales en activité (marques, hors du
+// placeur) ; relevé des objets sur 30 plans × 11 thèmes : en activité, les objets sont inchangés.
 test('5b : rendu des thèmes de 5a inchangé', () => {
   const prints = ['a', 'theme'].flatMap((seed) => {
     const level = generate(normalizeParams({ seed, roomCount: 12, roomShapes: 'varied' })).levels[0]!;
@@ -194,22 +196,22 @@ test('5b : rendu des thèmes de 5a inchangé', () => {
   });
   expect(prints).toMatchInlineSnapshot(`
     [
-      "a/crypt/ink-woven f20abe01a9c98ce7c6dc376459987e40",
-      "a/crypt/plain 76c2b1e0df93ee689777cc483d3b91f1",
-      "a/dwarf/ink-woven a54a6038cd7142248c421787a906c3d3",
-      "a/dwarf/plain 8e0e22bb87928504cd673c33df34ff71",
-      "a/sewer/ink-woven fad1b5b734a467e22fb307a7171f8706",
-      "a/sewer/plain 3ed2402aa834d705b9d4fdee4822b0f3",
-      "a/dragon/ink-woven 65de92085a9a1b9fc7473d26cf3bc8e5",
-      "a/dragon/plain 740793570f38bcbea33e34936a7fcd36",
-      "theme/crypt/ink-woven b1cb285db7377bd45482563752ab84ac",
-      "theme/crypt/plain 4af50a978560eb58566887bb398e8caa",
-      "theme/dwarf/ink-woven 2229ba1e5b141eb54714239c37baa49a",
-      "theme/dwarf/plain 21ebd1f1b58c1c38224a2d87b92de675",
-      "theme/sewer/ink-woven 0b72c85c693d00b55a86d3c63a051340",
-      "theme/sewer/plain 11bb87a8fc336d9148d24b17783acc5a",
-      "theme/dragon/ink-woven 04bcfe9f14b6c5a98fd49e484e199539",
-      "theme/dragon/plain b1677ae3823a6ef07b4b88a6cdc37212",
+      "a/crypt/ink-woven 737f6238e2a7139cc0a675fb387abbff",
+      "a/crypt/plain 95d1f67174123f71d82510b1ba3828ac",
+      "a/dwarf/ink-woven 05f7c850ff99799298508a2a0bb2daa3",
+      "a/dwarf/plain 8741e42f312442e7231d198202723010",
+      "a/sewer/ink-woven b0649e9f82506f888564a14453603796",
+      "a/sewer/plain 8ac64d5918b2e86d8aab605f91073aaf",
+      "a/dragon/ink-woven c87801640e4611e87fe653422374fe3c",
+      "a/dragon/plain 28e00bda0893f0ea2a28bece783a5c93",
+      "theme/crypt/ink-woven 0234cc5456581a13ba925d47be6fa93d",
+      "theme/crypt/plain 1472ccee08196714fe933f67d82ab468",
+      "theme/dwarf/ink-woven 346781c839c98c7e027bea5c4d6c4b9d",
+      "theme/dwarf/plain 0308326d10bf7b530dab2f7e261f1060",
+      "theme/sewer/ink-woven 75f7245c4ae6e8b92b53ffe2b27b6299",
+      "theme/sewer/plain 95889cbb1cc1b26b44c128c5f364f0ff",
+      "theme/dragon/ink-woven ff0612867f3b27a0060c117cf1cc0fae",
+      "theme/dragon/plain 8de78be925904a729c11a5c333c545b4",
     ]
   `);
 });

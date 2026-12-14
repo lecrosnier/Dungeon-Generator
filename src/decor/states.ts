@@ -28,6 +28,11 @@ export function broken(p: PlacedProp, rng: Rng): PlacedProp {
   return PROP_FOOTPRINT[b] ? { ...p, prop: b } : toppled(p, rng);
 }
 
+/** Mobilier touché à l'abandon : renversé ou cassé, à pile ou face. */
+export function ruinOne(p: PlacedProp, rng: Rng): PlacedProp {
+  return rng.chance(0.5) ? toppled(p, rng) : broken(p, rng);
+}
+
 /**
  * État À l'abandon (spec lieux et états §7) : environ `RUIN_RATE` du mobilier (étiquette `furniture`) est
  * renversé (`tilt`) ou cassé (variante `<objet>-broken`, sinon renversé) ; les autres objets ne sont pas
@@ -42,7 +47,7 @@ export function ruinProps(props: PlacedProp[], seed: string): PlacedProp[] {
     let rng = rngs.get(p.roomId);
     if (!rng) rngs.set(p.roomId, rng = rubble.fork(`ruin-${p.roomId}`));
     if (!rng.chance(RUIN_RATE)) { out.push(p); continue; }
-    out.push(rng.chance(0.5) ? toppled(p, rng) : broken(p, rng));
+    out.push(ruinOne(p, rng));
   }
   return out;
 }

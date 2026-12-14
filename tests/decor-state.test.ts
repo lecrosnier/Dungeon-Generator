@@ -15,6 +15,7 @@ import { PROP_TAG } from '../src/decor/tags';
 import { getTheme } from '../src/decor/themes';
 import type { PropId } from '../src/decor/types';
 import { waterCells } from '../src/decor/water';
+import { webZones } from '../src/decor/webs';
 import { buildGeometry } from '../src/render/geometry';
 import { normalizeRender } from '../src/render/options';
 import { decorLayout } from '../src/render/parts/decor';
@@ -318,3 +319,289 @@ test('balayage 30 seeds × 11 thèmes × 5 états : densité, ouvertures, numér
   }
   expect(rooms).toBeGreaterThan(10000);
 }, 240_000);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Ajouts d'état (spec lieux et états §7, §8 et §11 points 2 et 7)
+
+const SIDE_VEC = { n: [0, -1], e: [1, 0], s: [0, 1], w: [-1, 0] } as const;
+
+/** Cases de sol (salles, couloirs, portes). */
+const floorOf = (level: Level): Set<string> => new Set(floorOwners(level).keys());
+
+describe('fissures (À l\'abandon)', () => {
+  test('environ une pour 6 cases libres, chacune dans sa case, jamais sur le numéro ni deux fois la même case', () => {
+    let cracks = 0, free = 0;
+    for (let i = 0; i < 12; i++) {
+      const level = levelFor(i), seed = `st${i}`;
+      const partial = new Set(buildGeometry(level).partialCells.map(pointKey));
+      const doors = new Set(level.doors.map((d) => pointKey(d.at)));
+      const labels = new Set<string>();
+      for (const r of level.rooms) for (const k of labelCells(r, 0)) labels.add(k);
+      const cells = new Set<string>();
+      for (const r of level.rooms) for (const c of shapeCells(r.shape)) cells.add(pointKey(c));
+      for (const c of level.corridors) for (const p of c.cells) cells.add(pointKey(p));
+      free += [...cells].filter((k) => !partial.has(k) && !labels.has(k) && !doors.has(k)).length;
+      for (const themeId of ['none', 'mine'] as const) {
+        const out = layout(level, seed, themeId, 'ruined').cracks;
+        if (themeId === 'mine') cracks += out.length;
+        const seen = new Set<string>();
+        for (const c of out) {
+          const k = `${c.x},${c.y}`;
+          expect(seen.has(k), `${seed} ${k} deux fois`).toBe(false);
+          seen.add(k);
+          expect(cells.has(k), `${seed} ${k} hors du sol`).toBe(true);
+          expect(labels.has(k), `${seed} ${k} sur le numéro`).toBe(false);
+          expect(partial.has(k) || doors.has(k), `${seed} ${k}`).toBe(false);
+          const n = (c.d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+          expect(n.length).toBeGreaterThan(3);
+          for (let j = 0; j < n.length; j += 2) {
+            expect(n[j]!, `${seed} ${k} ${c.d}`).toBeGreaterThanOrEqual(c.x);
+            expect(n[j]!, `${seed} ${k} ${c.d}`).toBeLessThanOrEqual(c.x + 1);
+            expect(n[j + 1]!, `${seed} ${k} ${c.d}`).toBeGreaterThanOrEqual(c.y);
+            expect(n[j + 1]!, `${seed} ${k} ${c.d}`).toBeLessThanOrEqual(c.y + 1);
+          }
+        }
+      }
+    }
+    expect(cracks / free).toBeGreaterThan(1 / 8);
+    expect(cracks / free).toBeLessThan(1 / 4.5);
+  });
+
+  test('seulement à l\'abandon', () => {
+    const level = levelFor(2);
+    for (const state of STATE_IDS) {
+      if (state !== 'ruined') expect(layout(level, 'st2', 'mine', state).cracks, state).toEqual([]);
+    }
+  });
+});
+
+describe('éboulis (À l\'abandon)', () => {
+  test('un par plan, dans un couloir d\'au moins 4 cases, au plus 3 cases droites, passage le long d\'une paroi', () => {
+    let found = 0, eligible = 0;
+    for (let i = 0; i < 30; i++) {
+      const level = levelFor(i), seed = `st${i}`;
+      const floor = floorOf(level);
+      const rf = layout(level, seed, 'none', 'ruined').rockfall;
+      if (level.corridors.some((c) => c.cells.length >= 6)) eligible++;
+      expect(layout(level, seed, 'mine', 'ruined').rockfall).toEqual(rf);
+      if (!rf) continue;
+      found++;
+      const cor = level.corridors.find((c) => c.id === rf.corridorId)!;
+      expect(cor.cells.length).toBeGreaterThanOrEqual(4);
+      const mine = new Set(cor.cells.map(pointKey));
+      expect(rf.cells.length).toBeGreaterThanOrEqual(1);
+      expect(rf.cells.length).toBeLessThanOrEqual(3);
+      const horizontal = rf.back === 'n' || rf.back === 's';
+      const [bx, by] = SIDE_VEC[rf.back];
+      rf.cells.forEach((c, j) => {
+        expect(mine.has(pointKey(c)), seed).toBe(true);
+        if (j > 0) expect([c.x - rf.cells[j - 1]!.x, c.y - rf.cells[j - 1]!.y]).toEqual(horizontal ? [1, 0] : [0, 1]);
+        // les pierres contre une paroi, le passage le long de l'autre côté
+        expect(floor.has(`${c.x + bx},${c.y + by}`), seed).toBe(false);
+        // jamais sur une porte ni contre une salle : le passage reste ouvert à ses deux bouts
+        expect(level.doors.some((d) => d.at.x === c.x && d.at.y === c.y), seed).toBe(false);
+      });
+    }
+    expect(found).toBeGreaterThan(eligible * 0.8);
+  });
+
+  test('seulement à l\'abandon', () => {
+    for (const state of STATE_IDS) if (state !== 'ruined') expect(layout(levelFor(4), 'st4', 'none', state).rockfall, state).toBeNull();
+  });
+});
+
+describe('Occupé par des monstres', () => {
+  test('camps : un feu entouré de couchages en fourrure, environ une salle sur 8, dans les plus grandes', () => {
+    let camps = 0, expected = 0;
+    for (let i = 0; i < 20; i++) {
+      const level = levelFor(i), seed = `st${i}`;
+      for (const themeId of ['none', 'mine', 'castle'] as const) {
+        const { props } = layout(level, seed, themeId, 'occupied');
+        const fires = props.filter((p) => p.prop === 'campfire');
+        camps += fires.length;
+        expected += Math.max(1, Math.round(level.rooms.length / 8));
+        const sizes = [...level.rooms].map((r) => shapeCells(r.shape).length).sort((a, b) => b - a);
+        for (const f of fires) {
+          expect(f.lit, seed).toBe(true);
+          const room = level.rooms.find((r) => r.id === f.roomId)!;
+          // parmi les plus grandes salles
+          expect(shapeCells(room.shape).length, `${seed} ${themeId}`).toBeGreaterThanOrEqual(sizes[Math.min(sizes.length - 1, 5)]!);
+          const beds = props.filter((p) => p.prop === 'fur-bedroll' && p.roomId === f.roomId
+            && Math.abs(p.x + p.w / 2 - f.x - 0.5) + Math.abs(p.y + p.h / 2 - f.y - 0.5) <= 3.5);
+          expect(beds.length, `${seed} ${themeId} salle ${f.roomId}`).toBeGreaterThanOrEqual(1);
+        }
+        expect(fires.length, `${seed} ${themeId}`).toBeLessThanOrEqual(Math.max(1, Math.round(level.rooms.length / 8)));
+      }
+    }
+    expect(camps / expected).toBeGreaterThan(0.85);
+  });
+
+  test('butin : les salles pillées en reçoivent, y compris celles dont la recette n\'a que des stocks', () => {
+    let rooms = 0;
+    for (let i = 0; i < 20; i++) {
+      const level = levelFor(i), seed = `st${i}`;
+      for (const themeId of THEME_IDS) {
+        const env = envOf(level, seed, themeId);
+        const placed = placeDecor(level, env.theme, env.functions, [], env.water, seed, env.partial, 'occupied');
+        const { props } = layout(level, seed, themeId, 'occupied');
+        for (const id of new Set(placed.filter((p) => PROP_TAG[p.prop] === 'stock').map((p) => p.roomId))) {
+          rooms++;
+          expect(props.some((p) => p.prop === 'loot' && p.roomId === id), `${seed} ${themeId} salle ${id}`).toBe(true);
+        }
+      }
+    }
+    expect(rooms).toBeGreaterThan(100);
+    // salle 4 de la mine `mine-a` : dépôt de minerai, recette de stocks seulement (revue de la tâche 2)
+    const level = generate(normalizeParams({ seed: 'mine-a' })).levels[0]!;
+    const props = layout(level, 'mine-a', 'mine', 'occupied').props;
+    for (const room of level.rooms) {
+      const before = layout(level, 'mine-a', 'mine', 'active').props.filter((p) => p.roomId === room.id);
+      if (before.length > 0) expect(props.some((p) => p.roomId === room.id), `salle ${room.id}`).toBe(true);
+    }
+  });
+
+  test('os épars, et deux portes barricadées sans toucher aux portes', () => {
+    let bones = 0;
+    for (let i = 0; i < 15; i++) {
+      const level = levelFor(i), seed = `st${i}`;
+      const floor = floorOf(level);
+      for (const themeId of ['none', 'crypt'] as const) {
+        const out = layout(level, seed, themeId, 'occupied');
+        bones += out.props.filter((p) => p.prop === 'bones').length;
+        const bars = out.marks.filter((m) => m.kind === 'barricade');
+        const eligible = level.doors.filter((d) => !d.outside && !d.passage && d.kind !== 'secret'
+          && N4.some(([dx, dy]) => level.rooms.some((r) => shapeCells(r.shape).some((c) => c.x === d.at.x + dx && c.y === d.at.y + dy))));
+        expect(bars.length, seed).toBe(Math.min(2, eligible.length));
+        expect(new Set(bars.map((m) => m.doorId)).size).toBe(bars.length);
+        const taken = new Set(out.props.flatMap((p) => cellsOf(p).map(pointKey)));
+        for (const m of bars) {
+          const door = level.doors.find((d) => d.id === m.doorId)!;
+          const [dx, dy] = SIDE_VEC[m.dir];
+          // devant la porte, dans la salle, la porte du côté `dir`
+          expect({ x: m.at.x + dx, y: m.at.y + dy }, seed).toEqual(door.at);
+          expect(floor.has(pointKey(m.at))).toBe(true);
+          const room = level.rooms.find((r) => r.id === m.roomId)!;
+          expect(shapeCells(room.shape).some((c) => c.x === m.at.x && c.y === m.at.y)).toBe(true);
+          // l'ouverture reste libre
+          expect(taken.has(pointKey(m.at)), seed).toBe(false);
+        }
+        // la barricade est une marque : les portes du niveau ne changent pas
+        expect(level.doors.every((d) => d.kind !== 'barricade' || d.passage)).toBe(true);
+      }
+    }
+    expect(bones).toBeGreaterThan(15);
+  });
+
+  test('pas de camp, de butin ni de barricade hors de l\'état Occupé', () => {
+    const level = levelFor(6);
+    for (const state of STATE_IDS) {
+      if (state === 'occupied') continue;
+      const out = layout(level, 'st6', 'mine', state);
+      expect(out.props.some((p) => ['campfire', 'fur-bedroll', 'loot'].includes(p.prop)), state).toBe(false);
+      expect(out.marks.filter((m) => m.kind === 'barricade'), state).toEqual([]);
+    }
+  });
+});
+
+test('araignées : des os dans les salles envahies', () => {
+  let inWebbed = 0;
+  for (let i = 0; i < 10; i++) {
+    const level = levelFor(i), seed = `st${i}`;
+    const zones = webZones(level, seed);
+    const webbed = new Set([...zones.rooms, ...(zones.lair === null ? [] : [zones.lair])]);
+    const before = layout(level, seed, 'castle', 'active').props.filter((p) => p.prop === 'bones').length;
+    const props = layout(level, seed, 'castle', 'webs').props.filter((p) => p.prop === 'bones');
+    inWebbed += props.filter((p) => webbed.has(p.roomId)).length;
+    expect(props.length, seed).toBeGreaterThanOrEqual(Math.min(before, 1));
+  }
+  expect(inWebbed).toBeGreaterThan(10);
+});
+
+describe('En activité', () => {
+  test('torches murales sur les murs des salles et des couloirs, hors objets, numéro et ouvertures', () => {
+    let inRooms = 0, inCorridors = 0;
+    for (let i = 0; i < 12; i++) {
+      const level = levelFor(i), seed = `st${i}`;
+      const floor = floorOf(level);
+      const owners = floorOwners(level);
+      const out = layout(level, seed, 'castle', 'active');
+      const taken = new Set(out.props.flatMap((p) => cellsOf(p).map(pointKey)));
+      for (const m of out.marks) {
+        expect(m.kind).toBe('torch');
+        const [dx, dy] = SIDE_VEC[m.dir];
+        expect(floor.has(pointKey(m.at)), seed).toBe(true);
+        expect(floor.has(`${m.at.x + dx},${m.at.y + dy}`), `${seed} ${pointKey(m.at)} ${m.dir} : pas un mur`).toBe(false);
+        expect(taken.has(pointKey(m.at)), seed).toBe(false);
+        if (m.roomId !== undefined) {
+          inRooms++;
+          const room = level.rooms.find((r) => r.id === m.roomId)!;
+          expect(labelCells(room).has(pointKey(m.at)), seed).toBe(false);
+          for (const o of openingsOf(room, owners)) expect(Math.abs(o.x - m.at.x) + Math.abs(o.y - m.at.y), seed).toBeGreaterThan(1);
+        } else inCorridors++;
+      }
+    }
+    expect(inRooms).toBeGreaterThan(30);
+    expect(inCorridors).toBeGreaterThan(10);
+  });
+
+  test('pas de torche sans thème, décor décoché, ni hors de l\'état En activité', () => {
+    const level = levelFor(3);
+    expect(layout(level, 'st3', 'none', 'active').marks).toEqual([]);
+    const off = decorLayout(level, normalizeRender({ theme: 'castle', decor: false }), 'st3', { pillars: [], functionOverrides: new Map(), geom: buildGeometry(level) });
+    expect(off.marks).toEqual([]);
+    for (const state of ['ruined', 'webs', 'flooded'] as const) expect(layout(level, 'st3', 'castle', state).marks, state).toEqual([]);
+  });
+
+  test('mine : les wagonnets sont orientés sur de courts rails', () => {
+    let carts = 0, railed = 0;
+    for (let i = 0; i < 20; i++) {
+      const level = levelFor(i), seed = `st${i}`;
+      const out = layout(level, seed, 'mine', 'active');
+      const taken = new Map<string, string>();
+      for (const p of out.props) for (const c of cellsOf(p)) taken.set(pointKey(c), p.prop);
+      for (const cart of out.props.filter((p) => p.prop === 'minecart')) {
+        carts++;
+        const rail = out.rails.find((r) => r.cells.some((c) => c.x === cart.x && c.y === cart.y));
+        if (!rail) continue;
+        railed++;
+        expect(rail.horizontal, seed).toBe(cart.rot === 90 || cart.rot === 270);
+        expect(rail.cells.length).toBeGreaterThanOrEqual(2);
+        expect(rail.cells.length).toBeLessThanOrEqual(5);
+        rail.cells.forEach((c, j) => {
+          if (j > 0) expect([c.x - rail.cells[j - 1]!.x, c.y - rail.cells[j - 1]!.y]).toEqual(rail.horizontal ? [1, 0] : [0, 1]);
+          const k = pointKey(c);
+          if (c.x !== cart.x || c.y !== cart.y) expect(taken.has(k), `${seed} rail sous ${taken.get(k)}`).toBe(false);
+        });
+      }
+      for (const state of STATE_IDS) if (state !== 'active') expect(layout(level, seed, 'mine', state).rails, state).toEqual([]);
+      expect(layout(level, seed, 'dwarf', 'active').rails).toEqual([]);
+    }
+    expect(carts).toBeGreaterThan(10);
+    expect(railed / carts).toBeGreaterThan(0.7);
+  });
+});
+
+test('Occupé : un objet central unique (télescope) n\'est jamais multiplié, même repoussé contre les murs', () => {
+  const level = levelOf([{ x: 2, y: 2, w: 16, h: 14 }], [[{ x: 0, y: 8 }, { x: 1, y: 8 }]], []);
+  const wizard = getTheme('wizard');
+  for (let s = 0; s < 10; s++) {
+    for (const state of STATE_IDS) {
+      const props = placeDecor(level, wizard, new Map([[0, 'observatory']]), [], new Set(), `o${s}`, undefined, state);
+      expect(props.filter((p) => p.prop === 'telescope').length, `o${s} ${state}`).toBeLessThanOrEqual(1);
+    }
+  }
+});
+
+test('page de salle : marques, fissures et rails des seules cases de la page', () => {
+  const level = levelFor(9), seed = 'st9';
+  const room = level.rooms[0]!;
+  const filter = new Set(shapeCells(room.shape).map(pointKey));
+  for (const state of ['active', 'ruined', 'occupied'] as const) {
+    const opts = normalizeRender({ theme: 'mine', state });
+    const full = decorLayout(level, opts, seed, { pillars: [], functionOverrides: new Map(), geom: buildGeometry(level) });
+    const part = decorLayout(level, opts, seed, { pillars: [], functionOverrides: new Map(), geom: buildGeometry(level, filter), floorFilter: filter });
+    expect(part.marks).toEqual(full.marks.filter((m) => filter.has(pointKey(m.at))));
+    expect(part.cracks).toEqual(full.cracks.filter((c) => filter.has(`${c.x},${c.y}`)));
+    expect(part.rails).toEqual(full.rails.filter((r) => r.cells.every((c) => filter.has(pointKey(c)))));
+  }
+});

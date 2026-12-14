@@ -26,7 +26,7 @@ const render = (o: Partial<RenderOptions>, floorFilter?: ReadonlySet<string>) =>
   renderLevel(level, seed, normalizeRender(o), { retouches, floorFilter });
 /** Retire les lignes du décor, des toiles et de l'eau (une partie du rendu par ligne). */
 const withoutDecor = (svg: string) =>
-  svg.split('\n').filter((l) => !/class="(decor|webs|water)"/.test(l)).join('\n');
+  svg.split('\n').filter((l) => !/class="(decor|webs|water|cracks|rails|rockfall|marks)"/.test(l)).join('\n');
 
 test('th=crypt ajoute le décor, th=sewer ajoute l\'eau', () => {
   expect(render({ theme: 'none' })).not.toContain('class="decor"');
