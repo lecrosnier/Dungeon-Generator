@@ -9,7 +9,7 @@
 - le réglage « Style » renommé « Dessin ».
 
 **Architecture :**
-- Une table d'étiquettes par objet (`stock`, `furniture`, `light`, `other`) et un module d'effets d'état (`src/decor/stateEffects.ts`) s'insèrent dans `decorLayout` (`src/render/parts/decor.ts`) autour de `placeDecor`, dans l'ordre fixé par la spec §11.7.
+- Une table d'étiquettes par objet (`stock`, `furniture`, `light`, `other`) et un module d'effets d'état (`src/decor/stateEffects.ts`) s'insèrent dans `decorLayout` (`src/render/parts/decor.ts`) autour de `placeDecor`, dans l'ordre fixé par la spec §11 point 7.
 - Les ajouts d'état (fissures, éboulis, camps, butin, os, eau en paliers) sont des objets placés ou des couches de rendu.
 - Les torches murales et les barricades sont des marques hors placeur.
 
@@ -62,7 +62,7 @@
 - [ ] **Step 3 : implémenter les identifiants, la lecture et l'écriture du lien.**
 - [ ] **Step 4 : `decorLayout`.**
   - `decor === false` : aucun objet, aucune toile, aucun effet d'état.
-  - L'eau propre au lieu est gardée (égouts, caverne, elfes : spec §11.3).
+  - L'eau propre au lieu est gardée (égouts, caverne, elfes : spec §11 point 3).
   - `state === 'active'` sans thème donne le rendu actuel de `classic` sans thème, soit aucun objet.
 - [ ] **Step 5 : libellés.**
   - Lieux : Temple, Mine, Égouts, Demeure elfique, dans `option.theme.*` et `theme.*`.
@@ -84,7 +84,7 @@
 **Interfaces :**
 - Produces :
   - `PROP_TAG: Record<PropId, 'stock' | 'furniture' | 'light' | 'other'>`, qui couvre tous les identifiants de `PROP_FOOTPRINT` ;
-  - `applyStateEffects(...)` : étapes 2, 3, 5 et 6 de la spec §11.7 ;
+  - `applyStateEffects(...)` : étapes 2, 3, 5 et 6 de la spec §11 point 7 ;
   - `placeDecor` reçoit l'état et applique le ×1,5 sur les fourchettes des objets « stock ».
 - `PlacedProp` gagne `lit?: boolean` pour l'éclairage allumé ou éteint.
 - Nouveaux objets : `ore-full` et `ore-remnant` (et `<stock>-full` / `-remnant` pour les autres stocks qui ont un symbole), avec leurs empreintes.
@@ -98,7 +98,7 @@
   - Balayage de 30 seeds × 11 thèmes × 5 états : densité ≤ 50 %, abords des ouvertures libres, numéro libre, aucune salle vide si elle a de la place.
 - [ ] **Step 2 : les tests échouent.**
 - [ ] **Step 3 : implémenter.**
-  - Ordre de la spec §11.7.
+  - Ordre de la spec §11 point 7.
   - Valeurs de départ de la spec §7 : gardés 60 % (abandon), 70 % (araignées et inondé), 100 % (activité et occupé).
   - Renversés ou cassés : 60 % (abandon), 45 % (araignées), 50 % (occupé, après « repoussés contre les murs », qui revient à reposer le mobilier en règle `wall`).
   - Stocks : `-full` en activité ; `-remnant` ou retrait à l'abandon, en araignées et en inondé ; retrait en occupé (le butin vient à la tâche 3).
@@ -151,7 +151,7 @@
 
 **Interfaces :**
 - Produces : `floodLevels(level, seed): Map<number, 0 | 1 | 2 | 3>`, le palier de chaque salle et de chaque couloir selon la distance de marche depuis l'entrée. 0 = sec, 1 = flaques, 2 = eau peu profonde, 3 = noyé.
-- Le placement l'ignore (spec §11.4).
+- Le placement l'ignore (spec §11 point 4).
 
 - [ ] **Step 1 : tests.**
   - Les paliers croissent avec la distance.
