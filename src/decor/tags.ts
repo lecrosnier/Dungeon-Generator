@@ -1,0 +1,84 @@
+import type { PropId } from './types';
+
+/**
+ * Étiquette d'un objet (spec lieux et états §6) : `stock` (vidé ou pillé), `furniture` (renversé ou cassé),
+ * `light` (allumé ou éteint), `other` (ni retiré, ni vidé, ni renversé).
+ */
+export type PropTag = 'stock' | 'furniture' | 'light' | 'other';
+
+/** Stocks qui ont une variante débordante (`<objet>-full`) et un reste (`<objet>-remnant`). */
+export const STOCK_VARIANTS: readonly PropId[] = ['barrel', 'chest', 'coin-pile', 'coins', 'crate', 'ore', 'urn'];
+
+const BASE_TAG: Record<PropId, PropTag> = {
+  // stocks : réserves et trésors
+  barrel: 'stock',
+  chest: 'stock',
+  'coin-pile': 'stock',
+  coins: 'stock',
+  crate: 'stock',
+  ore: 'stock',
+  urn: 'stock',
+  // mobilier
+  bed: 'furniture',
+  bedroll: 'furniture',
+  bookshelf: 'furniture',
+  cauldron: 'furniture',
+  desk: 'furniture',
+  minecart: 'furniture',
+  pew: 'furniture',
+  'round-table': 'furniture',
+  shelf: 'furniture',
+  table: 'furniture',
+  'table-benches': 'furniture',
+  telescope: 'furniture',
+  'tool-rack': 'furniture',
+  'torture-rack': 'furniture',
+  'weapon-rack': 'furniture',
+  // éclairage
+  brazier: 'light',
+  candles: 'light',
+  firepit: 'light',
+  // autres : monuments, objets fixes, restes, nature
+  altar: 'other',
+  anvil: 'other',
+  bones: 'other',
+  boulder: 'other',
+  cage: 'other',
+  carcass: 'other',
+  'cell-bars': 'other',
+  chains: 'other',
+  chasm: 'other',
+  coffin: 'other',
+  crystals: 'other',
+  eggs: 'other',
+  forge: 'other',
+  fountain: 'other',
+  grate: 'other',
+  mushrooms: 'other',
+  nest: 'other',
+  refuse: 'other',
+  rubble: 'other',
+  sarcophagus: 'other',
+  scorch: 'other',
+  skull: 'other',
+  statue: 'other',
+  'summoning-circle': 'other',
+  throne: 'other',
+  totem: 'other',
+  tree: 'other',
+  valve: 'other',
+  well: 'other',
+};
+
+/** Variantes cassées existantes : elles gardent l'étiquette de leur objet. */
+const BROKEN: readonly PropId[] = ['barrel', 'crate', 'statue', 'table', 'urn'];
+
+/**
+ * Étiquette de chaque objet du catalogue (`PROP_FOOTPRINT`), variantes comprises : une variante (`-full`,
+ * `-remnant`, `-broken`) a l'étiquette de son objet.
+ */
+export const PROP_TAG: Record<PropId, PropTag> = {
+  ...BASE_TAG,
+  ...Object.fromEntries(BROKEN.map((id) => [`${id}-broken`, BASE_TAG[id]!])),
+  ...Object.fromEntries(STOCK_VARIANTS.flatMap((id) => [[`${id}-full`, 'stock'], [`${id}-remnant`, 'stock']])),
+};

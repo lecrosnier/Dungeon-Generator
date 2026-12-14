@@ -45,6 +45,7 @@ const court = findLevel('feat-court', { footprint: 'u', roomCount: 20 }, has('vo
 // Aucun et égouts inchangés). Rendus Château « À l'abandon » mis à jour avec les rangées en désordre (§6 ter) :
 // relevé des objets, seules les casernes changent (salle 10 de sym-svg-a ; 2, 13 et 17 de sym-svg-v), et sur 32
 // plans × 11 thèmes, seules des salles dont la recette a un élément `wall-row`.
+// Rendus à thème mis à jour avec les états (lieux et états, tâche 2) ; ceux sans thème sont inchangés.
 test('plans non symétriques : SVG inchangé (empreintes figées à 1449c4c)', () => {
   const out: string[] = [];
   for (const [seed, extra] of [['sym-svg-a', { roomCount: 14 }], ['sym-svg-v', { roomCount: 18, roomShapes: 'varied', bigRooms: 1 }]] as const) {
@@ -55,13 +56,13 @@ test('plans non symétriques : SVG inchangé (empreintes figées à 1449c4c)', (
     }
   }
   expect(out).toEqual([
-    'sym-svg-a/ink-woven/castle/ruined fb297fe98107074577a34145ae3de79f',
-    'sym-svg-a/ink-chaotic/temple/webs 186af7f4a56216ba3e431ffe376ea1ce',
-    'sym-svg-a/plain/sewer/active b39af82ea59899533fbedf3a6febb57b',
+    'sym-svg-a/ink-woven/castle/ruined 19eb0efab814cbc8e9b70fad9bdb24f2',
+    'sym-svg-a/ink-chaotic/temple/webs 429ef4b46e03c39dbbb161afdd7bd220',
+    'sym-svg-a/plain/sewer/active eff7aa2475d12a2cfc2d38a43092d31b',
     'sym-svg-a/blueprint/none/ruined 6ab7486b3432cad53bf79bf951b4b1c0',
-    'sym-svg-v/ink-woven/castle/ruined dfec175e75aff137da7126544c22d03b',
-    'sym-svg-v/ink-chaotic/temple/webs 88ca261fee3cf32ff267d2f70bd7a3c6',
-    'sym-svg-v/plain/sewer/active 60a2d67f184551381e972c4945c32057',
+    'sym-svg-v/ink-woven/castle/ruined 82fe0742bf3176dee50b6f9844bf805c',
+    'sym-svg-v/ink-chaotic/temple/webs 0d2e82b2a38cb28fb1f033a59ac00b10',
+    'sym-svg-v/plain/sewer/active 6305866b4fb62ce155fe7ddc5d240df9',
     'sym-svg-v/blueprint/none/ruined fd3826159c6a6fa1396c65d325c2c168',
   ]);
 });

@@ -160,11 +160,9 @@ describe('états À l\'abandon et Toiles d\'araignées', () => {
     const { props } = layout('dwarf', 'ruined');
     expect(props.some((p) => p.tilt !== undefined && p.tilt !== 0)).toBe(true);
     expect(props.some((p) => p.prop === 'rubble')).toBe(true);
+    // environ 60 % des objets retirables gardés (spec lieux et états §7) : moins d'objets qu'en activité
     const active = layout('dwarf', 'active').props;
-    // environ un objet sur cinq touché : les autres sont inchangés
-    const same = props.filter((p) => p.prop !== 'rubble' && p.tilt === undefined && active.some((c) => JSON.stringify(c) === JSON.stringify(p)));
-    expect(same.length).toBeGreaterThan(active.length * 0.6);
-    expect(same.length).toBeLessThan(active.length);
+    expect(props.filter((p) => p.prop !== 'rubble').length).toBeLessThan(active.length);
     expect(render12({ theme: 'dwarf', state: 'ruined' })).toMatch(/<g transform="rotate\(-?\d+(\.\d+)? [\d.]+ [\d.]+\)">/);
   });
 
@@ -215,6 +213,7 @@ describe('états À l\'abandon et Toiles d\'araignées', () => {
     for (const state of ['ruined', 'webs'] as const) {
       for (const theme of ['none', ...THEME_IDS] as const) expect(render12({ theme, state })).toBe(render12({ theme, state }));
     }
-    expect(layout('dwarf', 'webs').props).toEqual(layout('dwarf', 'active').props);
+    // les toiles ne dépendent pas des objets du thème
+    expect(layout('dwarf', 'webs').webs).toEqual(layout('none', 'webs').webs);
   });
 });

@@ -3,8 +3,10 @@ import type { Level } from '../../core/model';
 import { Rng } from '../../core/rng';
 import { assignFunctions } from '../../decor/assign';
 import { placeDecor, type PlacedProp } from '../../decor/place';
-import { ruinProps, rubbleProps } from '../../decor/states';
+import { applyStateEffects } from '../../decor/stateEffects';
+import { rubbleProps } from '../../decor/states';
 import { getTheme } from '../../decor/themes';
+import type { Theme } from '../../decor/types';
 import { waterCells } from '../../decor/water';
 import { filterWebs, webLayout, type WebLayout } from '../../decor/webs';
 import { SYMBOLS } from '../decor/symbols';
@@ -32,13 +34,13 @@ const WAVE_OPACITY = 0.5;
 const BLEED = 0.03;
 
 /**
- * Objets posés, cases d'eau et toiles du niveau, avant dessin (spec §6.3). Tout est vide avec
- * Thème = Aucun et État = En activité (aucun tirage), et avec Décor décoché (sauf l'eau du lieu). Sans thème, À l'abandon et Toiles
- * ajoutent leurs gravats ou leurs toiles au plan nu. À l'abandon, les rangées (`wall-row`) sont posées en désordre
- * (règle `wall`), puis les objets du thème sont renversés ou cassés
- * (`ruinProps`), puis les gravats (`prop: 'rubble'`, dans `props`) se posent autour. Le décor se calcule
- * toujours sur le niveau entier, pour qu'une page de salle montre les mêmes objets que le plan ; avec
- * `floorFilter`, seuls les objets entièrement dans les cases filtrées, l'eau de ces cases et leurs toiles
+ * Objets posés, cases d'eau et toiles du niveau, avant dessin (spec lieux et états §11 point 7). Tout est vide avec
+ * Thème = Aucun et État = En activité, Inondé ou Occupé (aucun tirage), et avec Décor décoché (sauf l'eau du lieu).
+ * Sans thème, À l'abandon et Toiles ajoutent leurs gravats ou leurs toiles au plan nu. Les objets du thème sont
+ * posés avec les modificateurs de l'état (`placeDecor`), puis subissent ses effets (`applyStateEffects` : tri,
+ * renversés et cassés, variantes, gravats autour des objets restants à l'abandon, repli des petites salles). Le
+ * décor se calcule toujours sur le niveau entier, pour qu'une page de salle montre les mêmes objets que le plan ;
+ * avec `floorFilter`, seuls les objets entièrement dans les cases filtrées, l'eau de ces cases et leurs toiles
  * (`filterWebs`) sont gardés. `webs` est null hors de l'état Toiles.
  */
 export function decorLayout(
@@ -58,18 +60,24 @@ export function decorLayout(
     : new Set(ctx.geom.partialCells.map(pointKey));
   let props: PlacedProp[] = [];
   let water = new Set<string>();
+  let theme: Theme | null = null;
+  let functions: ReadonlyMap<number, string> = new Map();
   if (themeId !== 'none') {
-    const theme = getTheme(themeId);
-    const functions = assignFunctions(level, theme, seed, ctx.functionOverrides);
+    theme = getTheme(themeId);
+    functions = assignFunctions(level, theme, seed, ctx.functionOverrides);
     water = waterCells(level, theme, functions, seed);
-    // À l'abandon : rangées (lits, cercueils) en désordre (spec style symétrique §6 ter)
-    if (decor) props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state === 'ruined');
+    // pose avec les modificateurs de l'état (stocks pleins, rangées en désordre, mobilier contre les murs)
+    if (decor) props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state);
   }
-  if (state === 'ruined') {
-    props = ruinProps(props, seed);
+  // gravats de l'état À l'abandon : autour des objets restants
+  const rubble = (ps: PlacedProp[]): PlacedProp[] => {
     const occupied = new Set<string>();
-    for (const p of props) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) occupied.add(`${x},${y}`);
-    props = [...props, ...rubbleProps(level, occupied, seed, { pillarRooms: ctx.pillars, water, partial })];
+    for (const p of ps) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) occupied.add(`${x},${y}`);
+    return [...ps, ...rubbleProps(level, occupied, seed, { pillarRooms: ctx.pillars, water, partial })];
+  };
+  if (props.length > 0 || state === 'ruined') {
+    props = applyStateEffects(props, state, seed, { level, theme, functions, pillarRooms: ctx.pillars, water, partial },
+      state === 'ruined' ? rubble : undefined);
   }
   let webs = state === 'webs' ? webLayout(level, seed, partial) : null;
   const filter = ctx.floorFilter;

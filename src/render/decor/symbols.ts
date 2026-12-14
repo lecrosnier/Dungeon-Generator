@@ -123,6 +123,11 @@ class Pen {
     return this.circle(u, v, r, `fill="${this.ink}" stroke="none"`);
   }
 
+  /** Éclairage allumé (avec sa flamme) : vrai sauf `lit: false` (spec lieux et états §11 point 1). */
+  get lit(): boolean {
+    return this.p.lit !== false;
+  }
+
   thin(): string {
     return `stroke-width="${f(this.sw * 0.6)}"`;
   }
@@ -216,6 +221,25 @@ function shard(s: Pen, cu: number, cv: number, len: number, wid: number, a: numb
   s.line(s.poly([base, tip], false), true);
 }
 
+/** Pépites d'un tas de minerai débordant (1 case, sur toute l'empreinte). */
+const ORE_FULL: readonly (readonly Pt[])[] = [
+  [[0.3, 0.24], [0.48, 0.18], [0.54, 0.36], [0.36, 0.42]],
+  [[0.58, 0.22], [0.74, 0.3], [0.68, 0.44], [0.56, 0.38]],
+  [[0.12, 0.48], [0.28, 0.42], [0.34, 0.6], [0.16, 0.64]],
+  [[0.38, 0.46], [0.56, 0.42], [0.6, 0.6], [0.44, 0.66], [0.36, 0.58]],
+  [[0.64, 0.5], [0.84, 0.5], [0.8, 0.66], [0.66, 0.64]],
+  [[0.2, 0.7], [0.38, 0.72], [0.32, 0.88], [0.18, 0.84]],
+  [[0.44, 0.72], [0.62, 0.7], [0.6, 0.88], [0.46, 0.9]],
+  [[0.68, 0.72], [0.86, 0.74], [0.8, 0.88]],
+];
+
+/** Pépites d'un reste de minerai : quelques-unes au milieu de la case. */
+const ORE_REMNANT: readonly (readonly Pt[])[] = [
+  [[0.4, 0.5], [0.52, 0.46], [0.54, 0.58], [0.42, 0.6]],
+  [[0.58, 0.56], [0.68, 0.6], [0.6, 0.68]],
+  [[0.34, 0.64], [0.44, 0.66], [0.38, 0.72]],
+];
+
 export const SYMBOLS: Record<PropId, PropDraw> = {
   altar: draw((s) => {
     s.path(s.rectD(0.1, 0.18, 1.8, 0.7));
@@ -249,7 +273,9 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
   candles: draw((s) => {
     for (const [u, v] of [[0.3, 0.34], [0.68, 0.38], [0.46, 0.7]] as const) {
       s.circle(u, v, 0.11);
-      s.dot(u, v, 0.045);
+      // allumée : flamme pleine ; éteinte : mèche seule
+      if (s.lit) s.dot(u, v, 0.045);
+      else s.dot(u, v, 0.02);
     }
   }),
   carcass: draw((s) => {
@@ -414,6 +440,75 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.path(s.poly([[0.62, 0.22], [0.82, 0.3], [0.7, 0.4]]));
     s.path(s.poly([[0.66, 0.66], [0.86, 0.7], [0.72, 0.84]]));
   }),
+  // stocks pleins (« débordants ») et restes (spec lieux et états §7 et §11 point 6), à l'empreinte de l'objet
+  'ore-full': draw((s) => {
+    s.tone(s.blobD([[0.04, 0.66], [0.12, 0.26], [0.42, 0.08], [0.78, 0.14], [0.96, 0.48], [0.88, 0.86], [0.5, 0.96], [0.14, 0.92]]), 0.16);
+    for (const n of ORE_FULL) s.path(s.poly(n), `fill="${s.ink}"`);
+    s.path(s.poly(starPts(0.84, 0.16, 0.13, 0.04, 4)), `${s.thin()}`);
+    s.path(s.poly(starPts(0.16, 0.2, 0.09, 0.03, 4)), `${s.thin()}`);
+  }),
+  'ore-remnant': draw((s) => {
+    s.tone(s.blobD([[0.3, 0.6], [0.4, 0.42], [0.6, 0.4], [0.72, 0.58], [0.6, 0.74], [0.38, 0.74]]), 0.1);
+    for (const n of ORE_REMNANT) s.path(s.poly(n), `fill="${s.ink}"`);
+  }),
+  'coins-full': draw((s) => {
+    coinHeap(s, 1, 1, 0.92, 34);
+    for (let i = 0; i < 9; i++) {
+      const r = 0.36 * Math.sqrt((i + 0.5) / 9), a = i * 2.39996 + 1;
+      s.circle(1 + r * Math.cos(a), 0.96 + r * Math.sin(a) * 0.85, 0.1, s.thin());
+    }
+  }),
+  'coins-remnant': draw((s) => {
+    for (const [u, v] of [[0.5, 0.6], [0.66, 0.7], [1.3, 0.5], [1.12, 1.36], [0.7, 1.5], [1.5, 1.2]] as const) s.circle(u, v, 0.1, s.thin());
+  }),
+  'coin-pile-full': draw((s) => coinHeap(s, 0.5, 0.5, 0.46, 12)),
+  'coin-pile-remnant': draw((s) => {
+    s.circle(0.42, 0.46, 0.1, s.thin());
+    s.circle(0.6, 0.6, 0.1, s.thin());
+  }),
+  'barrel-full': draw((s) => {
+    s.circle(0.5, 0.5, 0.36);
+    s.circle(0.5, 0.5, 0.26, `fill="${s.ink}" fill-opacity="0.35" ${s.thin()}`);
+    for (const [u, v] of [[0.42, 0.42], [0.58, 0.46], [0.48, 0.6]] as const) s.circle(u, v, 0.07, s.thin());
+  }),
+  'barrel-remnant': draw((s) => {
+    s.circle(0.5, 0.5, 0.36);
+    s.circle(0.5, 0.5, 0.26, `fill="${s.ink}" fill-opacity="0.1" ${s.thin()}`);
+    s.dot(0.58, 0.58, 0.04);
+  }),
+  'crate-full': draw((s) => {
+    s.path(s.rectD(0.14, 0.14, 0.72, 0.72));
+    s.path(s.rectD(0.24, 0.24, 0.52, 0.52), `fill="${s.ink}" fill-opacity="0.2" ${s.thin()}`);
+    for (const [u, v] of [[0.37, 0.37], [0.63, 0.37], [0.37, 0.63], [0.63, 0.63], [0.5, 0.5]] as const) s.circle(u, v, 0.11, s.thin());
+  }),
+  'crate-remnant': draw((s) => {
+    s.path(s.rectD(0.14, 0.14, 0.72, 0.72));
+    s.path(s.rectD(0.24, 0.24, 0.52, 0.52), `fill="${s.ink}" fill-opacity="0.12" ${s.thin()}`);
+    s.line(s.poly([[0.24, 0.5], [0.76, 0.5]], false), true);
+  }),
+  'chest-full': draw((s) => {
+    // couvercle ouvert, rabattu contre le mur ; coffre plein de pièces
+    s.path(s.rectD(0.12, 0.06, 0.76, 0.16));
+    s.path(s.rectD(0.12, 0.26, 0.76, 0.6));
+    s.path(s.rectD(0.2, 0.34, 0.6, 0.44), `fill="${s.ink}" fill-opacity="0.2" ${s.thin()}`);
+    for (const [u, v] of [[0.32, 0.46], [0.5, 0.44], [0.68, 0.46], [0.4, 0.64], [0.6, 0.64]] as const) s.circle(u, v, 0.09, s.thin());
+  }),
+  'chest-remnant': draw((s) => {
+    s.path(s.rectD(0.12, 0.06, 0.76, 0.16));
+    s.path(s.rectD(0.12, 0.26, 0.76, 0.6));
+    s.path(s.rectD(0.2, 0.34, 0.6, 0.44), `fill="${s.ink}" fill-opacity="0.12" ${s.thin()}`);
+    s.circle(0.62, 0.66, 0.07, s.thin());
+  }),
+  'urn-full': draw((s) => {
+    s.circle(0.5, 0.5, 0.27);
+    s.circle(0.5, 0.5, 0.17, s.thin());
+    s.dot(0.5, 0.5, 0.06);
+  }),
+  'urn-remnant': draw((s) => {
+    s.circle(0.5, 0.5, 0.27);
+    s.circle(0.5, 0.5, 0.17, `fill="${s.ink}" fill-opacity="0.4" ${s.thin()}`);
+    s.line(s.poly([[0.68, 0.32], [0.74, 0.42], [0.7, 0.5]], false), true);
+  }),
   'weapon-rack': draw((s) => {
     s.path(s.rectD(0.1, 0.16, 1.8, 0.18));
     // épée
@@ -445,7 +540,7 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     }
     s.circle(0.5, 0.5, 0.31);
     s.circle(0.5, 0.5, 0.22, `fill="${s.ink}" fill-opacity="0.2" ${s.thin()}`);
-    flame(s, 0.5, 0.5, 0.17);
+    if (s.lit) flame(s, 0.5, 0.5, 0.17);
   }),
   desk: draw((s) => {
     s.path(s.rectD(0.1, 0.14, 1.8, 0.56));
@@ -552,7 +647,7 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     for (let i = 0; i < 9; i++) s.circle(...polar(0.5, 0.5, 0.35, (i / 9) * 2 * Math.PI), 0.08);
     s.path(s.poly(turnedRect(0.5, 0.5, 0.42, 0.09, 0.6)));
     s.path(s.poly(turnedRect(0.5, 0.5, 0.42, 0.09, -0.6)));
-    flame(s, 0.5, 0.5, 0.15);
+    if (s.lit) flame(s, 0.5, 0.5, 0.15);
   }),
   cage: draw((s) => {
     s.circle(0.5, 0.5, 0.4, `fill="${s.ink}" fill-opacity="0.08" stroke-width="${f(s.sw * 1.3)}"`);

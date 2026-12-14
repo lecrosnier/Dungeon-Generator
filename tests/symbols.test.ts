@@ -89,3 +89,58 @@ describe('objets de l\'étape 5b', () => {
     }
   });
 });
+
+describe('stocks pleins, restes et éclairage éteint (lieux et états)', () => {
+  const VARIANTS = Object.keys(PROP_FOOTPRINT).filter((id) => /-(full|remnant)$/.test(id));
+
+  test('symboles : 4 styles, 4 rotations, nombres à 2 décimales, dans l\'empreinte', () => {
+    expect(VARIANTS).toContain('ore-full');
+    expect(VARIANTS).toContain('ore-remnant');
+    const X = 3, Y = 4;
+    for (const id of VARIANTS) {
+      const fp = PROP_FOOTPRINT[id]!;
+      const draw = SYMBOLS[id];
+      expect(draw, id).toBeTypeOf('function');
+      for (const styleId of STYLE_IDS) {
+        const style = getStyle(styleId);
+        for (const rot of [0, 90, 180, 270] as const) {
+          const [w, h] = rot % 180 === 0 ? [fp.w, fp.h] : [fp.h, fp.w];
+          const rng = style.wall.jitter > 0 ? new Rng(`${id}-${rot}`) : null;
+          const svg = draw!({ prop: id, x: X, y: Y, w, h, rot, roomId: 0 }, style.palette.ink, style.palette.paper, style.decorStroke, rng);
+          const tag = `${id} ${styleId} ${rot}`;
+          expect(svg, tag).toMatch(/^<g [^>]*>.*<\/g>$/);
+          expect(svg, tag).not.toContain('NaN');
+          expect(svg, tag).not.toMatch(/\d\.\d{3}/);
+          const b = bbox(svg);
+          expect(b.x0, tag).toBeGreaterThanOrEqual(X - 0.05);
+          expect(b.y0, tag).toBeGreaterThanOrEqual(Y - 0.05);
+          expect(b.x1, tag).toBeLessThanOrEqual(X + w + 0.05);
+          expect(b.y1, tag).toBeLessThanOrEqual(Y + h + 0.05);
+        }
+      }
+    }
+  });
+
+  test('éclairage éteint : même symbole sans flamme ; allumé par défaut', () => {
+    for (const styleId of STYLE_IDS) {
+      const style = getStyle(styleId);
+      for (const id of ['brazier', 'firepit']) {
+        const p = { prop: id, x: 3, y: 4, w: 1, h: 1, rot: 0 as const, roomId: 0 };
+        const rng = () => (style.wall.jitter > 0 ? new Rng(id) : null);
+        const args = [style.palette.ink, style.palette.paper, style.decorStroke] as const;
+        const lit = SYMBOLS[id]!({ ...p, lit: true }, ...args, rng());
+        const dflt = SYMBOLS[id]!(p, ...args, rng());
+        const unlit = SYMBOLS[id]!({ ...p, lit: false }, ...args, rng());
+        expect(lit, `${id} ${styleId}`).toBe(dflt);
+        expect(unlit, `${id} ${styleId}`).not.toBe(lit);
+        // la flamme est le seul tracé à l'encre à 0.55 d'opacité
+        expect(lit).toContain('fill-opacity="0.55"');
+        expect(unlit).not.toContain('fill-opacity="0.55"');
+        expect(lit.startsWith(unlit.slice(0, unlit.length - 4))).toBe(true);
+      }
+      const c = { prop: 'candles', x: 3, y: 4, w: 1, h: 1, rot: 0 as const, roomId: 0 };
+      expect(SYMBOLS.candles!({ ...c, lit: false }, style.palette.ink, style.palette.paper, style.decorStroke, null))
+        .not.toBe(SYMBOLS.candles!(c, style.palette.ink, style.palette.paper, style.decorStroke, null));
+    }
+  });
+});

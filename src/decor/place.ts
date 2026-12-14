@@ -6,6 +6,8 @@ import { buildGeometry } from '../render/geometry';
 import { pillarCenters } from '../render/parts/pillars';
 import { labelCells } from './label';
 import { floorOwners, openingsOf } from './openings';
+import type { StateId } from './ids';
+import { PROP_TAG } from './tags';
 import type { PropId, RecipeItem, Theme } from './types';
 
 /**
@@ -31,6 +33,8 @@ export interface PlacedProp {
   roomId: number;
   /** État À l'abandon : objet renversé, tourné de `tilt` degrés (sens horaire) autour du centre de l'empreinte. */
   tilt?: number;
+  /** Éclairage (étiquette `light`) : allumé (avec sa flamme) ou éteint ; non défini, il est allumé. */
+  lit?: boolean;
 }
 
 /**
@@ -99,6 +103,21 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   tree: { w: 1, h: 1 },
   fountain: { w: 2, h: 2, smaller: 'urn' },
   'round-table': { w: 3, h: 3, smaller: 'table' },
+  // stocks pleins et restes (spec lieux et états §11 point 6), à l'empreinte de l'objet
+  'barrel-full': { w: 1, h: 1 },
+  'barrel-remnant': { w: 1, h: 1 },
+  'chest-full': { w: 1, h: 1 },
+  'chest-remnant': { w: 1, h: 1 },
+  'coin-pile-full': { w: 1, h: 1 },
+  'coin-pile-remnant': { w: 1, h: 1 },
+  'coins-full': { w: 2, h: 2 },
+  'coins-remnant': { w: 2, h: 2 },
+  'crate-full': { w: 1, h: 1 },
+  'crate-remnant': { w: 1, h: 1 },
+  'ore-full': { w: 1, h: 1 },
+  'ore-remnant': { w: 1, h: 1 },
+  'urn-full': { w: 1, h: 1 },
+  'urn-remnant': { w: 1, h: 1 },
 };
 
 /**
@@ -408,6 +427,37 @@ export class RoomPlacer {
   }
 }
 
+/** Stocks pleins (spec lieux et états §11 point 6) : fourchettes des objets « stock » multipliées par 1,5. */
+const FULL_STOCK = 1.5;
+/** Occupé : nombre d'exemplaires d'un élément `fill` du mobilier repoussé contre les murs. */
+const PUSHED_FILL = [2, 4] as const;
+
+/**
+ * Recette d'une fonction modifiée par l'état (spec lieux et états §7 et §11 point 6), avant la pose :
+ * - En activité : les fourchettes `count` des objets « stock » sont multipliées par 1,5, arrondies au-dessus
+ *   (le nombre de tirages ne change pas) ;
+ * - À l'abandon : les rangées `wall-row` sont posées en désordre, par la règle `wall` (spec style symétrique §6 ter) ;
+ * - Occupé : le mobilier est repoussé contre les murs (règle `wall`) ; un élément `fill` devient `PUSHED_FILL`
+ *   exemplaires.
+ * Sans état, la recette est rendue telle quelle.
+ */
+export function stateRecipe(recipe: readonly RecipeItem[], state?: StateId): readonly RecipeItem[] {
+  switch (state) {
+    case 'active':
+      return recipe.map((item) => (PROP_TAG[item.prop] === 'stock' && item.count !== 'fill'
+        ? { ...item, count: [Math.ceil(item.count[0] * FULL_STOCK), Math.ceil(item.count[1] * FULL_STOCK)] as const }
+        : item));
+    case 'ruined':
+      return recipe.map((item) => (item.rule === 'wall-row' ? { ...item, rule: 'wall' as const } : item));
+    case 'occupied':
+      // un remplissage (bancs du temple) repoussé contre les murs ne garde que quelques exemplaires
+      return recipe.map((item) => (PROP_TAG[item.prop] !== 'furniture' || item.rule === 'wall' ? item
+        : { ...item, rule: 'wall' as const, count: item.count === 'fill' ? PUSHED_FILL : item.count }));
+    default:
+      return recipe;
+  }
+}
+
 const mod = (a: number, m: number): number => ((a % m) + m) % m;
 /** Au moins une case libre entre les deux empreintes (diagonales comprises). */
 const apart = (a: Rect, b: Rect): boolean => a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y;
@@ -419,7 +469,7 @@ const apart = (a: Rect, b: Rect): boolean => a.x + a.w < b.x || b.x + b.w < a.x 
  * première se pose aussi sur sa grille (pas de l'empreinte plus une case), d'où des rangées au plus près du
  * centre. Une copie en variante `smaller` ou dans l'autre rotation est seulement espacée, pas alignée.
  */
-function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () => boolean, spaced = false): void {
+export function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () => boolean, spaced = false): void {
   if (item.rule === 'row') {
     let prop: PropId | undefined = item.prop;
     while (prop !== undefined && placer.placeRows(prop, n, allowed) === 0) prop = PROP_FOOTPRINT[prop]!.smaller;
@@ -462,8 +512,7 @@ function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () 
  * murs. Si la recette n'a rien posé, ses éléments sont réessayés un par un sans limite de densité jusqu'à en
  * poser un. Une empreinte qui ne tient pas est remplacée par sa variante `smaller`, sinon omise. `partial` :
  * cases partielles du niveau (`buildGeometry(level).partialCells`), à passer si on les a déjà ; calculées sinon.
- * `messy` (état À l'abandon, spec style symétrique §6 ter) : les éléments `wall-row` sont posés en désordre, par
- * la règle `wall`.
+ * `state` : modificateurs de l'état (`stateRecipe`) ; non défini, la recette est posée telle quelle.
  */
 export function placeDecor(
   level: Level,
@@ -473,7 +522,7 @@ export function placeDecor(
   water: ReadonlySet<string>,
   seed: string,
   partial?: ReadonlySet<string>,
-  messy = false,
+  state?: StateId,
 ): PlacedProp[] {
   const decor = new Rng(seed).fork('decor');
   let owners: Map<string, number> | null = null;
@@ -488,7 +537,7 @@ export function placeDecor(
     const dense = () => placer.covered >= DECOR_DENSITY * placer.freeCount;
     // très grandes salles : facteur de taille ; k = 1 sous 80 cases libres, sans aucun tirage de plus
     const k = Math.max(1, Math.floor(placer.freeCount / CELLS_PER_FACTOR));
-    const recipe = messy ? fn.recipe.map((item) => (item.rule === 'wall-row' ? { ...item, rule: 'wall' as const } : item)) : fn.recipe;
+    const recipe = stateRecipe(fn.recipe, state);
     for (const item of recipe) {
       const fill = item.count === 'fill';
       const base = item.count === 'fill' ? Infinity : rng.int(item.count[0], item.count[1]);
@@ -502,8 +551,9 @@ export function placeDecor(
       const left = n - (placer.out.length - before);
       if (item.rule === 'corner' && k >= 2 && left > 0) placeItem(placer, { ...item, rule: 'wall' }, left, allowed);
     }
-    // au moins un objet par salle : sans limite de densité, un élément après l'autre jusqu'à en poser un
-    for (const item of recipe) {
+    // au moins un objet par salle : sans limite de densité, un élément après l'autre jusqu'à en poser un ; les
+    // éléments dont l'état a changé la règle sont réessayés avec leur règle d'origine
+    for (const item of recipe === fn.recipe ? recipe : [...recipe, ...fn.recipe]) {
       if (placer.out.length > 0) break;
       placer.countsCover = item.count !== 'fill';
       placeItem(placer, item, 1, () => true);
