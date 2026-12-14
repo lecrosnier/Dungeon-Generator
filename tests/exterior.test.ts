@@ -157,7 +157,7 @@ describe('sol extérieur', () => {
         for (const [i, a] of lay.trees.entries()) {
           for (const b of lay.trees.slice(i + 1)) {
             const gap = Math.max(b.x - (a.x + a.size), a.x - (b.x + b.size), b.y - (a.y + a.size), a.y - (b.y + b.size));
-            expect(gap, `${seed} ${environment} arbres ${pointKey(a)} ${pointKey(b)}`).toBeGreaterThanOrEqual(1);
+            expect(gap, `${seed} ${environment} arbres ${pointKey(a)} ${pointKey(b)}`).toBeGreaterThanOrEqual(2);
           }
         }
         if (environment !== 'dirt') {
