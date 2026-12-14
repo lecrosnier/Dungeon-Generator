@@ -1,5 +1,6 @@
 import type { Rect } from '../core/geometry';
 import { buildGeometry } from '../render/geometry';
+import { frameMargin } from '../render/parts/exterior';
 import { renderLevel } from '../render/svg';
 import type { ExportContext } from './pdf';
 
@@ -45,7 +46,8 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 /** PNG du cadre complet, fond blanc, police des numéros embarquée. */
 export async function exportPng(ctx: ExportContext, o: { pxPerCell: number; grid: boolean }): Promise<Blob> {
   const { level, params, render, retouches } = ctx;
-  const size = pngSize(buildGeometry(level).frame, o.pxPerCell);
+  // cadre élargi pour le sol extérieur d'un bâtiment, comme le rendu
+  const size = pngSize(buildGeometry(level, undefined, frameMargin(level, render)).frame, o.pxPerCell);
   checkPngSize(size);
   const options = o.grid ? render : { ...render, grid: 'none' as const };
   const svg = renderLevel(level, params.seed, options, { pxPerCell: o.pxPerCell, embedFont: true, retouches });

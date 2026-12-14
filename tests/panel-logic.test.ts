@@ -36,3 +36,16 @@ test('panneau : menus Thème et État, lus et écrits avec le rendu', async () =
   expect(renderFromControls(c)).toEqual(r);
   expect(renderFromControls({ ...c, theme: 'none', state: 'classic' })).toEqual({ ...r, theme: 'none', state: 'classic' });
 });
+
+test('panneau : menu Environnement, lu et écrit avec le rendu (style symétrique §6 bis)', async () => {
+  const { renderFromControls, renderToControls } = await import('../src/ui/panel');
+  const { ENVIRONMENTS, normalizeRender } = await import('../src/render/options');
+  const { t } = await import('../src/i18n');
+  expect(ENVIRONMENTS.map((k) => t(`option.environment.${k}`))).toEqual(['Souterrain', 'Herbe', 'Dallage', 'Terre battue']);
+  for (const environment of ENVIRONMENTS) {
+    const r = normalizeRender({ environment });
+    expect(renderToControls(r).environment).toBe(environment);
+    expect(renderFromControls(renderToControls(r))).toEqual(r);
+  }
+  expect(renderFromControls({ ...renderToControls(normalizeRender({})), environment: 'lave' }).environment).toBe('underground');
+});

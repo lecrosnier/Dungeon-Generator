@@ -3,7 +3,7 @@ import { maxCorridors, normalizeParams } from '../core/params';
 import { STATE_IDS, THEME_IDS, type StateId, type ThemeId } from '../decor/ids';
 import { t, type MessageKey } from '../i18n';
 import {
-  STYLE_IDS, ZONE_BOUNDS, normalizeRender, type GridKind, type GridLine, type RenderOptions, type StyleId, type ZoneBounds,
+  ENVIRONMENTS, STYLE_IDS, ZONE_BOUNDS, normalizeRender, type Environment, type GridKind, type GridLine, type RenderOptions, type StyleId, type ZoneBounds,
 } from '../render/options';
 import { resolveSeed } from './app';
 import { DOOR_MIX_KEYS, doorMixCaps } from './doorMix';
@@ -39,6 +39,7 @@ export interface RenderControls {
   zoneBounds: string;
   theme: string;
   state: string;
+  environment: string;
 }
 
 /** Options de rendu lues des contrôles ; une valeur inconnue revient à sa valeur par défaut. */
@@ -51,12 +52,13 @@ export function renderFromControls(c: RenderControls): RenderOptions {
     zoneBounds: c.zoneBounds as ZoneBounds,
     theme: c.theme as ThemeId,
     state: c.state as StateId,
+    environment: c.environment as Environment,
   });
 }
 
 /** Valeurs à montrer dans les contrôles pour des options de rendu. */
 export function renderToControls(r: RenderOptions): RenderControls {
-  return { style: r.style, rockTone: r.rockTone, grid: r.grid, gridLine: r.gridLine, zoneBounds: r.zoneBounds, theme: r.theme, state: r.state };
+  return { style: r.style, rockTone: r.rockTone, grid: r.grid, gridLine: r.gridLine, zoneBounds: r.zoneBounds, theme: r.theme, state: r.state, environment: r.environment };
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}): HTMLElementTagNameMap[K] {
@@ -110,6 +112,8 @@ export function mountPanel(
   const zoneBounds = select(ZONE_BOUNDS, 'zoneBounds.');
   const theme = select(PANEL_THEMES, 'theme.');
   const state = select(PANEL_STATES, 'state.');
+  // Environnement : plans symétriques seulement (grisé sinon ; spec style symétrique §6 bis)
+  const environment = select(ENVIRONMENTS, 'environment.');
 
   const readRender = (): RenderOptions => renderFromControls({
     style: style.value,
@@ -119,6 +123,7 @@ export function mountPanel(
     zoneBounds: zoneBounds.value,
     theme: theme.value,
     state: state.value,
+    environment: environment.value,
   });
   const syncRender = (r: RenderOptions): void => {
     const c = renderToControls(r);
@@ -130,6 +135,7 @@ export function mountPanel(
     zoneBounds.value = c.zoneBounds;
     theme.value = c.theme;
     state.value = c.state;
+    environment.value = c.environment;
   };
 
   // Dernier nombre de salles rondes imposé (null : jamais) et nombre de rondes du plan affiché (montré grisé
@@ -194,6 +200,7 @@ export function mountPanel(
     p.roundRooms !== 'auto' ? String(p.roundRooms) : roundCount === null ? '' : String(roundCount);
 
   const sync = (p: GenerationParams): void => {
+    environment.disabled = !p.symmetric;
     shapes.value = p.roomShapes;
     passage.value = String(p.passageDoors);
     passageValue.textContent = t('format.percent', { value: p.passageDoors });
@@ -273,7 +280,7 @@ export function mountPanel(
   });
 
   // rendu seul (thème et état compris, 5a §9) : le plan n'est pas régénéré (`computeView` garde le même plan)
-  for (const c of [style, rock, grid, gridLine, zoneBounds, theme, state]) {
+  for (const c of [style, rock, grid, gridLine, zoneBounds, theme, state, environment]) {
     c.addEventListener('change', () => {
       const r = readRender();
       syncRender(r);
@@ -329,6 +336,7 @@ export function mountPanel(
     field(t('label.zoneBounds'), zoneBounds),
     field(t('label.theme'), theme),
     field(t('label.state'), state),
+    field(t('label.environment'), environment),
   );
   sync(initial.params);
   syncRender(initial.render);
