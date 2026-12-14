@@ -40,15 +40,17 @@ test('panneau : menus Thème et État, lus et écrits avec le rendu', async () =
   const { normalizeRender } = await import('../src/render/options');
   const { t } = await import('../src/i18n');
   expect(PANEL_THEMES).toEqual(['none', 'castle', 'crypt', 'sewer', 'cave', 'temple', 'dwarf', 'goblin', 'dragon', 'wizard', 'mine', 'elven']);
-  expect(PANEL_STATES).toEqual(['classic', 'bare', 'ruined', 'webs']);
-  expect(PANEL_THEMES.map((k) => t(`option.theme.${k}`))).toEqual(['Aucun', 'Château', 'Crypte', 'Égouts inondés', 'Caverne', 'Temple abandonné', 'Forteresse naine', 'Repaire gobelin', 'Antre de dragon', 'Tour de sorcier', 'Mine abandonnée', 'Ruines elfiques']);
-  expect(PANEL_STATES.map((k) => t(`option.state.${k}`))).toEqual(['Classique', 'Épuré', "À l'abandon", "Toiles d'araignées"]);
+  expect(PANEL_STATES).toEqual(['active', 'ruined', 'webs', 'flooded', 'occupied']);
+  expect(PANEL_THEMES.map((k) => t(`option.theme.${k}`))).toEqual(['Aucun', 'Château', 'Crypte', 'Égouts', 'Caverne', 'Temple', 'Forteresse naine', 'Repaire gobelin', 'Antre de dragon', 'Tour de sorcier', 'Mine', 'Demeure elfique']);
+  expect(PANEL_STATES.map((k) => t(`option.state.${k}`))).toEqual(['En activité', "À l'abandon", 'Envahi par les araignées', 'Inondé', 'Occupé par des monstres']);
   const r = normalizeRender({ style: 'plain', theme: 'sewer', state: 'webs' });
   const c = renderToControls(r);
   expect(c.theme).toBe('sewer');
   expect(c.state).toBe('webs');
   expect(renderFromControls(c)).toEqual(r);
-  expect(renderFromControls({ ...c, theme: 'none', state: 'classic' })).toEqual({ ...r, theme: 'none', state: 'classic' });
+  expect(c.decor).toBe(true);
+  expect(renderFromControls({ ...c, decor: false }).decor).toBe(false);
+  expect(renderFromControls({ ...c, theme: 'none', state: 'active' })).toEqual({ ...r, theme: 'none', state: 'active' });
 });
 
 test('panneau : menu Environnement, lu et écrit avec le rendu (style symétrique §6 bis)', async () => {

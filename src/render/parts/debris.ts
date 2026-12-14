@@ -44,7 +44,7 @@ export function debrisSvg(level: Level, geom: RenderGeometry, rng: Rng, ink: str
   return `<g class="debris" fill="none" stroke="${ink}" stroke-width="0.045">${parts.join('')}</g>`;
 }
 
-/** Multiplicateur des débris selon l'état (spec §6.3) : 2 à l'abandon, 1 sinon (Épuré n'en dessine aucun). */
+/** Multiplicateur des débris selon l'état (spec §6.3) : 2 à l'abandon, 1 sinon (sans décor, aucun). */
 export function debrisFactor(state: StateId): number {
   return state === 'ruined' ? 2 : 1;
 }

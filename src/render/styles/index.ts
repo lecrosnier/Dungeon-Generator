@@ -31,7 +31,7 @@ export interface RenderStyle {
   decorStroke: number;
   /** Calques sous le sol (roche grisée, hachures, aplats…). */
   layers(ctx: StyleContext): string;
-  /** Dessiné après la grille, avant les murs (débris) ; lit `options.state` (rien en Épuré). */
+  /** Dessiné après la grille, avant les murs (débris) ; lit `options.state` (rien sans décor). */
   overlay?(ctx: StyleContext): string;
 }
 

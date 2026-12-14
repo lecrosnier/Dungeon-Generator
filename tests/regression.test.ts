@@ -140,10 +140,10 @@ test('empreintes des pages de salle (masquées ou non) et du rendu masqué', () 
 });
 
 // 5a : avec Thème = Aucun et État = Classique, le rendu ne change pas (empreintes figées avant le décor).
-test('5a : none+classic inchangé', () => {
+test('5a : none+active inchangé', () => {
   const prints = ['a', 'b', 'c', 'grand', 'centre'].flatMap((seed) => {
     const level = generate(normalizeParams({ seed, roomCount: 16, roomShapes: 'mixed' })).levels[0]!;
-    return STYLE_IDS.map((style) => `${seed}/${style} ${fp(renderLevel(level, seed, normalizeRender({ style, theme: 'none', state: 'classic' }), { retouches: { pillars: level.rooms.map((r) => r.id), doors: new Map(), functions: new Map() } }))}`);
+    return STYLE_IDS.map((style) => `${seed}/${style} ${fp(renderLevel(level, seed, normalizeRender({ style, theme: 'none', state: 'active' }), { retouches: { pillars: level.rooms.map((r) => r.id), doors: new Map(), functions: new Map() } }))}`);
   });
   expect(prints).toMatchInlineSnapshot(`
     [
@@ -188,7 +188,7 @@ test('5b : rendu des thèmes de 5a inchangé', () => {
   const prints = ['a', 'theme'].flatMap((seed) => {
     const level = generate(normalizeParams({ seed, roomCount: 12, roomShapes: 'varied' })).levels[0]!;
     return (['crypt', 'dwarf', 'sewer', 'dragon'] as const).flatMap((theme) =>
-      (['ink-woven', 'plain'] as const).map((style) => `${seed}/${theme}/${style} ${fp(renderLevel(level, seed, normalizeRender({ style, theme, state: 'classic' })))}`));
+      (['ink-woven', 'plain'] as const).map((style) => `${seed}/${theme}/${style} ${fp(renderLevel(level, seed, normalizeRender({ style, theme, state: 'active' })))}`));
   });
   expect(prints).toMatchInlineSnapshot(`
     [

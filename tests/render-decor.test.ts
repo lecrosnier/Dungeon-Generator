@@ -46,15 +46,19 @@ test('ordre de dessin : limites de zone, eau, débris, piliers, décor, barricad
   expect(at('class="decor"')).toBeLessThan(at('class="walls"'));
 });
 
-test('Épuré : ni débris, ni décor, ni eau', () => {
+test('Décor décoché : ni débris, ni objets, ni toiles ; l\'eau du lieu reste', () => {
   for (const theme of ['none', ...THEME_IDS] as const) {
-    const svg = render({ theme, state: 'bare', style: 'ink-woven' });
-    expect(svg).not.toContain('class="debris"');
-    expect(svg).not.toContain('class="decor"');
-    expect(svg).not.toContain('class="water"');
+    for (const state of ['active', 'ruined', 'webs'] as const) {
+      const svg = render({ theme, state, decor: false, style: 'ink-woven' });
+      expect(svg).not.toContain('class="debris"');
+      expect(svg).not.toContain('class="decor"');
+      expect(svg).not.toContain('class="webs"');
+    }
+    if (theme === 'none') expect(render({ theme, decor: false })).not.toContain('class="water"');
   }
-  expect(render({ state: 'bare', style: 'ink-chaotic' })).not.toContain('class="debris"');
-  expect(render({ state: 'classic', style: 'ink-woven' })).toContain('class="debris"');
+  expect(['sewer', 'cave', 'elven'].some((theme) => render({ theme: theme as 'sewer', decor: false }).includes('class="water"'))).toBe(true);
+  expect(render({ decor: false, style: 'ink-chaotic' })).not.toContain('class="debris"');
+  expect(render({ state: 'active', style: 'ink-woven' })).toContain('class="debris"');
 });
 
 test('À l\'abandon : débris deux fois plus nombreux (environ)', () => {
@@ -62,9 +66,9 @@ test('À l\'abandon : débris deux fois plus nombreux (environ)', () => {
     const debris = /<g class="debris"[^>]*>(.*?)<\/g>/.exec(render({ state, style: 'ink-woven' }))![1]!;
     return (debris.match(/<circle/g) ?? []).length;
   };
-  const classic = count('classic'), ruined = count('ruined');
-  expect(ruined).toBeGreaterThan(classic * 1.6);
-  expect(ruined).toBeLessThan(classic * 2.4);
+  const active = count('active'), ruined = count('ruined');
+  expect(ruined).toBeGreaterThan(active * 1.6);
+  expect(ruined).toBeLessThan(active * 2.4);
 });
 
 test('décor et eau découpés au sol ; aucun objet hors d\'une case de sol', () => {
@@ -84,7 +88,7 @@ test('décor et eau découpés au sol ; aucun objet hors d\'une case de sol', ()
 
 test('tirages isolés : sans décor ni eau, le SVG est celui de Thème = Aucun', () => {
   for (const style of STYLE_IDS) {
-    for (const state of ['classic', 'ruined', 'webs'] as const) {
+    for (const state of ['active', 'ruined', 'webs'] as const) {
       // sans thème, À l'abandon et Toiles dessinent déjà leurs gravats et leurs toiles (spec §6.3)
       const none = withoutDecor(render({ style, state, theme: 'none' }));
       for (const theme of THEME_IDS) expect(withoutDecor(render({ style, state, theme })), `${style}/${state}/${theme}`).toBe(none);
@@ -156,11 +160,11 @@ describe('états À l\'abandon et Toiles d\'araignées', () => {
     const { props } = layout('dwarf', 'ruined');
     expect(props.some((p) => p.tilt !== undefined && p.tilt !== 0)).toBe(true);
     expect(props.some((p) => p.prop === 'rubble')).toBe(true);
-    const classic = layout('dwarf', 'classic').props;
+    const active = layout('dwarf', 'active').props;
     // environ un objet sur cinq touché : les autres sont inchangés
-    const same = props.filter((p) => p.prop !== 'rubble' && p.tilt === undefined && classic.some((c) => JSON.stringify(c) === JSON.stringify(p)));
-    expect(same.length).toBeGreaterThan(classic.length * 0.6);
-    expect(same.length).toBeLessThan(classic.length);
+    const same = props.filter((p) => p.prop !== 'rubble' && p.tilt === undefined && active.some((c) => JSON.stringify(c) === JSON.stringify(p)));
+    expect(same.length).toBeGreaterThan(active.length * 0.6);
+    expect(same.length).toBeLessThan(active.length);
     expect(render12({ theme: 'dwarf', state: 'ruined' })).toMatch(/<g transform="rotate\(-?\d+(\.\d+)? [\d.]+ [\d.]+\)">/);
   });
 
@@ -190,8 +194,8 @@ describe('états À l\'abandon et Toiles d\'araignées', () => {
     expect(svg).toContain('<g class="webs" clip-path="url(#decor-clip)"');
     expect(svg.indexOf('class="webs"')).toBeLessThan(svg.indexOf('class="decor"'));
     expect(svg.indexOf('class="decor"')).toBeLessThan(svg.indexOf('class="walls"'));
-    expect(render12({ theme: 'crypt', state: 'classic' })).not.toContain('class="webs"');
-    expect(layout('crypt', 'classic').webs).toBeNull();
+    expect(render12({ theme: 'crypt', state: 'active' })).not.toContain('class="webs"');
+    expect(layout('crypt', 'active').webs).toBeNull();
   });
 
   test('Thème = Aucun : gravats et toiles sur le plan nu, sans objet', () => {
@@ -211,6 +215,6 @@ describe('états À l\'abandon et Toiles d\'araignées', () => {
     for (const state of ['ruined', 'webs'] as const) {
       for (const theme of ['none', ...THEME_IDS] as const) expect(render12({ theme, state })).toBe(render12({ theme, state }));
     }
-    expect(layout('dwarf', 'webs').props).toEqual(layout('dwarf', 'classic').props);
+    expect(layout('dwarf', 'webs').props).toEqual(layout('dwarf', 'active').props);
   });
 });

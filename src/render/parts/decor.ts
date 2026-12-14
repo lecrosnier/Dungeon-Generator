@@ -33,7 +33,7 @@ const BLEED = 0.03;
 
 /**
  * Objets posés, cases d'eau et toiles du niveau, avant dessin (spec §6.3). Tout est vide avec
- * Thème = Aucun et État = Classique (aucun tirage), et avec État = Épuré. Sans thème, À l'abandon et Toiles
+ * Thème = Aucun et État = En activité (aucun tirage), et avec Décor décoché (sauf l'eau du lieu). Sans thème, À l'abandon et Toiles
  * ajoutent leurs gravats ou leurs toiles au plan nu. À l'abandon, les rangées (`wall-row`) sont posées en désordre
  * (règle `wall`), puis les objets du thème sont renversés ou cassés
  * (`ruinProps`), puis les gravats (`prop: 'rubble'`, dans `props`) se posent autour. Le décor se calcule
@@ -47,8 +47,10 @@ export function decorLayout(
   seed: string,
   ctx: DecorContext,
 ): { props: PlacedProp[]; water: Set<string>; webs: WebLayout | null } {
-  const { theme: themeId, state } = options;
-  if (state === 'bare' || (themeId === 'none' && state === 'classic')) return { props: [], water: new Set(), webs: null };
+  const { theme: themeId, decor } = options;
+  // décor décoché : aucun objet, aucune toile, aucun effet d'état ; l'eau propre au lieu est gardée
+  const state = decor ? options.state : 'active';
+  if (themeId === 'none' && (state === 'active' || state === 'flooded' || state === 'occupied')) return { props: [], water: new Set(), webs: null };
   // sans filtre, la géométrie du rendu est celle du niveau entier : ses cases partielles servent telles quelles ;
   // avec un filtre, on les recalcule sur le niveau entier
   const partial = ctx.floorFilter
@@ -61,7 +63,7 @@ export function decorLayout(
     const functions = assignFunctions(level, theme, seed, ctx.functionOverrides);
     water = waterCells(level, theme, functions, seed);
     // À l'abandon : rangées (lits, cercueils) en désordre (spec style symétrique §6 ter)
-    props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state === 'ruined');
+    if (decor) props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state === 'ruined');
   }
   if (state === 'ruined') {
     props = ruinProps(props, seed);
@@ -95,7 +97,7 @@ function wavesD(rng: Rng, x: number, y: number): string {
  * `<g class="webs">` (nappes, orbe du repaire, cocons), puis objets et gravats `<g class="decor">` (les renversés
  * tournés de `tilt` autour de leur centre) : les toiles passent sous les objets. Chacun est découpé au sol par
  * le même `clipPath`, défini avec la première des deux chaînes non vides. Les deux sont vides avec
- * Thème = Aucun et État = Classique, ou État = Épuré. Tirages : vaguelettes sur
+ * Thème = Aucun et État = En activité, ou Décor décoché. Tirages : vaguelettes sur
  * `fork('decor').fork('water').fork('wave-<x,y>')`, décalage à main levée des styles encrés sur
  * `fork('decor').fork('room-<id>').fork('ink-<x,y>')` (coin de l'objet), toiles sur `fork('decor').fork('webs')`
  * (`webLayout`) ; aucun flux existant n'est touché, et un filtre ne change le dessin d'aucun objet ni d'aucune
