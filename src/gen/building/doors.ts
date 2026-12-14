@@ -11,11 +11,16 @@ export const SMALL_AREA = 16;
 const DOOR_GAP = 2;
 /** Arbres d'accès essayés (flux distincts) avant de relâcher l'écart entre portes. */
 const TREE_TRIES = 8;
+/** Cour d'un U (spec §6 ter) : probabilité d'une paire de portes vers les ailes, prise sur le budget de boucles. */
+const COURT_DOOR_PROBABILITY = 0.5;
 
-/** Morceau du plan complet : pièce, galerie ou vide, avec sa position par rapport à l'axe. */
+/**
+ * Morceau du plan complet : pièce, galerie, cour d'un U (salle d'entrée, spec §6 ter) ou vide, avec sa position
+ * par rapport à l'axe.
+ */
 export interface Part {
   rect: Rect;
-  kind: 'room' | 'gallery' | 'void';
+  kind: 'room' | 'gallery' | 'court' | 'void';
   big?: true;
   /** Indice du reflet (lui-même pour une pièce sur l'axe). */
   twin: number;
@@ -44,13 +49,15 @@ export interface Link { a: number; b: number; door: DraftDoor; isLoop: boolean }
 /**
  * Portes possibles de la moitié gauche et de l'axe (le reste suit par reflet) : case de mur entre deux morceaux,
  * de part et d'autre, ses deux autres voisines en mur. Une porte est « bonne » hors de tout croisement de murs
- * et loin de la porte d'entrée ; `adj` : voisins par une bonne porte.
+ * et loin de la porte d'entrée ; `adj` : voisins par une bonne porte. Les portes entre la cour d'un U et une
+ * pièce d'aile (`courtSide`) restent à part : jamais dans l'arbre d'accès, seulement en option (spec §6 ter).
  */
 export interface DoorGraph {
   parts: readonly Part[];
   X: number;
   byPart: Map<number, Candidate[]>;
   adj: Map<number, Set<number>>;
+  courtSide: Candidate[];
 }
 
 export function doorGraph(parts: readonly Part[], X: number, entrance: Point): DoorGraph {
@@ -81,12 +88,15 @@ export function doorGraph(parts: readonly Part[], X: number, entrance: Point): D
   parts.forEach((p, i) => { if (p.shape) slots.set(i, new Set(shapeDoorSlots(axisShape(p.shape, p.rect)).map((d) => pointKey(d.at)))); });
   const byPart = new Map<number, Candidate[]>();
   const adj = new Map<number, Set<number>>();
+  const courtSide: Candidate[] = [];
+  const isCourt = (i: number) => parts[i]!.kind === 'court';
   const push = (a: number, b: number, door: DraftDoor) => {
     if (!left(a) || !left(b) || door.at.x > X) return;
     if ([a, b].some((i) => slots.has(i) && !slots.get(i)!.has(pointKey(door.at)))) return;
     // Entre deux pièces de l'axe, la porte est sur l'axe : elle est son propre reflet.
     if (onAxis(a) && onAxis(b) && door.at.x !== X) return;
     const c: Candidate = { a, b, door, good: !againstJunction(door) && !tooClose(door.at, [entrance], X) };
+    if ((isCourt(a) && !onAxis(b)) || (isCourt(b) && !onAxis(a))) { courtSide.push(c); return; }
     for (const i of [a, b]) (byPart.get(i) ?? byPart.set(i, []).get(i)!).push(c);
     if (c.good) {
       (adj.get(a) ?? adj.set(a, new Set()).get(a)!).add(b);
@@ -107,7 +117,7 @@ export function doorGraph(parts: readonly Part[], X: number, entrance: Point): D
       }
     }
   }
-  return { parts, X, byPart, adj };
+  return { parts, X, byPart, adj, courtSide };
 }
 
 /**
@@ -178,8 +188,37 @@ export function placeDoors(
   tree ??= accessTree(rng.fork('relaxed'), g, leaves, entrance, true);
   const { links, placed, reached } = tree;
   for (const i of [...reached]) reached.add(parts[i]!.twin);
-  addLoops(rng.fork('loops'), g, links, placed, reached, loops);
+  // cour d'un U : éventuellement une paire de portes vers les ailes, prise sur le budget de boucles
+  const court = loops > 0 && g.courtSide.length > 0 ? addCourtDoors(rng.fork('court'), g, links, placed, reached) : 0;
+  addLoops(rng.fork('loops'), g, links, placed, reached, loops - court);
   return { links, reached, relaxed };
+}
+
+/**
+ * Cour d'un U (spec §6 ter) : une fois sur deux, une porte vers une pièce d'aile (ni petite, ni secrète, ni cage
+ * d'escalier) et son reflet, aux règles strictes, sans contourner une petite pièce traversante. Renvoie le nombre
+ * de portes ajoutées (0 ou 2).
+ */
+function addCourtDoors(rng: Rng, g: DoorGraph, links: Link[], placed: Point[], reached: ReadonlySet<number>): number {
+  if (!rng.chance(COURT_DOOR_PROBABILITY)) return 0;
+  const { parts, X } = g;
+  for (const c of rng.shuffle(g.courtSide)) {
+    const [court, wing] = parts[c.a]!.kind === 'court' ? [c.a, c.b] : [c.b, c.a];
+    const p = parts[wing]!;
+    if (!reached.has(wing) || isSmall(p) || p.secret || p.stairs || !c.good || tooClose(c.door.at, placed, X)) continue;
+    const pair: Link[] = [
+      { a: court, b: wing, door: { ...c.door }, isLoop: true },
+      { a: court, b: p.twin, door: mirrorDoor(c.door, X), isLoop: true },
+    ];
+    links.push(...pair);
+    if (smallBypassed(parts, links, reached)) {
+      links.splice(links.length - 2, 2);
+      continue;
+    }
+    placed.push(pair[0]!.door.at, pair[1]!.door.at);
+    return 2;
+  }
+  return 0;
 }
 
 /**

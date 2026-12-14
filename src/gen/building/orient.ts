@@ -68,7 +68,6 @@ export function orientDraft(draft: Draft, side: Side): Draft {
       footprint: info.footprint.map(rect),
       voids: info.voids.map(rect),
       empty: info.empty.map(rect),
-      court: info.court.map(rect),
     };
   }
   return out;

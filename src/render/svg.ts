@@ -10,7 +10,7 @@ import type { RenderOptions } from './options';
 import { barricadesSvg } from './parts/barricade';
 import { decorSvg } from './parts/decor';
 import { doorsSvg } from './parts/doors';
-import { exteriorSvg, frameMargin } from './parts/exterior';
+import { courtGroundSvg, exteriorSvg, frameMargin } from './parts/exterior';
 import { featuresSvg } from './parts/features';
 import { floorPathD } from './parts/floor';
 import { gridSvg } from './parts/grid';
@@ -46,7 +46,8 @@ const DEFAULT_PX_PER_CELL = 26;
  * après les limites de zone et avant les débris, les objets après les piliers et avant les barricades. Vides d'un
  * plan symétrique (`featuresSvg`) : après les limites de zone, avant l'eau. Environnement d'un bâtiment (spec
  * style symétrique §6 bis) : cadre élargi et sol extérieur (`exteriorSvg`) après la roche, avant le sol ; ses tirages
- * sont sur `fork('render').fork('exterior')`, et le souterrain ne change rien.
+ * sont sur `fork('render').fork('exterior')`, et le souterrain ne change rien ; la cour d'un U y prend la texture de
+ * l'extérieur (`courtGroundSvg`), après le sol.
  */
 export function renderLevel(source: Level, seed: string, options: RenderOptions, req: RenderRequest = {}): string {
   const level = req.retouches ? applyDoorRetouches(source, req.retouches) : source;
@@ -82,6 +83,8 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     style.layers(ctx),
     exteriorSvg(level, geom, options, palette, style, base.fork('exterior'), req.floorFilter),
     `<path class="floor" d="${floorPathD(geom)}" fill="${palette.paper}"/>`,
+    // sol de la cour d'un U hors du souterrain (spec style symétrique §6 ter) : texture de l'extérieur
+    courtGroundSvg(level, options, palette, base.fork('exterior'), req.floorFilter),
     gridSvg(geom, options, palette.grid),
     options.zoneBounds === 'marked'
       ? zoneBoundariesSvg(level, geom, palette.ink, req.floorFilter, true)

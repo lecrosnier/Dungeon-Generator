@@ -129,13 +129,14 @@ describe('vides dessinés (spec §5.4, §6)', () => {
         }
       }
     }
-    expect((court.level.features ?? []).filter((f) => f.kind === 'void').length).toBeGreaterThanOrEqual(2);
+    // la cour du U est une salle (§6 ter), plus un vide
+    expect(court.level.rooms[0]!.court).toBe(true);
   });
 });
 
 describe('galeries : décor et noms (spec §6)', () => {
   const themes: ThemeId[] = ['castle', 'temple', 'sewer', 'dwarf'];
-  const levels = ['rect', 't', 'cross', 'u'].map((footprint, i) => ({ seed: `gal-${i}`, level: symLevel(`gal-${i}`, { footprint: footprint as GenerationParams['footprint'], roomCount: 12 + 6 * i }) }));
+  const levels = ['rect', 't', 'cross', 'cross'].map((footprint, i) => ({ seed: `gal-${i}`, level: symLevel(`gal-${i}`, { footprint: footprint as GenerationParams['footprint'], roomCount: 12 + 6 * i }) }));
   const galleries = (lv: Level) => lv.rooms.filter((r) => r.gallery).map((r) => r.id);
 
   test('aucune fonction ni décor de recette ; pas de menu ; la grande salle attire G et F', () => {
@@ -202,6 +203,47 @@ describe('galeries : décor et noms (spec §6)', () => {
     // un niveau de seules galeries garde un repaire
     const only = { ...levels[0]!.level, rooms: levels[0]!.level.rooms.filter((r) => r.gallery) };
     expect(chooseLair(only)?.gallery).toBe(true);
+  });
+});
+
+describe('cour du U : salle d\'entrée (spec §6 ter)', () => {
+  const themes: ThemeId[] = ['castle', 'temple', 'sewer', 'dwarf'];
+  const levels = [14, 20, 26, 32].map((roomCount, i) => ({ seed: `cour-${i}`, level: symLevel(`cour-${i}`, { footprint: 'u', roomCount }) }));
+
+  test('salle d\'entrée n° 1, sans fonction, décor de recette, eau ni menu ; jamais repaire', () => {
+    for (const { seed, level } of levels) {
+      const court = level.rooms[0]!;
+      expect(court.court, seed).toBe(true);
+      expect(level.rooms.filter((r) => r.court)).toHaveLength(1);
+      for (const id of themes) {
+        const theme = getTheme(id);
+        const fns = assignFunctions(level, theme, seed);
+        expect(fns.has(court.id), `${seed} ${id}`).toBe(false);
+        expect(fns.size).toBe(level.rooms.filter((r) => !r.stairs && !r.gallery && !r.court).length);
+        expect(assignFunctions(level, theme, seed, new Map([[court.id, theme.functions[0]!.id]])).has(court.id)).toBe(false);
+        expect(functionMenu(level, theme, seed, NO_RETOUCHES, court.id)).toBeNull();
+        const water = waterCells(level, theme, fns, seed);
+        for (const c of rectCells(court.shape.rect)) expect(water.has(`${c.x},${c.y}`), `${seed} ${id}`).toBe(false);
+        for (const p of placeDecor(level, theme, fns, [], water, seed)) expect(p.roomId).not.toBe(court.id);
+      }
+      expect(chooseLair(level)!.id).not.toBe(court.id);
+    }
+  });
+
+  test('nommée « Cour » : noms, légende, pages, info-bulle ; pas de zone de clic sur le numéro', () => {
+    for (const { seed, level } of levels) {
+      const id = level.rooms[0]!.id;
+      for (const theme of ['none', 'castle'] as const) {
+        const names = roomNames(level, seed, theme, NO_RETOUCHES);
+        expect(names.get(id)).toBe('Cour');
+        const pages = roomPages(level, 'a4', 10, false, names);
+        expect(pages.some((p) => p.label.startsWith(`Salle ${id} — Cour`))).toBe(true);
+        const svg = renderLevel(level, seed, normalizeRender({ style: 'plain', theme }), { interactive: true });
+        expect(svg).not.toContain(`data-label-room="${id}"`);
+        expect(svg).toMatch(new RegExp(`data-room="${id}"[^>]*><title>${id}\\. Cour — `));
+        expect(legendLines(level, names)).toContain(`${id}. Cour`);
+      }
+    }
   });
 });
 

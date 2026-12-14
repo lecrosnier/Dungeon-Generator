@@ -7,7 +7,8 @@ import { functionName, getTheme } from './themes';
 import type { Theme } from './types';
 
 /**
- * Nom de chaque salle : « Galerie » pour les galeries d'un plan symétrique, « Escalier » pour ses cages d'escalier
+ * Nom de chaque salle : « Galerie » pour les galeries d'un plan symétrique, « Cour » pour la cour d'un U (§6 ter),
+ * « Escalier » pour ses cages d'escalier
  * (avec ou sans thème), sinon le nom de sa fonction (tirage + retouches), absent sans thème. Calculé une fois par
  * export.
  */
@@ -20,6 +21,7 @@ export function roomNames(
   const out = new Map<number, string>();
   for (const r of level.rooms) {
     if (r.gallery) out.set(r.id, t('room.gallery'));
+    if (r.court) out.set(r.id, t('room.court'));
     if (r.stairs) out.set(r.id, t('room.stairs'));
   }
   if (theme === 'none') return out;

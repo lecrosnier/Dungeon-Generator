@@ -11,9 +11,9 @@ export type Band = {
   h: number;
   hw: number;
   /**
-   * Emprise en U (spec §5.1) : la bande est faite de deux ailes et d'une cour non bâtie traversée par la galerie
-   * d'axe. `court` est la distance de l'axe à la colonne du mur intérieur des ailes : aile de `hw - court` cases,
-   * mur, cour jusqu'au mur de la galerie d'axe.
+   * Emprise en U (spec §5.1, §6 ter) : la bande est faite de deux ailes et d'une cour d'honneur entre elles (une
+   * salle, fermée par le mur d'entrée). `court` est la distance de l'axe à la colonne du mur intérieur des ailes :
+   * aile de `hw - court` cases, mur, cour de `2 × court - 1` cases centrée sur l'axe.
    */
   court?: number;
 };
@@ -25,7 +25,7 @@ export type FootprintKind = Exclude<Footprint, 'auto'>;
 const HALF_AREA_PER_PIECE = 42;
 /** Plus petite demi-largeur d'une bande : une aile d'au moins 3 cases à côté d'une galerie d'une case. */
 export const MIN_HW = 4;
-/** Emprise en U : cour d'au moins 2 cases de chaque côté d'une galerie d'une case (mur, cour, mur d'aile). */
+/** Emprise en U : cour d'au moins 7 cases de large (3 de chaque côté de l'axe). */
 export const MIN_COURT = 4;
 /** Emprise en U : aile d'au moins 4 cases de large. */
 const MIN_WING = 4;

@@ -104,8 +104,8 @@ const DIAG = [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
 export function chooseLair(level: Level): Room | null {
   const side = (r: Room) => { const b = shapeBounds(r.shape); return Math.min(b.w, b.h); };
   // galeries d'un plan symétrique : nappes comme un couloir, jamais repaire (sauf s'il n'y a qu'elles), comme les
-  // cages d'escalier
-  const halls = level.rooms.filter((r) => !r.gallery && !r.stairs);
+  // cages d'escalier et la cour d'un U
+  const halls = level.rooms.filter((r) => !r.gallery && !r.court && !r.stairs);
   const rooms = halls.length > 0 ? halls : level.rooms;
   const big = rooms.filter((r) => side(r) >= LAIR_MIN_SIDE);
   const pool = big.length > 0 ? big : rooms;

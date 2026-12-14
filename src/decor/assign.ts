@@ -72,7 +72,7 @@ export function assignFunctions(
   seed: string,
   overrides?: ReadonlyMap<number, string>,
 ): Map<number, string> {
-  const infos: Info[] = level.rooms.filter((room) => !room.gallery && !room.stairs).map((room) => ({ room, area: shapeCells(room.shape).length }));
+  const infos: Info[] = level.rooms.filter((room) => !room.gallery && !room.court && !room.stairs).map((room) => ({ room, area: shapeCells(room.shape).length }));
   const fns = pickList(theme, infos.length);
   const result = new Map<number, string>();
   const free = new Set(infos);

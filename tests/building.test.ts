@@ -243,31 +243,42 @@ function reachable(level: Level): boolean {
   return seen.size === level.rooms.length;
 }
 
-/** Cases de la cour d'une emprise en U : non bâties, sans sol ni porte au contact, hors de l'emprise. */
+/**
+ * Cour d'une emprise en U (spec §6 ter) : salle `court`, salle d'entrée, sur l'axe, dans l'emprise, contre le mur
+ * d'entrée (la porte d'entrée y donne) ; une porte sur l'axe vers la grande salle, éventuellement une paire de
+ * portes en miroir vers une pièce (non petite) de chaque aile ; plus de galerie d'axe.
+ */
 function courtErrors(draft: Draft, level: Level, s: Sym): string[] {
-  const info = draft.building!;
   const errors: string[] = [];
-  const cells = info.court.flatMap(rectCells);
-  const keys = new Set(cells.map(pointKey));
-  const floor = new Set(level.rooms.flatMap((r) => shapeCells(r.shape).map(pointKey)));
-  const inside = new Set(info.footprint.flatMap((r) => rectCells(r).map(pointKey)));
-  const doors = new Set(level.doors.map((d) => pointKey(d.at)));
-  const n4 = (c: Point): Point[] => [{ x: c.x + 1, y: c.y }, { x: c.x - 1, y: c.y }, { x: c.x, y: c.y + 1 }, { x: c.x, y: c.y - 1 }];
-  for (const c of cells) {
-    const k = pointKey(c);
-    if (floor.has(k) || inside.has(k) || doors.has(k)) errors.push(`cour bâtie en ${k}`);
-    // Mur partout autour de la cour : galerie d'axe murée, ailes sans ouverture côté cour.
-    for (const q of n4(c)) {
-      if (keys.has(pointKey(q))) continue;
-      if (floor.has(pointKey(q))) errors.push(`sol contre la cour en ${pointKey(q)}`);
-      if (doors.has(pointKey(q))) errors.push(`porte sur la cour en ${pointKey(q)}`);
-    }
+  const courts = level.rooms.filter((r) => r.court);
+  if (courts.length !== 1) return [`${courts.length} cours`];
+  const court = courts[0]!;
+  if (level.rooms[0] !== court || court.role !== 'entrance') errors.push('la cour n\'est pas la salle d\'entrée');
+  if (court.gallery || court.big || court.stairs) errors.push('cour galerie, grande salle ou escalier');
+  if (level.rooms.some((r) => r.gallery)) errors.push('galerie d\'axe dans un U');
+  const rect = rectOf(court.shape);
+  if (rectKey(mirrorBy(s, rect)) !== rectKey(rect)) errors.push('cour hors de l\'axe');
+  const inside = new Set(draft.building!.footprint.flatMap((r) => rectCells(r).map(pointKey)));
+  if (!rectCells(rect).every((c) => inside.has(pointKey(c)))) errors.push('cour hors de l\'emprise');
+  const out = level.doors.find((d) => d.outside)!;
+  const cells = new Set(rectCells(rect).map(pointKey));
+  if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => cells.has(`${out.at.x + dx!},${out.at.y + dy!}`))) errors.push('porte d\'entrée hors de la cour');
+  const byId = new Map(level.rooms.map((r) => [r.id, r]));
+  const doorOf = (c: Level['connections'][number]) => level.doors.find((d) => d.id === (c.via as { door: number }).door)!;
+  const mine = level.connections.filter((c) => c.a === court.id || c.b === court.id);
+  const other = (c: Level['connections'][number]) => byId.get(c.a === court.id ? c.b : c.a)!;
+  const toHall = mine.filter((c) => other(c).big);
+  if (toHall.length !== 1) errors.push(`${toHall.length} portes vers la grande salle`);
+  for (const c of toHall) {
+    const d = doorOf(c).at;
+    if (pointKey(mirrorPt(s, d)) !== pointKey(d)) errors.push('porte de la grande salle hors de l\'axe');
   }
-  // La cour descend jusqu'au bord d'entrée (ouverte sur l'extérieur) ; les deux moitiés sont en miroir.
-  const b = level.bounds;
-  const edge = { s: (r: Rect) => r.y + r.h === b.y + b.h, n: (r: Rect) => r.y === b.y, e: (r: Rect) => r.x + r.w === b.x + b.w, w: (r: Rect) => r.x === b.x }[s.side];
-  if (info.court.length !== 2 || !info.court.every(edge)) errors.push('cour hors du bord d\'entrée');
-  if (info.court.length === 2 && rectKey(mirrorBy(s, info.court[0]!)) !== rectKey(info.court[1]!)) errors.push('cour asymétrique');
+  const wings = mine.filter((c) => !other(c).big);
+  if (wings.length !== 0 && wings.length !== 2) errors.push(`${wings.length} portes vers les ailes`);
+  for (const c of wings) {
+    if (isSmallRoom(other(c)) || other(c).stairs) errors.push(`porte de la cour vers la petite salle ${other(c).id}`);
+  }
+  if (wings.length === 2 && pointKey(mirrorPt(s, doorOf(wings[0]!).at)) !== pointKey(doorOf(wings[1]!).at)) errors.push('portes des ailes sans miroir');
   return errors;
 }
 
@@ -286,11 +297,11 @@ function checkPlan(p: GenerationParams): { level: Level; draft: Draft } {
   // Aucune case partagée.
   const cells = level.rooms.flatMap((r) => shapeCells(r.shape).map(pointKey));
   expect(new Set(cells).size, tag).toBe(cells.length);
-  // Entrée = galerie d'axe ; une grande salle.
-  expect(level.rooms[0]!.gallery, tag).toBe(true);
+  // Entrée = galerie d'axe (ou cour d'un U) ; une grande salle.
+  expect(level.rooms[0]!.gallery ?? level.rooms[0]!.court, tag).toBe(true);
   expect(level.rooms.filter((r) => r.big).length, tag).toBe(1);
-  // Nombre de salles (galeries et cages d'escalier exclues) : à 3 près, ou avertissement.
-  const n = level.rooms.filter((r) => !r.gallery && !r.stairs).length;
+  // Nombre de salles (galeries, cour et cages d'escalier exclues) : à 3 près, ou avertissement.
+  const n = level.rooms.filter((r) => !r.gallery && !r.court && !r.stairs).length;
   const short = d.warnings.some((w) => w.code === 'rooms-short');
   expect(Math.abs(n - p.roomCount) <= 3 || (short && n < p.roomCount), `${tag} : ${n} salles`).toBe(true);
   expect(n, tag).toBeLessThanOrEqual(p.roomCount + 2);
@@ -302,7 +313,7 @@ function checkPlan(p: GenerationParams): { level: Level; draft: Draft } {
   expect(perimeterErrors(draft), tag).toEqual([]);
   // Règles de portes jamais relâchées sans cage d'escalier imposée.
   expect(draft.building!.relaxed, tag).toBeUndefined();
-  if (draft.building!.court.length) expect(courtErrors(draft, level, s), tag).toEqual([]);
+  if (level.rooms.some((r) => r.court)) expect(courtErrors(draft, level, s), tag).toEqual([]);
   // Mode Rectangulaires : aucune rotonde ni octogone.
   if (p.roomShapes === 'rect') expect(level.rooms.every((r) => r.shape.kind === 'rect'), tag).toBe(true);
   return { level, draft };
@@ -326,10 +337,10 @@ describe('bâtiment symétrique : balayage', () => {
         for (const entrance of EDGES) {
           for (let i = 0; i < SEEDS; i++) {
             const p = normalizeParams({ seed: `sym-${roomShapes}-${footprint}-${entrance}-${i}`, symmetric: true, roomShapes, footprint, entrance, roomCount: COUNTS[i % COUNTS.length]! });
-            const { draft } = checkPlan(p);
+            const { draft, level } = checkPlan(p);
             expect(draft.building!.side).toBe(entrance.slice(-1));
             // L'emprise en U garde sa cour (sauf à très peu de salles, où elle devient un rectangle).
-            if (footprint === 'u' && p.roomCount >= 12) expect(draft.building!.court.length, p.seed).toBe(2);
+            if (footprint === 'u' && p.roomCount >= 12) expect(level.rooms.filter((r) => r.court).length, p.seed).toBe(1);
           }
         }
       });
@@ -457,9 +468,10 @@ describe('portes et vides', () => {
       }
       if (draft.building!.empty.length) seen.add('empty');
       if (level.doors.some((d) => d.forced === 'secret')) seen.add('secret');
-      // vides sans explication et cour : features `void` (roche pleine au rendu), rien d'autre
+      // vides sans explication : features `void` (roche pleine au rendu), rien d'autre (la cour du U est une salle)
       const voids = (level.features ?? []).filter((f) => f.kind === 'void').map((f) => rectKey(f.rect)).sort();
-      expect(voids, p.seed).toEqual([...draft.building!.empty, ...draft.building!.court].map(rectKey).sort());
+      expect(voids, p.seed).toEqual(draft.building!.empty.map(rectKey).sort());
+      if (level.rooms.some((r) => r.court)) expect(courtErrors(draft, level, s), p.seed).toEqual([]);
     }
     expect([...seen].sort()).toEqual(['empty', 'secret', 'solid', 'stairwell']);
     expect(stairDoors).toBeGreaterThan(4);
@@ -472,7 +484,7 @@ describe('portes et vides', () => {
       stairs += level.rooms.filter((r) => r.stairs).length;
       empties += draft.building!.empty.length;
       const d = generate(p);
-      const counted = level.rooms.filter((r) => !r.gallery && !r.stairs).length;
+      const counted = level.rooms.filter((r) => !r.gallery && !r.court && !r.stairs).length;
       const short = d.warnings.find((w) => w.code === 'rooms-short');
       if (short) expect(short.placed, p.seed).toBe(counted);
       else expect(counted, p.seed).toBeGreaterThanOrEqual(p.roomCount);
@@ -519,6 +531,30 @@ describe('portes et vides', () => {
     for (const d of level.doors) if (d.forced) expect(d.kind).toBe('secret');
     const plain = generate(normalizeParams({ seed: 'plain-forced', roomCount: 12 })).levels[0]!;
     expect(plain.doors.some((d) => 'forced' in d)).toBe(false);
+  });
+});
+
+describe('cour du U (spec §6 ter)', () => {
+  test('portes vers les ailes : parfois avec des boucles, jamais sans ; règles de la cour tenues', () => {
+    let withWings = 0, plans = 0;
+    for (let i = 0; i < 40; i++) {
+      for (const loopRate of [0, 0.3]) {
+        const p = normalizeParams({ seed: `cour-${i}`, symmetric: true, footprint: 'u', roomCount: 16 + (i % 3) * 8, loopRate, entrance: (['edge-s', 'edge-e', 'edge-n', 'edge-w'] as const)[i % 4] });
+        const level = generate(p).levels[0]!;
+        const draft = growBuildingAttempts(p, new Rng(p.seed));
+        expect(checkInvariants(generate(p), p), p.seed).toEqual([]);
+        expect(courtErrors(draft, level, symOf(draft)), p.seed).toEqual([]);
+        const court = level.rooms[0]!;
+        const wings = level.connections.filter((c) => (c.a === court.id || c.b === court.id) && !level.rooms.find((r) => r.id === (c.a === court.id ? c.b : c.a))!.big);
+        if (loopRate === 0) expect(wings, p.seed).toEqual([]);
+        else {
+          plans++;
+          if (wings.length) withWings++;
+        }
+      }
+    }
+    expect(withWings).toBeGreaterThan(0.2 * plans);
+    expect(withWings).toBeLessThan(plans);
   });
 });
 

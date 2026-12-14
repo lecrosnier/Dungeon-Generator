@@ -1,6 +1,7 @@
 import { pointKey, rectCells, type Point } from '../../core/geometry';
 import type { Level } from '../../core/model';
 import type { Rng } from '../../core/rng';
+import { shapeCells } from '../../core/shapes';
 import { SYMBOLS } from '../decor/symbols';
 import { f } from '../fmt';
 import type { RenderGeometry } from '../geometry';
@@ -34,9 +35,9 @@ const DIST_CAP = 9;
 const N8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
-/** Plan symétrique (une galerie dans le niveau) avec un environnement extérieur demandé. */
+/** Plan symétrique (une galerie ou la cour d'un U dans le niveau) avec un environnement extérieur demandé. */
 export function hasExterior(level: Level, options: RenderOptions): boolean {
-  return options.environment !== 'underground' && level.rooms.some((r) => r.gallery);
+  return options.environment !== 'underground' && level.rooms.some((r) => r.gallery || r.court);
 }
 
 /** Marge du cadre (`buildGeometry`) : élargie pour le sol extérieur, sinon celle par défaut (`undefined`). */
@@ -57,8 +58,8 @@ export interface Tree { x: number; y: number; size: 1 | 2 }
 
 /**
  * Cases extérieures : hors sol, à plus d'une case du bâti (sol, carré des salles à forme et massifs ; l'anneau d'une case reste en
- * maçonnerie), reliées au bord du cadre (cour du U et renfoncements de façade compris, vides sans explication
- * exclus car fermés) ; plus la case devant chaque porte extérieure. Dallage : le parvis est fait des cases à 3 cases
+ * maçonnerie), reliées au bord du cadre (renfoncements de façade compris ; vides sans explication exclus car
+ * fermés, cour du U aussi : c'est une salle, voir `courtGroundSvg`) ; plus la case devant chaque porte extérieure. Dallage : le parvis est fait des cases à 3 cases
  * au plus de l'anneau. Arbres (sauf Terre battue) : sur l'herbe, à 2 cases au moins de tout mur, environ un pour
  * 40 cases d'herbe, un sur quatre environ en 2×2, tirés sur `rng` (`trees` : places, `tree-size` : tailles).
  */
@@ -175,9 +176,26 @@ export function exteriorSvg(
   }
   const paved = new Set(lay.paving.map(pointKey));
   const treeAt = new Set(lay.trees.flatMap((t) => rectCells({ x: t.x, y: t.y, w: t.size, h: t.size }).map(pointKey)));
-  const ground = rng.fork('ground');
+  const texture = groundTexture(lay.cells, paved, environment === 'dirt' ? 'dirt' : 'grass', treeAt, rng.fork('ground'), ink);
+  const inked = style.wall.jitter > 0;
+  const trees = lay.trees.map((t) => {
+    const svg = SYMBOLS.tree!({ prop: 'tree', x: t.x, y: t.y, w: t.size, h: t.size, rot: 0, roomId: 0 }, ink, blue ? palette.rock : palette.paper, style.decorStroke, inked ? rng.fork(`tree-${t.x},${t.y}`) : null);
+    return `<g class="tree${t.size === 2 ? ' big' : ''}">${svg}</g>`;
+  }).join('');
+  const back = blue || !cover ? '' : `<path class="ground" d="${cover}" fill="${palette.paper}"/>`;
+  return `<g class="exterior ${environment}">${back}${texture}${trees}</g>`;
+}
+
+/**
+ * Texture d'un sol extérieur, cases dans l'ordre : dalles à joints décalés (cases de `paved`, bord fermé),
+ * sinon touffes d'herbe (hors cases `skip`, celles des arbres) ou points et cailloux de terre battue, tirés sur
+ * `ground.fork('<x,y>')` ; au trait `ink`.
+ */
+function groundTexture(
+  cells: readonly Point[], paved: ReadonlySet<string>, rest: 'grass' | 'dirt', skip: ReadonlySet<string>, ground: Rng, ink: string,
+): string {
   let grass = '', joints = '', dots = '', pebbles = '';
-  for (const c of lay.cells) {
+  for (const c of cells) {
     const k = pointKey(c);
     const g = ground.fork(k);
     if (paved.has(k)) {
@@ -187,7 +205,7 @@ export function exteriorSvg(
       if (!paved.has(`${c.x},${c.y + 1}`)) joints += `M${c.x} ${c.y + 1}h1`;
       if (off && !paved.has(`${c.x - 1},${c.y}`)) joints += `M${c.x} ${c.y}v1`;
       if (!paved.has(`${c.x + 1},${c.y}`)) joints += `M${c.x + 1} ${c.y}v1`;
-    } else if (environment === 'dirt') {
+    } else if (rest === 'dirt') {
       for (let i = 0; i < 2; i++) {
         if (g.next() < DOT_PROBABILITY) dots += `M${f(c.x + 0.1 + g.next() * 0.8)} ${f(c.y + 0.1 + g.next() * 0.8)}h0.01`;
       }
@@ -200,7 +218,7 @@ export function exteriorSvg(
         });
         pebbles += `M${pts.join('L')}Z`;
       }
-    } else if (!treeAt.has(k) && g.next() < TUFT_PROBABILITY) {
+    } else if (!skip.has(k) && g.next() < TUFT_PROBABILITY) {
       // touffe : trois brins en éventail
       const cx = c.x + 0.2 + g.next() * 0.6, cy = c.y + 0.35 + g.next() * 0.5;
       grass += `M${f(cx - 0.12)} ${f(cy - 0.12)}L${f(cx)} ${f(cy)}L${f(cx + 0.03)} ${f(cy - 0.2)}M${f(cx)} ${f(cy)}L${f(cx + 0.14)} ${f(cy - 0.1)}`;
@@ -208,12 +226,26 @@ export function exteriorSvg(
   }
   const stroke = (d: string, width: number, cap = 'round') =>
     d ? `<path d="${d}" fill="none" stroke="${ink}" stroke-width="${f(width)}" stroke-linecap="${cap}"/>` : '';
-  const inked = style.wall.jitter > 0;
-  const trees = lay.trees.map((t) => {
-    const svg = SYMBOLS.tree!({ prop: 'tree', x: t.x, y: t.y, w: t.size, h: t.size, rot: 0, roomId: 0 }, ink, blue ? palette.rock : palette.paper, style.decorStroke, inked ? rng.fork(`tree-${t.x},${t.y}`) : null);
-    return `<g class="tree${t.size === 2 ? ' big' : ''}">${svg}</g>`;
-  }).join('');
-  const back = blue || !cover ? '' : `<path class="ground" d="${cover}" fill="${palette.paper}"/>`;
-  return `<g class="exterior ${environment}">${back}${stroke(grass, TUFT_STROKE)}${stroke(joints, JOINT_STROKE, 'butt')}`
-    + `${stroke(dots, DOT_STROKE)}${pebbles ? `<path d="${pebbles}" fill="none" stroke="${ink}" stroke-width="${f(JOINT_STROKE)}" stroke-linejoin="round"/>` : ''}${trees}</g>`;
+  return `${stroke(grass, TUFT_STROKE)}${stroke(joints, JOINT_STROKE, 'butt')}${stroke(dots, DOT_STROKE)}`
+    + `${pebbles ? `<path d="${pebbles}" fill="none" stroke="${ink}" stroke-width="${f(JOINT_STROKE)}" stroke-linejoin="round"/>` : ''}`;
+}
+
+/**
+ * Sol de la cour d'un U hors du souterrain (spec §6 ter), dessiné juste après le sol du bâtiment :
+ * `<g class="court-ground <env>">`, dalles en Dallage, herbe sans arbres en Herbe, terre en Terre battue, au trait
+ * de la grille du style. Sur une page de salle, seules les cases filtrées (mêmes tirages que le plan entier).
+ * Tirages sur `rng.fork('court')` (`rng` : `fork('render').fork('exterior')`). Rien en souterrain ni sans cour.
+ */
+export function courtGroundSvg(
+  level: Level, options: RenderOptions, palette: StylePalette, rng: Rng, floorFilter?: ReadonlySet<string>,
+): string {
+  if (options.environment === 'underground') return '';
+  const cells = level.rooms.filter((r) => r.court).flatMap((r) => shapeCells(r.shape))
+    .filter((c) => !floorFilter || floorFilter.has(pointKey(c)))
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  if (cells.length === 0) return '';
+  const env = options.environment;
+  const paved = new Set(env === 'paving' ? cells.map(pointKey) : []);
+  const texture = groundTexture(cells, paved, env === 'dirt' ? 'dirt' : 'grass', new Set(), rng.fork('court'), palette.grid);
+  return texture ? `<g class="court-ground ${env}">${texture}</g>` : '';
 }

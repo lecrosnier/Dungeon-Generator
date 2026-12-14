@@ -176,9 +176,9 @@ export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>, m
   const inFrame = (x: number, y: number) => x >= frame.x && y >= frame.y && x < frame.x + w && y < frame.y + h;
   // Distance de Chebyshev : deux passes (avant / arrière) avec voisinage 8-connexe.
   const distArr = new Uint8Array(w * h).fill(DIST_CAP);
-  // Vides d'un bâtiment (cages, massifs, vides sans explication, cour) et leur mur d'une case (dans `bounds` : le
+  // Vides d'un bâtiment (massifs, vides sans explication) et leur mur d'une case (dans `bounds` : le
   // mur extérieur, jamais au-delà) : roche pleine, à distance 1 comme un mur, posée avant la propagation pour que
-  // la roche autour d'une cour ouverte s'estompe comme ailleurs. Rien pour les plans non symétriques (sans `features`).
+  // la roche hors du bâtiment s'estompe comme ailleurs. Rien pour les plans non symétriques (sans `features`).
   const b = level.bounds;
   for (const ft of level.features ?? []) {
     const { x: rx, y: ry, w: rw, h: rh } = ft.rect;

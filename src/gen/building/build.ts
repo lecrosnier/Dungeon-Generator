@@ -68,13 +68,13 @@ function axisPlan(rng: Rng, params: GenerationParams, bands: Band[], maxSteer?: 
   return steerBands(bands, drawAxisShapes(rng.fork('shapes'), bands), maxSteer);
 }
 
-/** Salles comptées dans `roomCount` : galeries et cages d'escalier exclues. */
+/** Salles comptées dans `roomCount` : galeries, cour d'un U et cages d'escalier exclues. */
 export function countRooms(draft: Draft): number {
-  return draft.rooms.filter((r) => !r.gallery && !r.stairs).length;
+  return draft.rooms.filter((r) => !r.gallery && !r.court && !r.stairs).length;
 }
 
 /**
- * Plan intermédiaire d'un bâtiment : galerie d'axe (clé 0, entrée), grande salle du fond (`big`), pièces latérales
+ * Plan intermédiaire d'un bâtiment : galerie d'axe ou cour d'un U (clé 0, entrée), grande salle du fond (`big`), pièces latérales
  * et galeries transversales en miroir, murs d'une case. Construit dans le repère canonique (axe nord-sud, entrée au
  * sud ; emprise imposée exprimée dans ce repère), puis tourné vers le bord d'entrée (spec §5.5).
  */
@@ -109,9 +109,15 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
   const mid = shapes.middle && bands.length >= 3 && shapeFits(shapes.middle, rects[1]!.h) && middleFits(bands[1]!.hw)((rects[1]!.h - 1) / 2)
     ? { half: (rects[1]!.h - 1) / 2, kind: shapes.middle }
     : undefined;
-  /** Bandes de la galerie d'axe (indices dans `bands`). */
+  /** Bandes de la galerie d'axe (indices dans `bands`) ; en U, elle s'arrête au mur nord de la cour. */
   const firstGallery = mid ? 2 : 1;
-  const galleryBands = bands.slice(firstGallery);
+  const isU = lastBand.court !== undefined;
+  const galleryBands = bands.slice(firstGallery, isU ? -1 : undefined);
+  /**
+   * Cour d'un U (spec §6 ter) : salle d'entrée entre les murs des ailes, du mur nord de la bande au mur d'entrée
+   * (où donne la porte d'entrée).
+   */
+  const courtRect: Rect | undefined = isU ? { x: X - lastBand.court! + 1, y: last.y, w: 2 * lastBand.court! - 1, h: last.h } : undefined;
   const mirror = (r: Rect): Rect => ({ x: 2 * X - (r.x + r.w - 1), y: r.y, w: r.w, h: r.h });
 
   // Cages imposées : ramenées sur la moitié gauche ; leur reflet est une cage aussi.
@@ -123,11 +129,12 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
   }
   const entranceDoor: DraftDoor = { at: { x: X, y: bounds.y + bounds.h - 1 }, orientation: 'h', outside: true };
   const loops = Math.round(params.loopRate * params.roomCount);
-  // Emprise bâtie, cour exclue (la galerie d'axe la traverse) : un vide sans explication ne touche jamais l'extérieur.
+  // Emprise bâtie, cour exclue (au sol extérieur hors du souterrain) : un vide sans explication ne la touche jamais,
+  // ni l'extérieur.
   const built = new Set<string>();
   rects.forEach((r, i) => {
     const b = bands[i]!;
-    const parts = b.court === undefined ? [r] : [{ ...r, w: b.hw - b.court }, mirror({ ...r, w: b.hw - b.court }), { x: X, y: r.y, w: 1, h: r.h }];
+    const parts = b.court === undefined ? [r] : [{ ...r, w: b.hw - b.court }, mirror({ ...r, w: b.hw - b.court })];
     for (const p of parts) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) built.add(`${x},${y}`);
   });
   const onPerimeter = (r: Rect): boolean => {
@@ -140,13 +147,13 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
    * Une découpe complète (essai `k`) : galerie d'axe, grande salle, coupes, vides tirés, portes. Null si les
    * portes ne passent pas aux règles strictes (sauf au dernier essai, où elles sont relâchées).
    */
-  const plan = (k: number): { parts: Part[]; doors: NonNullable<ReturnType<typeof placeDoors>>; g: number } | null => {
+  const plan = (k: number): { parts: Part[]; doors: NonNullable<ReturnType<typeof placeDoors>> } | null => {
     const label = (name: string) => (k === 0 ? name : `${name}#${k + 1}`);
     const cut = rng.fork(label('cut'));
     const shaped = k < CUT_TRIES - PLAIN_TRIES;
     // Galerie d'axe : 1 ou 3 cases, continue de la bande sous la grande salle (ou la pièce d'axe) jusqu'au mur
-    // d'entrée ; à 3 cases, la cour d'une emprise en U garde au moins 2 cases.
-    const wide = galleryBands.every((b) => b.hw >= MIN_HW + 1 && (b.court === undefined || b.court >= MIN_COURT + 1));
+    // d'entrée (en U : jusqu'au mur nord de la cour, s'il y a des bandes entre la grande salle et la cour).
+    const wide = galleryBands.every((b) => b.hw >= MIN_HW + 1);
     const g = wide && cut.chance(WIDE_GALLERY_PROBABILITY) ? 1 : 0;
     // Grande salle : carrée si sa forme le demande ; sinon toute la bande du fond si elle est étroite ou si les
     // ailes du corps suffisent déjà.
@@ -155,7 +162,7 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
       : cut.int(Math.max(2, Math.round(hw0 * HALL_SHARE[0])), Math.max(2, Math.min(hw0 - MIN_SIDE - 1, Math.round(hw0 * HALL_SHARE[1])))));
 
     // Côtés des bandes : contre la galerie d'axe, la pièce d'axe ou le mur des ailes côté cour (ni galerie
-    // transversale, qui ne rejoindrait pas la galerie d'axe, ni ouverture sur la cour).
+    // transversale, qui ne rejoindrait pas la galerie d'axe ; vers la cour, seulement des portes en option).
     const regions: Region[] = [];
     if (hallHw < hw0) regions.push({ rect: { x: top.x, y: top.y, w: hw0 - hallHw - 1, h: top.h }, crossable: false });
     rects.slice(1).forEach((r, i) => {
@@ -171,13 +178,16 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
     }
     const half = cutHalf(cut, regions, target, [...holes.values()]);
 
-    // Plan complet : galerie d'axe, grande salle, pièce d'axe éventuelle (les `fixed` morceaux de l'axe), puis
-    // chaque morceau gauche suivi de son reflet.
+    // Plan complet : galerie d'axe (ou cour d'un U, puis sa galerie éventuelle), grande salle, pièce d'axe
+    // éventuelle (les `fixed` morceaux de l'axe), puis chaque morceau gauche suivi de son reflet.
     const assemble = (): Part[] => {
       const gy = rects[firstGallery]!.y;
       const hall: Part = { rect: { x: X - hallHw, y: top.y, w: 2 * hallHw + 1, h: top.h }, kind: 'room', big: true, twin: 1 };
       if (shaped && hallHalf !== undefined) hall.shape = shapes.hall!;
-      const parts: Part[] = [{ rect: { x: X - g, y: gy, w: 2 * g + 1, h: last.y + last.h - gy }, kind: 'gallery', twin: 0 }, hall];
+      const parts: Part[] = courtRect
+        ? [{ rect: courtRect, kind: 'court', twin: 0 }, hall]
+        : [{ rect: { x: X - g, y: gy, w: 2 * g + 1, h: last.y + last.h - gy }, kind: 'gallery', twin: 0 }, hall];
+      if (courtRect && gy < last.y) parts.push({ rect: { x: X - g, y: gy, w: 2 * g + 1, h: last.y - 1 - gy }, kind: 'gallery', twin: 2 });
       if (mid) {
         const r = rects[1]!;
         const room: Part = { rect: { x: X - mid.half, y: r.y, w: 2 * mid.half + 1, h: r.h }, kind: 'room', twin: 2 };
@@ -194,15 +204,15 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
       }
       return parts;
     };
-    const fixed = mid ? 3 : 2;
+    const fixed = mid || (courtRect && rects[firstGallery]!.y < last.y) ? 3 : 2;
     drawVoids(rng.fork(label('voids')), cut, half, assemble, X, entranceDoor.at, target, fixed, onPerimeter);
     const parts = assemble();
     const doors = placeDoors(rng.fork(label('doors')), parts, X, entranceDoor.at, loops, k === CUT_TRIES - 1);
-    return doors && { parts, doors, g };
+    return doors && { parts, doors };
   };
   let made: ReturnType<typeof plan> = null;
   for (let k = 0; k < CUT_TRIES && !made; k++) made = plan(k);
-  const { parts, doors, g } = made!;
+  const { parts, doors } = made!;
 
   // Salles du plan : morceaux atteints (un morceau isolé par une cage imposée devient un vide). Une cage imposée
   // inaccessible serait un point d'ancrage perdu : erreur.
@@ -217,6 +227,7 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
     keyOf.set(i, rooms.length);
     const room: DraftRoom = { key: rooms.length, shape: axisShape(p.shape, p.rect), isEntrance: i === 0 };
     if (p.kind === 'gallery') room.gallery = true;
+    if (p.kind === 'court') room.court = true;
     if (p.stairs) room.stairs = true;
     rooms.push(room);
   });
@@ -237,19 +248,8 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
     if (p.fill === 'empty') empty.push(p.rect);
     features.push({ kind: p.fill === 'solid' ? 'solid' : 'void', rect: p.rect });
   }
-  // Emprise bâtie : bandes ; en U, la bande d'entrée se réduit aux deux ailes et à la galerie d'axe, la cour
-  // (de la bande au mur extérieur compris, ouverte sur l'extérieur) n'est pas bâtie.
-  const footprint: Rect[] = rects.slice(0, -1);
-  const court: Rect[] = [];
-  if (lastBand.court === undefined) footprint.push(last);
-  else {
-    const wing: Rect = { x: last.x, y: last.y, w: lastBand.hw - lastBand.court, h: last.h };
-    footprint.push(wing, { x: X - g, y: last.y, w: 2 * g + 1, h: last.h }, mirror(wing));
-    const yard: Rect = { x: X - lastBand.court + 1, y: last.y, w: lastBand.court - g - 2, h: last.h + 1 };
-    court.push(yard, mirror(yard));
-    // la cour se dessine en roche pleine, comme un vide
-    for (const rect of court) features.push({ kind: 'void', rect });
-  }
+  // Emprise bâtie : les bandes (la cour d'un U est une salle, fermée par le mur d'entrée).
+  const footprint: Rect[] = [...rects];
   const draft: Draft = {
     bounds, map, rooms, connections, entranceDoor,
     bigRooms: parts.flatMap((p, i) => (p.big && keyOf.has(i) ? [keyOf.get(i)!] : [])),
@@ -259,7 +259,6 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
       footprint,
       voids: parts.filter((p, i) => p.kind === 'void' || !doors.reached.has(i)).map((p) => p.rect),
       empty,
-      court,
     },
   };
   if (doors.relaxed) draft.building!.relaxed = true;

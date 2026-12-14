@@ -36,6 +36,8 @@ describe('environnement : options et lien (spec §6 bis)', () => {
 });
 
 // Gel du rendu souterrain des plans symétriques (calculé à a716620, avant l'option Environnement).
+// Empreintes du U mises à jour avec la cour d'honneur (§6 ter : plus de galerie d'axe, la cour est une salle) ;
+// la croix est inchangée.
 test('souterrain : rendu inchangé (empreintes figées à a716620)', () => {
   const out: string[] = [];
   for (const [seed, footprint, theme] of [['env-gel-u', 'u', 'castle'], ['env-gel-croix', 'cross', 'none']] as const) {
@@ -46,10 +48,10 @@ test('souterrain : rendu inchangé (empreintes figées à a716620)', () => {
     }
   }
   expect(out).toEqual([
-    'env-gel-u/ink-woven bb2049d3d2c483db23fbc30fa4b8b006',
-    'env-gel-u/ink-chaotic 13c3b149b1bdbfd40f4471e2936f3b6d',
-    'env-gel-u/plain 54a2f2c5ec6325dd439c743ed9c85214',
-    'env-gel-u/blueprint 3d1a489ed2a6b76c2c748167f3482f07',
+    'env-gel-u/ink-woven 7b2864e6154b5bf9661a75a968534db6',
+    'env-gel-u/ink-chaotic fd75accad57fe87a5b4e00fabd994ddf',
+    'env-gel-u/plain 0283f0fd57cdbd443bc88a1bafb9da2c',
+    'env-gel-u/blueprint acdd481a966252c151251492f55eba09',
     'env-gel-croix/ink-woven e27749e3b363674fd0770e6eb0aa0773',
     'env-gel-croix/ink-chaotic ab3c9d29d83e32eb9c83c67524fd4cdd',
     'env-gel-croix/plain 6baa8a87150274a1d8a8d4ff8431c073',
@@ -226,6 +228,46 @@ describe('sol extérieur', () => {
     // déterminisme
     expect(renderLevel(level, seed, normalizeRender({ style: 'ink-woven', environment: 'paving' })))
       .toBe(renderLevel(level, seed, normalizeRender({ style: 'ink-woven', environment: 'paving' })));
+  });
+
+  test('cour du U (§6 ter) : sol de salle en souterrain ; texture de l\'extérieur sinon (dallage, herbe sans arbres, terre)', () => {
+    const { seed, level } = plans[0]!;
+    const court = level.rooms.find((r) => r.court)!;
+    expect(court).toBeDefined();
+    expect(level.rooms.some((r) => r.gallery)).toBe(false);
+    expect(hasExterior(level, normalizeRender({ environment: 'grass' }))).toBe(true);
+    const inCourt = new Set(rectCells(court.shape.rect).map(pointKey));
+    const geom = buildGeometry(level, undefined, EXTERIOR_MARGIN);
+    for (const c of inCourt) expect(geom.isFloor(...(c.split(',').map(Number) as [number, number]))).toBe(true);
+    const under = renderLevel(level, seed, normalizeRender({ style: 'plain' }));
+    expect(under).not.toContain('court-ground');
+    for (const environment of ['grass', 'paving', 'dirt'] as const) {
+      const lay = exteriorLayout(level, geom, environment, new Rng(seed).fork('render').fork('exterior'));
+      for (const c of lay.cells) expect(inCourt.has(pointKey(c))).toBe(false);
+      const svg = renderLevel(level, seed, normalizeRender({ style: 'plain', environment }));
+      const m = new RegExp(`<g class="court-ground ${environment}">(.*?)</g>\n`, 's').exec(svg);
+      expect(m, environment).not.toBeNull();
+      // après le sol du bâtiment, avant les murs
+      expect(svg.indexOf('class="court-ground')).toBeGreaterThan(svg.indexOf('class="floor"'));
+      expect(svg.indexOf('class="court-ground')).toBeLessThan(svg.indexOf('class="walls"'));
+      const body = m![1]!;
+      expect(body).not.toContain('class="tree"');
+      expect(body).not.toMatch(/\d\.\d{3,}/);
+      // tous les traits partent de la cour
+      const r = court.shape.rect;
+      const starts = [...body.matchAll(/M(-?[\d.]+) (-?[\d.]+)/g)].map((x) => ({ x: Number(x[1]), y: Number(x[2]) }));
+      expect(starts.length).toBeGreaterThan(0);
+      for (const p of starts) {
+        expect(p.x).toBeGreaterThanOrEqual(r.x);
+        expect(p.x).toBeLessThanOrEqual(r.x + r.w);
+        expect(p.y).toBeGreaterThanOrEqual(r.y);
+        expect(p.y).toBeLessThanOrEqual(r.y + r.h);
+      }
+      if (environment === 'paving') expect(body).toContain('stroke-linecap="butt"');
+      else expect(body).not.toContain('stroke-linecap="butt"');
+      if (environment === 'dirt') expect(body).toContain('h0.01');
+      else expect(body).not.toContain('h0.01');
+    }
   });
 
   test('page de salle masquée : pas de sol extérieur', () => {

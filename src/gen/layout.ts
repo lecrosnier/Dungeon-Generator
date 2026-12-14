@@ -14,6 +14,8 @@ export interface DraftRoom {
   isEntrance: boolean;
   /** Galerie d'un plan symétrique (traitée comme une salle). */
   gallery?: true;
+  /** Cour d'une emprise en U (salle d'entrée, spec §6 ter). */
+  court?: true;
   /** Cage d'escalier d'un plan symétrique (salle à une porte). */
   stairs?: true;
 }
@@ -51,16 +53,16 @@ export interface Draft {
   entranceDoor: DraftDoor;
   /** Clés des grandes salles posées (présent seulement si des grandes salles sont demandées). */
   bigRooms?: number[];
-  /** Vides d'un plan symétrique : massifs, vides sans explication et cour (recopiés dans `Level.features`). */
+  /** Vides d'un plan symétrique : massifs et vides sans explication (recopiés dans `Level.features`). */
   features?: { kind: 'solid' | 'void'; rect: Rect }[];
   /**
    * Plan symétrique (interne, non recopié dans le niveau), dans le repère du plan tourné : bord d'entrée
    * (`side`), coordonnée de l'axe (colonne si l'entrée est au nord ou au sud, rangée sinon), rectangles bâtis de
-   * l'emprise (cour exclue), tous les vides (dessinés ou non) et, parmi eux, les vides sans explication (`empty`,
-   * ni salle ni dessin), cour d'une emprise en U (`court`, non bâtie, extérieur) ; `relaxed` : portes posées aux
+   * l'emprise, tous les vides (dessinés ou non) et, parmi eux, les vides sans explication (`empty`,
+   * ni salle ni dessin) ; `relaxed` : portes posées aux
    * règles relâchées (dernier recours : rare, environ 1 plan sur 4000, même sans cage d'escalier imposée).
    */
-  building?: { axis: number; side: Side; footprint: Rect[]; voids: Rect[]; empty: Rect[]; court: Rect[]; relaxed?: true };
+  building?: { axis: number; side: Side; footprint: Rect[]; voids: Rect[]; empty: Rect[]; relaxed?: true };
 }
 
 const ROOM_SIZE = [3, 8] as const;

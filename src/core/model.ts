@@ -72,8 +72,8 @@ export interface Level {
   doors: Door[];
   connections: Connection[];
   /**
-   * Vides d'un plan symétrique, sans sol : massif plein (dessiné), `void` (vide sans explication ou cour d'une
-   * emprise en U : rien de dessiné, roche pleine) ; absent pour les autres plans. Les cages d'escalier sont des
+   * Vides d'un plan symétrique, sans sol : massif plein (dessiné), `void` (vide sans explication : rien de
+   * dessiné, roche pleine) ; absent pour les autres plans. Les cages d'escalier sont des
    * salles (`Room.stairs`).
    */
   features?: { kind: 'solid' | 'void'; rect: Rect }[];
@@ -88,6 +88,11 @@ export interface Room {
   big?: true;
   /** Galerie d'un plan symétrique (traitée comme une salle) ; absent sinon. */
   gallery?: true;
+  /**
+   * Cour d'une emprise en U (spec style symétrique §6 ter) : salle d'entrée, nommée « Cour », sans fonction de
+   * thème, hors de `roomCount` ; sol extérieur hors du souterrain ; absent sinon.
+   */
+  court?: true;
   /**
    * Cage d'escalier d'un plan symétrique (spec §6 bis) : petite salle à une porte, escalier dessiné dedans, sans
    * fonction de thème, hors de `roomCount` ; absent sinon.

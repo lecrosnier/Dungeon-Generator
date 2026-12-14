@@ -131,6 +131,7 @@ export const fr = {
   'page.room': 'Salle {n}',
   // nom d'une galerie de plan symétrique (légende, pages, info-bulles)
   'room.gallery': 'Galerie',
+  'room.court': 'Cour',
   'room.stairs': 'Escalier',
   'page.roomPart': 'Salle {n} — {i}/{total}',
   'page.roomNamed': 'Salle {n} — {name}',
