@@ -146,3 +146,10 @@ Une fois le générateur et le dessin des vides faits : images des 4 emprises, e
 ## 10. Laissé au constructeur
 
 Les proportions des bandes par emprise, la probabilité des galeries transversales, la loi de découpe, le dessin exact de l'escalier et du massif, dans le respect de ce qui précède et du prototype validé.
+
+## 6 ter. Retours après la relecture finale (décisions de l'utilisateur, 2026-12-14)
+
+- **Emprise en U : plus de long couloir central.** La galerie murée qui traversait la cour est supprimée. *(Mon choix pour la remplacer :)* la cour devient une **cour d'honneur** fermée côté entrée par un mur percé de la porte d'entrée, au milieu. C'est une salle comme les galeries (`Room.court = true`, nommée « Cour », hors `roomCount`, pas de menu de fonction, pas de décor de thème). Elle s'ouvre sur la grande salle par une porte sur l'axe, et éventuellement, en miroir, sur une pièce de chaque aile. En Souterrain, son sol est dessiné comme un sol de salle (un atrium) ; en Herbe, Dallage ou Terre battue, son sol prend la texture de l'extérieur (dallage pour Dallage, herbe sans arbres pour Herbe, terre pour Terre battue).
+- **Arbres** : la plupart restent en 1×1 ; environ un sur quatre est un grand arbre de 2×2 cases (couronne plus large), toujours à au moins 2 cases du mur.
+- **Crypte du temple** : ses cercueils passent en rangées (`wall-row`), comme ceux des caveaux.
+- **État « À l'abandon »** : les objets en rangées (`wall-row` : lits, cercueils) y sont posés en désordre, comme la règle `wall`. Cela change le décor « à l'abandon » des salles concernées, y compris hors plan symétrique.
