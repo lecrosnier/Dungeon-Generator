@@ -42,6 +42,26 @@ export function lockedInShapes(shapes: RoomShapes, symmetric = false): {
   };
 }
 
+export type PanelFieldId = 'symmetric' | 'footprint' | 'environment' | 'zoneBounds' | 'connection' | 'corridors' | 'round' | 'big' | 'passage';
+
+/** Réglages visibles (`true`) : un réglage sans effet dans le mode courant est masqué (refonte UI §8). */
+export function panelVisibility(p: GenerationParams): Record<PanelFieldId, boolean> {
+  const locked = lockedInShapes(p.roomShapes, p.symmetric);
+  const cave = CAVE_MODES.has(p.roomShapes);
+  const showSym = p.symmetric && !cave;
+  return {
+    symmetric: !locked.symmetric,
+    footprint: showSym,
+    environment: showSym,
+    zoneBounds: cave,
+    connection: !locked.connection,
+    corridors: !locked.connection,
+    round: !locked.round,
+    big: !locked.big,
+    passage: !locked.passage,
+  };
+}
+
 /**
  * État de la case « Plan symétrique » après normalisation : en mode de grotte la génération l'ignore (paramètre
  * ramené à faux) mais la case garde le choix de l'utilisateur (grisée), pour le retrouver au retour en Rect.

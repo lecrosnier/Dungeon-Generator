@@ -59,3 +59,14 @@ test('modes de grotte, pd, big, bigs : relus et réécrits dans la query', () =>
   expect(v.render.zoneBounds).toBe('marked');
   for (const k of ['shapes=cavern', 'pd=40', 'big=2', 'bigs=xl', 'zb=1']) expect(v.query).toContain(k);
 });
+
+test('fresh : garde les retouches de la requête après un autre plan ; sans fresh, elles sont vidées', async () => {
+  const { canHavePillars } = await import('../src/core/retouches');
+  const A = 'seed=fraicheA&rooms=12';
+  const room = computeView(A, () => 'x').dungeon.levels[0]!.rooms.find(canHavePillars)!.id;
+  computeView(`${A}&pil=${room}`, () => 'x');
+  computeView('seed=fraicheB&rooms=12', () => 'x');
+  expect(computeView(`${A}&pil=${room}`, () => 'x', { fresh: true }).retouches.pillars).toEqual([room]);
+  computeView('seed=fraicheB&rooms=12', () => 'x');
+  expect(computeView(`${A}&pil=${room}`, () => 'x').retouches.pillars).toEqual([]);
+});

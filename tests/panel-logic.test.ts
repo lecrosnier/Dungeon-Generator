@@ -74,3 +74,22 @@ test('symmetricChecked : la case garde le choix de l\'utilisateur en mode de gro
   expect(symmetricChecked('rect', true, false)).toBe(true);
   expect(symmetricChecked('varied', false, true)).toBe(false);
 });
+
+test('panelVisibility : masqué = verrouillé, footprint/environment si symétrique, zoneBounds en grotte', async () => {
+  const { panelVisibility } = await import('../src/ui/panel');
+  const { normalizeParams } = await import('../src/core/params');
+  const p = (o: object) => ({ ...normalizeParams({ seed: 's' }), ...o }) as ReturnType<typeof normalizeParams>;
+  expect(panelVisibility(p({ roomShapes: 'rect', symmetric: false }))).toEqual({
+    symmetric: true, footprint: false, environment: false, zoneBounds: false, connection: true, corridors: true, round: true, big: true, passage: true,
+  });
+  expect(panelVisibility(p({ roomShapes: 'rect', symmetric: true }))).toEqual({
+    symmetric: true, footprint: true, environment: true, zoneBounds: false, connection: false, corridors: false, round: false, big: false, passage: false,
+  });
+  expect(panelVisibility(p({ roomShapes: 'caves', symmetric: false }))).toEqual({
+    symmetric: false, footprint: false, environment: false, zoneBounds: true, connection: false, corridors: false, round: false, big: true, passage: true,
+  });
+  const m = panelVisibility(p({ roomShapes: 'mixed', symmetric: false }));
+  expect(m.round).toBe(true);
+  expect(m.symmetric).toBe(false);
+  expect(m.zoneBounds).toBe(true);
+});
