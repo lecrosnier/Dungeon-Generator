@@ -31,7 +31,7 @@ test('panneau : plan symétrique grise connexion, couloirs, rondes, grandes sall
   expect(lockedInShapes('caves', true).symmetric).toBe(true);
   expect(PANEL_FOOTPRINTS).toEqual(['auto', 'rect', 't', 'cross', 'u']);
   expect(PANEL_FOOTPRINTS.map((k) => t(`option.footprint.${k}`))).toEqual(['Auto', 'Rectangle', 'En T', 'En croix', 'En U']);
-  expect(t('label.symmetric')).toBe('Plan symétrique');
+  expect(t('label.symmetric')).toBe('Symétrique');
   expect(t('label.footprint')).toBe('Emprise');
 });
 

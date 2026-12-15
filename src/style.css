@@ -11,7 +11,7 @@ body { margin: 0; font-family: system-ui, sans-serif; color: #222; background: #
 .inline { display: flex; gap: 4px; align-items: center; }
 select, input[type='text'], input[type='number'], button { font: inherit; padding: 4px 6px; }
 select { width: 100%; }
-.preview-area { flex: 1; display: flex; flex-direction: column; padding: 16px; min-width: 0; }
+.preview-area { position: relative; flex: 1; display: flex; flex-direction: column; padding: 16px; min-width: 0; }
 #messages { margin: 0 0 8px; padding: 0; list-style: none; color: #8a4b00; font-size: 0.9rem; }
 #messages li { margin-bottom: 4px; }
 #preview svg { display: block; width: 100%; height: auto; }
@@ -26,7 +26,6 @@ select { width: 100%; }
 .export-status { min-height: 1.2em; margin: 8px 0 0; font-size: 0.85rem; color: #555; }
 [hidden] { display: none !important; }
 #panel h3 { font-size: 0.9rem; margin: 12px 0 8px; }
-.help { margin: 8px 0 0; font-size: 0.85rem; color: #555; }
 /* Aperçu : seules les zones de clic (salles taillées, portes, emplacements de passage, numéros avec un thème) reçoivent la souris ; murs, cartouches et
    piliers la laissent passer. */
 #preview svg { pointer-events: none; }
@@ -60,5 +59,12 @@ select { width: 100%; }
 .seed-line .link { margin-left: auto; padding: 0; border: 0; background: none; color: #2f5d9e; text-decoration: underline; cursor: pointer; font-size: inherit; }
 .top .seed-line + .row { margin-top: 6px; }
 #panel details.section { border-top: 1px solid #ddd; padding: 8px 0; }
-#panel details.section > summary { font-weight: 600; cursor: pointer; padding: 4px 0; }
+#panel details.section > summary { font-weight: 700; cursor: pointer; padding: 4px 0; list-style: none; display: flex; align-items: center; gap: 6px; }
+#panel details.section > summary::-webkit-details-marker { display: none; }
+#panel details.section > summary::before { content: '▸'; display: inline-block; width: 1em; color: #2f5d9e; transition: transform 0.1s; }
+#panel details.section[open] > summary::before { transform: rotate(90deg); }
 #panel .section-body { padding-top: 8px; }
+/* Bulle d'aide (refonte UI §9) : bouton rond en bas à droite de l'aperçu. */
+.help-btn { position: absolute; right: 24px; bottom: 24px; z-index: 5; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid #2f5d9e; background: #fff; color: #2f5d9e; font-weight: 700; cursor: pointer; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
+.help-btn[aria-expanded='true'] { background: #2f5d9e; color: #fff; }
+.help-bubble { position: absolute; right: 24px; bottom: 64px; z-index: 5; max-width: min(320px, calc(100% - 48px)); margin: 0; padding: 10px 12px; background: #fff; border: 1px solid #ddd; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18); font-size: 0.85rem; color: #333; }

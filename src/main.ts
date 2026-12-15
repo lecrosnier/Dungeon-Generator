@@ -21,6 +21,17 @@ const messages = document.getElementById('messages');
 const help = document.getElementById('preview-help');
 if (!preview || !panelRoot || !messages || !help) throw new Error('Conteneurs manquants dans index.html');
 help.textContent = t('help.preview');
+const helpBtn = document.getElementById('help-btn');
+if (!helpBtn) throw new Error('Bouton d\'aide manquant dans index.html');
+helpBtn.textContent = t('help.button');
+helpBtn.title = t('help.title');
+function setHelp(open: boolean): void {
+  help!.hidden = !open;
+  helpBtn!.setAttribute('aria-expanded', String(open));
+}
+helpBtn.addEventListener('click', (e) => { e.stopPropagation(); setHelp(help!.hasAttribute('hidden')); });
+document.addEventListener('click', (e) => { if (!help!.hidden && !help!.contains(e.target as Node)) setHelp(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !help!.hidden) setHelp(false); });
 
 function showMessages(list: string[]): void {
   messages!.replaceChildren(
