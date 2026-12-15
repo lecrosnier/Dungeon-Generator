@@ -28,7 +28,7 @@ export const elven: Theme = {
       { prop: 'statue', rule: 'corner', count: [1, 2] },
     ] },
     { id: 'apartments', place: [], repeat: true, recipe: [
-      { prop: 'bed', rule: 'wall', count: [1, 2] },
+      { prop: 'bed', rule: 'wall-row', count: [1, 2] },
       { prop: 'chest', rule: 'wall', count: [1, 2] },
       { prop: 'desk', rule: 'wall', count: [1, 1] },
     ] },

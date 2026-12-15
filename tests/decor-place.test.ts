@@ -1,11 +1,11 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { pointKey, type Point } from '../src/core/geometry';
 import type { GenerationParams, Level } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { shapeCells } from '../src/core/shapes';
 import { generate } from '../src/gen/generate';
 import { assignFunctions } from '../src/decor/assign';
-import { THEME_IDS } from '../src/decor/ids';
+import { THEME_IDS, type ThemeId } from '../src/decor/ids';
 import { floorOwners, openingsOf, roomOpenings } from '../src/decor/openings';
 import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, RoomPlacer, type PlacedProp } from '../src/decor/place';
 import { Rng } from '../src/core/rng';
@@ -95,7 +95,7 @@ function footprintFits(
         const [w, h] = rot === 90 || rot === 270 ? [fp.h, fp.w] : [fp.w, fp.h];
         for (const c of cells) {
           const xs = range(c.x, w), ys = range(c.y, h);
-          if (item.rule === 'wall') {
+          if (item.rule === 'wall' || item.rule === 'wall-row') {
             const back = rot === 0 ? xs.every((x) => wall(x, c.y - 1))
               : rot === 90 ? ys.every((y) => wall(c.x + w, y))
                 : rot === 180 ? xs.every((x) => wall(x, c.y + h))
@@ -348,6 +348,102 @@ test('nécropole 6×6 et plus : au moins 2 rangées de sarcophages', () => {
     const rows = new Set(sarco.map((p) => (w >= h ? p.y : p.x)));
     expect(rows.size, `${w}×${h}`).toBeGreaterThanOrEqual(2);
   }
+});
+
+// règle `wall-row` (spec style symétrique §6 bis) : literie et cercueils en rangées le long des murs longs
+describe('wall-row', () => {
+  const rowTheme = (prop: PropId, n: number): Theme => oneFn([{ prop, rule: 'wall-row', count: [n, n] }]);
+  /** Murs longs de la salle `r` et rotation dos à chacun. */
+  const longWalls = (r: { w: number; h: number }) => (r.w >= r.h ? { a: 0, b: 180 } : { a: 270, b: 90 });
+
+  test.each([
+    ['large', { x: 2, y: 2, w: 13, h: 7 }],
+    ['haute', { x: 2, y: 2, w: 7, h: 13 }],
+  ] as const)('salle %s : alignés, dos au mur long, une case d\'écart, face à face avec une allée', (_, rect) => {
+    // porte au milieu du petit côté ouest (salle large) ou nord (salle haute) : les murs longs sont libres
+    const wide = rect.w >= rect.h;
+    const door = wide ? { x: 1, y: rect.y + 3 } : { x: rect.x + 3, y: 1 };
+    const corridor = wide ? { x: 0, y: rect.y + 3 } : { x: rect.x + 3, y: 0 };
+    const level = levelOf([rect], [[corridor]], [door]);
+    for (const s of ['a', 'b', 'c', 'd']) {
+      const props = placeDecor(level, rowTheme('bedroll', 10), new Map([[0, 'x']]), [], new Set(), s);
+      expect(props.length, s).toBeGreaterThanOrEqual(4);
+      const { a, b } = longWalls(rect);
+      // dos au mur long : seulement les deux rotations des murs longs, et toute la rangée contre son mur
+      for (const p of props) {
+        expect([a, b], `${s} ${p.rot}`).toContain(p.rot);
+        if (p.rot === 0) expect(p.y).toBe(rect.y);
+        if (p.rot === 180) expect(p.y + p.h).toBe(rect.y + rect.h);
+        if (p.rot === 270) expect(p.x).toBe(rect.x);
+        if (p.rot === 90) expect(p.x + p.w).toBe(rect.x + rect.w);
+      }
+      for (const rot of [a, b]) {
+        const row = props.filter((p) => p.rot === rot).map((p) => (wide ? p.x : p.y)).sort((u, v) => u - v);
+        expect(row.length, `${s} : rangée ${rot}`).toBeGreaterThanOrEqual(2);
+        // une case d'écart entre deux voisins (pas de 2 pour une empreinte d'une case de large)
+        for (let i = 1; i < row.length; i++) expect(row[i]! - row[i - 1]!, `${s} : écart ${rot}`).toBeGreaterThanOrEqual(2);
+        expect(row.some((v, i) => i > 0 && v - row[i - 1]! === 2), `${s} : pas d'une case`).toBe(true);
+      }
+      // face à face : la plupart des objets d'un mur ont leur vis-à-vis à la même position
+      const at = (rot: number) => new Set(props.filter((p) => p.rot === rot).map((p) => (wide ? p.x : p.y)));
+      const facing = [...at(a)].filter((v) => at(b).has(v)).length;
+      expect(facing, s).toBeGreaterThanOrEqual(2);
+      // allée : au moins une rangée (ou colonne) de cases libres entre les deux murs, sur toute la longueur
+      const taken = new Set(props.flatMap((p) => cellsOf(p).map((c) => (wide ? c.y : c.x))));
+      const lo = wide ? rect.y : rect.x, n = wide ? rect.h : rect.w;
+      expect(Array.from({ length: n }, (_, i) => lo + i).some((v) => !taken.has(v)), s).toBe(true);
+    }
+  });
+
+  test('salle trop étroite pour deux rangées : un seul mur ; petite salle : repli sur la règle `wall`', () => {
+    // 10×4 : deux lits de 2 cases ne laissent pas d'allée, une seule rangée
+    const narrow = levelOf([{ x: 2, y: 2, w: 10, h: 4 }], [[{ x: 0, y: 3 }]], [{ x: 1, y: 3 }]);
+    const props = placeDecor(narrow, rowTheme('bedroll', 6), new Map([[0, 'x']]), [], new Set(), 's');
+    expect(props.length).toBeGreaterThan(0);
+    expect(new Set(props.map((p) => p.rot)).size).toBe(1);
+    // 3×3 : le cartouche prend le milieu, le repli des petites salles pose quand même un objet
+    const tiny = levelOf([{ x: 2, y: 2, w: 3, h: 3 }], [[{ x: 0, y: 3 }]], [{ x: 1, y: 3 }]);
+    expect(placeDecor(tiny, rowTheme('coffin', 3), new Map([[0, 'x']]), [], new Set(), 's').length).toBeGreaterThan(0);
+  });
+
+  test('très grande salle : le nombre tiré est multiplié par k, toujours le long des murs longs', () => {
+    const level = hugeLevel();
+    const k = sizeFactor(level);
+    expect(k).toBeGreaterThanOrEqual(2);
+    const props = placeDecor(level, rowTheme('bedroll', 2), new Map([[0, 'x']]), [], new Set(), 's');
+    expect(props.length).toBe(2 * k);
+    for (const p of props) expect([0, 180]).toContain(p.rot);
+  });
+
+  test('À l\'abandon (§6 ter) : les rangées sont posées en désordre, comme la règle `wall`', () => {
+    const level = levelOf([{ x: 2, y: 2, w: 13, h: 7 }], [[{ x: 0, y: 5 }]], [{ x: 1, y: 5 }]);
+    const wallTheme = oneFn([{ prop: 'bedroll', rule: 'wall', count: [6, 6] }]);
+    for (const s of ['a', 'b', 'c']) {
+      const messy = placeDecor(level, rowTheme('bedroll', 6), new Map([[0, 'x']]), [], new Set(), s, undefined, true);
+      expect(messy, s).toEqual(placeDecor(level, wallTheme, new Map([[0, 'x']]), [], new Set(), s));
+      // sans désordre, les rangées restent des rangées (et diffèrent de `wall`)
+      expect(placeDecor(level, rowTheme('bedroll', 6), new Map([[0, 'x']]), [], new Set(), s), s).not.toEqual(messy);
+    }
+  });
+
+  test('recettes : literie des dortoirs, casernes, cellules et appartements, cercueils des caveaux et de la crypte du temple ; kobolds et gobelins gardent `wall`', () => {
+    const rows = new Set(THEME_IDS.flatMap((id) => getTheme(id).functions.flatMap((f) => f.recipe.filter((r) => r.rule === 'wall-row').map((r) => `${id}/${f.id}/${r.prop}`))));
+    expect([...rows].sort()).toEqual([
+      'castle/barracks/bedroll', 'crypt/vault/coffin', 'dwarf/barracks/bedroll', 'elven/apartments/bed',
+      'mine/miners-dormitory/bedroll', 'temple/crypt/coffin', 'temple/monk-cells/bed', 'wizard/apartments/bed',
+    ]);
+    const rule = (id: ThemeId, fn: string, prop: PropId) => getTheme(id).functions.find((f) => f.id === fn)!.recipe.find((r) => r.prop === prop)!.rule;
+    expect(rule('dragon', 'kobold-dormitory', 'bedroll')).toBe('wall');
+    expect(rule('goblin', 'dormitory', 'bedroll')).toBe('wall');
+    // aucune autre literie ne reste en `wall`
+    for (const id of THEME_IDS) {
+      for (const f of getTheme(id).functions) {
+        for (const r of f.recipe) {
+          if ((r.prop === 'bed' || r.prop === 'bedroll') && !(id === 'dragon' || id === 'goblin')) expect(r.rule, `${id}/${f.id}`).toBe('wall-row');
+        }
+      }
+    }
+  });
 });
 
 // très grandes salles (spec 5a §6.1) : salle 18×17 avec une porte à l'ouest

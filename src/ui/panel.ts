@@ -1,9 +1,9 @@
-import { CAVE_MODES, type DoorMix, type EntrancePosition, type GenerationParams } from '../core/model';
+import { CAVE_MODES, type DoorMix, type EntrancePosition, type Footprint, type GenerationParams } from '../core/model';
 import { maxCorridors, normalizeParams } from '../core/params';
 import { STATE_IDS, THEME_IDS, type StateId, type ThemeId } from '../decor/ids';
 import { t, type MessageKey } from '../i18n';
 import {
-  STYLE_IDS, ZONE_BOUNDS, normalizeRender, type GridKind, type GridLine, type RenderOptions, type StyleId, type ZoneBounds,
+  ENVIRONMENTS, STYLE_IDS, ZONE_BOUNDS, normalizeRender, type Environment, type GridKind, type GridLine, type RenderOptions, type StyleId, type ZoneBounds,
 } from '../render/options';
 import { resolveSeed } from './app';
 import { DOOR_MIX_KEYS, doorMixCaps } from './doorMix';
@@ -21,13 +21,33 @@ export const PANEL_THEMES: readonly (ThemeId | 'none')[] = ['none', ...THEME_IDS
 export const PANEL_STATES: readonly StateId[] = STATE_IDS;
 const BIG_SIZES: readonly GenerationParams['bigRoomSize'][] = ['large', 'xlarge'];
 
+export const PANEL_FOOTPRINTS: readonly Footprint[] = ['auto', 'rect', 't', 'cross', 'u'];
+
 /**
- * Réglages grisés selon les formes (3b §5.5) : « Connexion préférée » et « Nombre de couloirs » dans les trois
- * modes de grotte ; « Salles rondes » en Grottes et Caverne, où il est ignoré (le Mixte garde ses salles taillées
- * rondes). Choix du concepteur pour les salles rondes.
+ * Réglages grisés selon les formes (3b §5.5) et le plan symétrique (style symétrique §4). « Connexion préférée » et
+ * « Nombre de couloirs » : modes de grotte et plan symétrique ; « Salles rondes » : Grottes, Caverne et plan
+ * symétrique (le Mixte garde ses salles taillées rondes) ; grandes salles et portes de passage : plan symétrique
+ * seulement ; la case « Plan symétrique » : les trois modes de grotte.
  */
-export function lockedInShapes(shapes: RoomShapes): { connection: boolean; round: boolean } {
-  return { connection: CAVE_MODES.has(shapes), round: shapes === 'caves' || shapes === 'cavern' };
+export function lockedInShapes(shapes: RoomShapes, symmetric = false): {
+  connection: boolean; round: boolean; symmetric: boolean; big: boolean; passage: boolean;
+} {
+  const sym = symmetric && !CAVE_MODES.has(shapes);
+  return {
+    connection: CAVE_MODES.has(shapes) || sym,
+    round: shapes === 'caves' || shapes === 'cavern' || sym,
+    symmetric: CAVE_MODES.has(shapes),
+    big: sym,
+    passage: sym,
+  };
+}
+
+/**
+ * État de la case « Plan symétrique » après normalisation : en mode de grotte la génération l'ignore (paramètre
+ * ramené à faux) mais la case garde le choix de l'utilisateur (grisée), pour le retrouver au retour en Rect.
+ */
+export function symmetricChecked(shapes: RoomShapes, normalized: boolean, current: boolean): boolean {
+  return lockedInShapes(shapes).symmetric ? current : normalized;
 }
 
 /** Valeurs brutes des contrôles de la section Rendu (menus en texte, case à cocher en booléen). */
@@ -39,6 +59,7 @@ export interface RenderControls {
   zoneBounds: string;
   theme: string;
   state: string;
+  environment: string;
 }
 
 /** Options de rendu lues des contrôles ; une valeur inconnue revient à sa valeur par défaut. */
@@ -51,12 +72,13 @@ export function renderFromControls(c: RenderControls): RenderOptions {
     zoneBounds: c.zoneBounds as ZoneBounds,
     theme: c.theme as ThemeId,
     state: c.state as StateId,
+    environment: c.environment as Environment,
   });
 }
 
 /** Valeurs à montrer dans les contrôles pour des options de rendu. */
 export function renderToControls(r: RenderOptions): RenderControls {
-  return { style: r.style, rockTone: r.rockTone, grid: r.grid, gridLine: r.gridLine, zoneBounds: r.zoneBounds, theme: r.theme, state: r.state };
+  return { style: r.style, rockTone: r.rockTone, grid: r.grid, gridLine: r.gridLine, zoneBounds: r.zoneBounds, theme: r.theme, state: r.state, environment: r.environment };
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}): HTMLElementTagNameMap[K] {
@@ -91,6 +113,8 @@ export function mountPanel(
   const loops = el('input', { type: 'range', min: '0', max: '0.5', step: '0.05' });
   const loopsValue = el('output');
   const shapes = select(PANEL_ROOM_SHAPES, 'roomShapes.');
+  const symmetric = el('input', { type: 'checkbox' });
+  const footprint = select(PANEL_FOOTPRINTS, 'footprint.');
   const bigCount = el('input', { type: 'number', min: '0', max: '3', step: '1' });
   const bigSize = select(BIG_SIZES, 'bigRoomSize.');
   const passage = el('input', { type: 'range', min: '0', max: '100', step: '1' });
@@ -110,6 +134,8 @@ export function mountPanel(
   const zoneBounds = select(ZONE_BOUNDS, 'zoneBounds.');
   const theme = select(PANEL_THEMES, 'theme.');
   const state = select(PANEL_STATES, 'state.');
+  // Environnement : plans symétriques seulement (grisé sinon ; spec style symétrique §6 bis)
+  const environment = select(ENVIRONMENTS, 'environment.');
 
   const readRender = (): RenderOptions => renderFromControls({
     style: style.value,
@@ -119,6 +145,7 @@ export function mountPanel(
     zoneBounds: zoneBounds.value,
     theme: theme.value,
     state: state.value,
+    environment: environment.value,
   });
   const syncRender = (r: RenderOptions): void => {
     const c = renderToControls(r);
@@ -130,6 +157,7 @@ export function mountPanel(
     zoneBounds.value = c.zoneBounds;
     theme.value = c.theme;
     state.value = c.state;
+    environment.value = c.environment;
   };
 
   // Dernier nombre de salles rondes imposé (null : jamais) et nombre de rondes du plan affiché (montré grisé
@@ -168,6 +196,8 @@ export function mountPanel(
     passageDoors: Number(passage.value),
     bigRooms: Math.max(0, Math.floor(Number(bigCount.value)) || 0),
     bigRoomSize: bigSize.value as GenerationParams['bigRoomSize'],
+    symmetric: symmetric.checked,
+    footprint: footprint.value as Footprint,
   });
 
   const syncRound = (p: GenerationParams): void => {
@@ -175,22 +205,30 @@ export function mountPanel(
     if (p.roundRooms !== 'auto') roundValue = p.roundRooms;
     // De 0 au nombre de salles ; un nombre au-delà (lien partagé) reste affiché tel qu'utilisé.
     round.max = String(Math.max(p.roomCount, roundValue ?? 0));
-    const locked = lockedInShapes(p.roomShapes);
+    const locked = lockedInShapes(p.roomShapes, p.symmetric);
     roundAuto.disabled = locked.round;
     round.disabled = roundAuto.checked || locked.round;
   };
   // Modes de grotte : connexion et couloirs grisés (ignorés par la génération, 3b §5.5).
   const syncLocks = (p: GenerationParams): void => {
-    const { connection } = lockedInShapes(p.roomShapes);
+    const locked = lockedInShapes(p.roomShapes, p.symmetric);
+    const { connection } = locked;
     pref.disabled = connection;
     auto.disabled = connection;
-    bigSize.disabled = p.bigRooms === 0;
+    bigCount.disabled = locked.big;
+    bigSize.disabled = locked.big || p.bigRooms === 0;
+    passage.disabled = locked.passage;
+    symmetric.disabled = locked.symmetric;
+    footprint.disabled = locked.symmetric || !p.symmetric;
     corr.disabled = connection || p.corridorCount === 'auto';
   };
   const roundShown = (p: GenerationParams): string =>
     p.roundRooms !== 'auto' ? String(p.roundRooms) : roundCount === null ? '' : String(roundCount);
 
   const sync = (p: GenerationParams): void => {
+    environment.disabled = !p.symmetric;
+    symmetric.checked = symmetricChecked(p.roomShapes, p.symmetric, symmetric.checked);
+    footprint.value = p.footprint;
     shapes.value = p.roomShapes;
     passage.value = String(p.passageDoors);
     passageValue.textContent = t('format.percent', { value: p.passageDoors });
@@ -227,6 +265,7 @@ export function mountPanel(
       syncMix(p.doorMix);
       passageValue.textContent = t('format.percent', { value: p.passageDoors });
       syncLocks(p);
+      environment.disabled = !p.symmetric;
     }
     onChange(p, readRender());
   };
@@ -241,7 +280,7 @@ export function mountPanel(
     c.addEventListener('input', () => emit(false, c === corr));
     c.addEventListener('change', () => emit(true, c === corr));
   }
-  for (const c of [pref, auto, entrance, loops, shapes, bigSize]) c.addEventListener('change', () => emit(true));
+  for (const c of [pref, auto, entrance, loops, shapes, bigSize, symmetric, footprint]) c.addEventListener('change', () => emit(true));
   passage.addEventListener('input', () => emit(false));
   passage.addEventListener('change', () => emit(true));
   roundAuto.addEventListener('change', () => {
@@ -270,7 +309,7 @@ export function mountPanel(
   });
 
   // rendu seul (thème et état compris, 5a §9) : le plan n'est pas régénéré (`computeView` garde le même plan)
-  for (const c of [style, rock, grid, gridLine, zoneBounds, theme, state]) {
+  for (const c of [style, rock, grid, gridLine, zoneBounds, theme, state, environment]) {
     c.addEventListener('change', () => {
       const r = readRender();
       syncRender(r);
@@ -301,6 +340,8 @@ export function mountPanel(
   passageRow.append(passage, passageValue);
   const bigRow = el('div', { className: 'row' });
   bigRow.append(bigCount, bigSize);
+  const symmetricLabel = el('label', { className: 'inline field' });
+  symmetricLabel.append(symmetric, el('span', { textContent: t('label.symmetric') }));
   const loopsRow = el('div', { className: 'row' });
   loopsRow.append(loops, loopsValue);
 
@@ -313,6 +354,8 @@ export function mountPanel(
     field(t('label.entrance'), entrance),
     field(t('label.loopRate'), loopsRow),
     field(t('label.roomShapes'), shapes),
+    symmetricLabel,
+    field(t('label.footprint'), footprint),
     field(t('label.roundRooms'), roundRow),
     field(t('label.bigRooms'), bigRow),
     el('h3', { textContent: t('section.doors') }),
@@ -326,6 +369,7 @@ export function mountPanel(
     field(t('label.zoneBounds'), zoneBounds),
     field(t('label.theme'), theme),
     field(t('label.state'), state),
+    field(t('label.environment'), environment),
   );
   sync(initial.params);
   syncRender(initial.render);

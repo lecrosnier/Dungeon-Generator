@@ -5,6 +5,7 @@ import type { GenerationParams, Level } from '../core/model';
 import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from '../render/fontData';
 import { f } from '../render/fmt';
 import { buildGeometry } from '../render/geometry';
+import { frameMargin } from '../render/parts/exterior';
 import type { RenderOptions } from '../render/options';
 import type { Retouches } from '../core/retouches';
 import { WOVEN_FILL_DISTANCE, WOVEN_MAX_POCKET } from '../render/parts/hatching';
@@ -50,9 +51,11 @@ function planPages(
   level: Level,
   o: { paper: PaperId; cellMm: number; maskRooms: boolean },
   names: ReadonlyMap<number, string>,
+  render: RenderOptions,
   themeTitle?: string,
 ): PdfPage[] {
-  const geom = buildGeometry(level);
+  // cadre élargi pour le sol extérieur d'un bâtiment, comme le rendu
+  const geom = buildGeometry(level, undefined, frameMargin(level, render));
   switch (kind) {
     case 'plan-mj':
     {
@@ -178,7 +181,7 @@ export async function exportPdf(
   const { level, params, render, retouches } = ctx;
   const names = roomNames(level, params.seed, render.theme, retouches);
   const themeTitle = render.theme === 'none' ? undefined : t(`theme.${render.theme}`);
-  const planned = planPages(kind, level, o, names, themeTitle);
+  const planned = planPages(kind, level, o, names, render, themeTitle);
   // Niveau sans salle : une page de plan (vide) plutôt qu'un document sans page.
   const pages = planned.length > 0 ? planned : [{ spec: gmPage(buildGeometry(level).frame, o.paper) }];
   const first = pages[0]!.spec;

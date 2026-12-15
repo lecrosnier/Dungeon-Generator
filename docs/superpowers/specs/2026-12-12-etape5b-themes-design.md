@@ -20,7 +20,7 @@ Une seule approche raisonnable, déjà choisie en 5a (« approche A ») : un fic
 
 Identifiants URL (`th=`) : `castle`, `cave`, `temple`, `goblin`, `wizard`, `mine`, `elven`. Ordre dans le menu Thème : Aucun, puis les 11 thèmes dans l'ordre de la liste d'origine (Château, Crypte, Égouts inondés, Caverne, Temple abandonné, Forteresse naine, Repaire gobelin, Antre de dragon, Tour de sorcier, Mine abandonnée, Ruines elfiques).
 
-Les recettes sont **mes propositions**. Les objets marqués *nouveau* sont à dessiner. Les règles de pose sont celles de 5a : `wall` (contre un mur), `row` (en rangées), `center`, `corner`, `scatter`.
+Les recettes sont **mes propositions**. Les objets marqués *nouveau* sont à dessiner. Les règles de pose sont celles de 5a : `wall` (contre un mur), `row` (en rangées), `center`, `corner`, `scatter`. *Mise à jour (style symétrique §6 bis) :* la literie de la caserne (château), des cellules de moines (temple), des appartements (sorcier, elfes) et du dortoir des mineurs suit `wall-row` (rangées le long des murs longs, face à face) ; le dortoir gobelin garde `wall`.
 
 **Château** (`castle`)
 - salle des gardes (E) : table au centre, tonneaux contre les murs ;

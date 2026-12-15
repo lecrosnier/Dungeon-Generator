@@ -3,7 +3,7 @@ import { DEFAULT_RENDER, normalizeRender, renderFromQuery, renderToQuery, STYLE_
 
 describe('options de rendu', () => {
   test('défauts', () => {
-    expect(renderFromQuery('')).toEqual({ style: 'ink-woven', rockTone: false, grid: 'square', gridLine: 'dots', zoneBounds: 'discreet', theme: 'none', state: 'classic' });
+    expect(renderFromQuery('')).toEqual({ style: 'ink-woven', rockTone: false, grid: 'square', gridLine: 'dots', zoneBounds: 'discreet', theme: 'none', state: 'classic', environment: 'underground' });
   });
   test('ordre des styles', () => {
     expect(STYLE_IDS).toEqual(['ink-woven', 'ink-chaotic', 'plain', 'blueprint']);
@@ -11,7 +11,7 @@ describe('options de rendu', () => {
   test('aller-retour', () => {
     for (const style of STYLE_IDS) for (const grid of ['none', 'square', 'hex'] as const) {
       for (const zoneBounds of ['discreet', 'marked'] as const) {
-        const o = { style, rockTone: true, grid, gridLine: 'dashes' as const, zoneBounds, theme: 'none' as const, state: 'classic' as const };
+        const o = { style, rockTone: true, grid, gridLine: 'dashes' as const, zoneBounds, theme: 'none' as const, state: 'classic' as const, environment: 'underground' as const };
         expect(renderFromQuery(renderToQuery(o))).toEqual(o);
       }
     }

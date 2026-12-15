@@ -10,6 +10,8 @@ import type { RenderOptions } from './options';
 import { barricadesSvg } from './parts/barricade';
 import { decorSvg } from './parts/decor';
 import { doorsSvg } from './parts/doors';
+import { courtGroundSvg, exteriorSvg, frameMargin } from './parts/exterior';
+import { featuresSvg } from './parts/features';
 import { floorPathD } from './parts/floor';
 import { gridSvg } from './parts/grid';
 import { labelZonesSvg, roomZonesSvg } from './parts/hits';
@@ -41,11 +43,15 @@ const DEFAULT_PX_PER_CELL = 26;
  * de sorte qu'une page recadrée montre exactement les mêmes traits que le plan entier.
  * Les retouches (`req.retouches`) changent le type des portes retouchées et ajoutent les piliers, après le sol,
  * la grille et les débris, avant les murs ; elles ne consomment aucun tirage. Décor (5a, spec §6.4) : l'eau
- * après les limites de zone et avant les débris, les objets après les piliers et avant les barricades.
+ * après les limites de zone et avant les débris, les objets après les piliers et avant les barricades. Vides d'un
+ * plan symétrique (`featuresSvg`) : après les limites de zone, avant l'eau. Environnement d'un bâtiment (spec
+ * style symétrique §6 bis) : cadre élargi et sol extérieur (`exteriorSvg`) après la roche, avant le sol ; ses tirages
+ * sont sur `fork('render').fork('exterior')`, et le souterrain ne change rien ; la cour d'un U y prend la texture de
+ * l'extérieur (`courtGroundSvg`), après le sol.
  */
 export function renderLevel(source: Level, seed: string, options: RenderOptions, req: RenderRequest = {}): string {
   const level = req.retouches ? applyDoorRetouches(source, req.retouches) : source;
-  const geom = buildGeometry(level, req.floorFilter);
+  const geom = buildGeometry(level, req.floorFilter, req.floorFilter ? undefined : frameMargin(level, options));
   const style = getStyle(options.style);
   const base = new Rng(seed).fork('render');
   const ctx: StyleContext = { level, geom, options, seed, rng: base.fork('layers') };
@@ -75,11 +81,16 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     font,
     `<rect class="paper" x="${fr.x}" y="${fr.y}" width="${fr.w}" height="${fr.h}" fill="${palette.paper}"/>`,
     style.layers(ctx),
+    exteriorSvg(level, geom, options, palette, style, base.fork('exterior'), req.floorFilter),
     `<path class="floor" d="${floorPathD(geom)}" fill="${palette.paper}"/>`,
+    // sol de la cour d'un U hors du souterrain (spec style symétrique §6 ter) : texture de l'extérieur
+    courtGroundSvg(level, options, palette, base.fork('exterior'), req.floorFilter),
     gridSvg(geom, options, palette.grid),
     options.zoneBounds === 'marked'
       ? zoneBoundariesSvg(level, geom, palette.ink, req.floorFilter, true)
       : zoneBoundariesSvg(level, geom, palette.grid, req.floorFilter),
+    // vides dessinés d'un plan symétrique (cage d'escalier, massif plein) ; rien pour les autres plans
+    featuresSvg(level, palette, style, req.floorFilter),
     decor.water,
     style.overlay?.(ctx) ?? '',
     req.retouches ? pillarsSvg(level, req.retouches.pillars, palette, req.floorFilter) : '',

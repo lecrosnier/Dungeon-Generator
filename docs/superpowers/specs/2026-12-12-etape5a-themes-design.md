@@ -226,6 +226,8 @@ Changer l'un des deux ne régénère pas le plan, seulement le rendu.
 
 Marqueurs : E près de l'entrée, F au fond, G la plus grande salle, P une petite salle, \* fonction qui se répète.
 
+*Mise à jour (style symétrique §6 bis) :* les paillasses des casernes (naine) et les cercueils des caveaux suivent la règle `wall-row` (rangées le long des murs longs, face à face, allée au milieu) ; le dortoir des kobolds garde `wall`.
+
 **Thèmes de 5a, avec leurs recettes indicatives :**
 
 - **Crypte** (`crypt`) :

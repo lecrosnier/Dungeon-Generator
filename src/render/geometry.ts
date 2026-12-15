@@ -19,7 +19,7 @@ export interface RenderGeometry {
   partialCells: readonly Point[];
   /** Tracé du sol : cases pleines fusionnées + contours exacts des salles à forme. */
   floorD: string;
-  /** Boîte englobante du sol + 3 cases. */
+  /** Boîte englobante du sol + 3 cases (ou la marge demandée : sol extérieur d'un bâtiment). */
   frame: Rect;
   /**
    * Distance de Chebyshev au sol le plus proche, plafonnée à 9 : 0 sur les cases de sol pleines, 1 sur les
@@ -101,7 +101,8 @@ function exactOf(outline: ReturnType<typeof shapeOutline>): Exact {
   return { pts, project, at, perimeter, outside };
 }
 
-export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>): RenderGeometry {
+/** `margin` : cases autour du sol dans le cadre (3 par défaut ; plus pour le sol extérieur d'un bâtiment). */
+export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>, margin = MARGIN): RenderGeometry {
   const allowed = (p: Point) => !floorFilter || floorFilter.has(pointKey(p));
   const floor = new Set<string>();
   const roomCells = new Set<string>();
@@ -157,7 +158,7 @@ export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>): 
     if (p.y < minY) minY = p.y;
     if (p.y > maxY) maxY = p.y;
   }
-  const frame: Rect = { x: minX - MARGIN, y: minY - MARGIN, w: maxX - minX + 1 + 2 * MARGIN, h: maxY - minY + 1 + 2 * MARGIN };
+  const frame: Rect = { x: minX - margin, y: minY - margin, w: maxX - minX + 1 + 2 * margin, h: maxY - minY + 1 + 2 * margin };
 
   // Grottes, boyaux et zones (3b §6) : contour lissé ; leurs cases de sol hors du contour sont partielles.
   const organic = organicCells(level, floor);
@@ -175,6 +176,18 @@ export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>): 
   const inFrame = (x: number, y: number) => x >= frame.x && y >= frame.y && x < frame.x + w && y < frame.y + h;
   // Distance de Chebyshev : deux passes (avant / arrière) avec voisinage 8-connexe.
   const distArr = new Uint8Array(w * h).fill(DIST_CAP);
+  // Vides d'un bâtiment (massifs, vides sans explication) et leur mur d'une case (dans `bounds` : le
+  // mur extérieur, jamais au-delà) : roche pleine, à distance 1 comme un mur, posée avant la propagation pour que
+  // la roche hors du bâtiment s'estompe comme ailleurs. Rien pour les plans non symétriques (sans `features`).
+  const b = level.bounds;
+  for (const ft of level.features ?? []) {
+    const { x: rx, y: ry, w: rw, h: rh } = ft.rect;
+    for (let y = Math.max(ry - 1, b.y); y <= Math.min(ry + rh, b.y + b.h - 1); y++) {
+      for (let x = Math.max(rx - 1, b.x); x <= Math.min(rx + rw, b.x + b.w - 1); x++) {
+        if (inFrame(x, y) && !floor.has(`${x},${y}`)) distArr[idx(x, y)] = 1;
+      }
+    }
+  }
   for (const p of floorCells) distArr[idx(p.x, p.y)] = 0;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {

@@ -665,18 +665,20 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.path(s.rectD(1.56, 0.66, 0.3, 0.16), `fill="${s.ink}" fill-opacity="0.6"`);
   }),
   tree: draw((s) => {
-    // couronne festonnée aux lobes inégaux (fixes), petit feston intérieur
+    // couronne festonnée aux lobes inégaux (fixes), petit feston intérieur ; à l'échelle de l'empreinte (grand
+    // arbre de 2×2 cases de l'extérieur, spec style symétrique §6 ter)
+    const k = s.W;
     const lobes = TREE_LOBES.length;
-    const at = (i: number) => polar(0.5, 0.5, 0.36 + TREE_LOBES[i % lobes]! * 0.4, (i / lobes) * 2 * Math.PI);
+    const at = (i: number) => polar(0.5 * k, 0.5 * k, (0.36 + TREE_LOBES[i % lobes]! * 0.4) * k, (i / lobes) * 2 * Math.PI);
     let d = `M${s.pt(...at(0))}`;
     for (let i = 0; i < lobes; i++) {
-      d += `Q${s.pt(...polar(0.5, 0.5, 0.47 + TREE_LOBES[i]!, ((i + 0.5) / lobes) * 2 * Math.PI))} ${s.pt(...at(i + 1))}`;
+      d += `Q${s.pt(...polar(0.5 * k, 0.5 * k, (0.47 + TREE_LOBES[i]!) * k, ((i + 0.5) / lobes) * 2 * Math.PI))} ${s.pt(...at(i + 1))}`;
     }
     s.path(d + 'Z', `fill="${s.ink}" fill-opacity="0.15"`);
     // houppier intérieur, décentré : un petit feston fermé
-    const inner = (i: number) => polar(0.46, 0.46, 0.17, (i / 6) * 2 * Math.PI + 0.3);
+    const inner = (i: number) => polar(0.46 * k, 0.46 * k, 0.17 * k, (i / 6) * 2 * Math.PI + 0.3);
     let e = `M${s.pt(...inner(0))}`;
-    for (let i = 0; i < 6; i++) e += `Q${s.pt(...polar(0.46, 0.46, 0.25, ((i + 0.5) / 6) * 2 * Math.PI + 0.3))} ${s.pt(...inner(i + 1))}`;
+    for (let i = 0; i < 6; i++) e += `Q${s.pt(...polar(0.46 * k, 0.46 * k, 0.25 * k, ((i + 0.5) / 6) * 2 * Math.PI + 0.3))} ${s.pt(...inner(i + 1))}`;
     s.line(e + 'Z', true);
   }),
   fountain: draw((s) => {

@@ -1,4 +1,4 @@
-import type { Connection, Corridor, Door, Dungeon, GenerationParams, GenerationWarning, Room } from '../core/model';
+import type { Connection, Corridor, Door, Dungeon, GenerationParams, GenerationWarning, Level, Room } from '../core/model';
 import { GENERATOR_VERSION } from '../core/version';
 import { adjacency } from './graph';
 import type { Draft, DraftDoor } from './layout';
@@ -30,6 +30,9 @@ export function finalize(draft: Draft, params: GenerationParams, warnings: Gener
     if (!r) throw new Error(`finalize: salle ${key} absente`);
     const room: Room = { id: i + 1, shape: r.shape, role: r.isEntrance ? 'entrance' : 'normal', depth: depthByKey[key] as number };
     if (bigKeys.has(key)) room.big = true;
+    if (r.gallery) room.gallery = true;
+    if (r.court) room.court = true;
+    if (r.stairs) room.stairs = true;
     return room;
   });
 
@@ -38,8 +41,9 @@ export function finalize(draft: Draft, params: GenerationParams, warnings: Gener
   const connections: Connection[] = [];
   const addDoor = (d: DraftDoor | undefined): number => {
     if (!d) throw new Error('finalize: porte manquante');
-    const door: Door = { id: doors.length + 1, at: d.at, orientation: d.orientation, kind: 'normal' };
+    const door: Door = { id: doors.length + 1, at: d.at, orientation: d.orientation, kind: d.forced ?? 'normal' };
     if (d.outside) door.outside = true;
+    if (d.forced) door.forced = d.forced;
     doors.push(door);
     return door.id;
   };
@@ -70,10 +74,7 @@ export function finalize(draft: Draft, params: GenerationParams, warnings: Gener
   // La porte extérieure prend l'identifiant qui suit les portes des connexions.
   addDoor(draft.entranceDoor);
 
-  return {
-    generatorVersion: GENERATOR_VERSION,
-    params,
-    levels: [{ index: 0, bounds: draft.bounds, rooms, corridors, doors, connections }],
-    warnings,
-  };
+  const level: Level = { index: 0, bounds: draft.bounds, rooms, corridors, doors, connections };
+  if (draft.features) level.features = draft.features.map((f) => ({ kind: f.kind, rect: { ...f.rect } }));
+  return { generatorVersion: GENERATOR_VERSION, params, levels: [level], warnings };
 }

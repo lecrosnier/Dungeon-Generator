@@ -39,7 +39,13 @@ export interface GenerationParams {
   /** Nombre de grandes salles (0–3) et leur taille (3b §5.7). */
   bigRooms: number;
   bigRoomSize: 'large' | 'xlarge';
+  /** Plan symétrique (bâtiment) ; ignoré hors modes rect et varied. */
+  symmetric: boolean;
+  /** Emprise du bâtiment symétrique ; `auto` : tirée au hasard. */
+  footprint: Footprint;
 }
+
+export type Footprint = 'auto' | 'rect' | 't' | 'cross' | 'u';
 
 /** Modes de grotte (3b §5) : Grottes, Caverne, Mixte. */
 export const CAVE_MODES: ReadonlySet<GenerationParams['roomShapes']> = new Set(['caves', 'cavern', 'mixed']);
@@ -65,6 +71,12 @@ export interface Level {
   corridors: Corridor[];
   doors: Door[];
   connections: Connection[];
+  /**
+   * Vides d'un plan symétrique, sans sol : massif plein (dessiné), `void` (vide sans explication : rien de
+   * dessiné, roche pleine) ; absent pour les autres plans. Les cages d'escalier sont des
+   * salles (`Room.stairs`).
+   */
+  features?: { kind: 'solid' | 'void'; rect: Rect }[];
 }
 
 export interface Room {
@@ -74,6 +86,18 @@ export interface Room {
   depth: number;
   /** Grande salle (5a) ; absent pour les salles ordinaires. */
   big?: true;
+  /** Galerie d'un plan symétrique (traitée comme une salle) ; absent sinon. */
+  gallery?: true;
+  /**
+   * Cour d'une emprise en U (spec style symétrique §6 ter) : salle d'entrée, nommée « Cour », sans fonction de
+   * thème, hors de `roomCount` ; sol extérieur hors du souterrain ; absent sinon.
+   */
+  court?: true;
+  /**
+   * Cage d'escalier d'un plan symétrique (spec §6 bis) : petite salle à une porte, escalier dessiné dedans, sans
+   * fonction de thème, hors de `roomCount` ; absent sinon.
+   */
+  stairs?: true;
 }
 
 export interface Corridor {
@@ -89,6 +113,8 @@ export interface Door {
   orientation: 'h' | 'v';
   kind: DoorKind;
   outside?: true;
+  /** Type imposé par le plan (porte d'une pièce secrète d'un plan symétrique) : le tirage des types le garde. */
+  forced?: 'secret';
   /** Emplacement de passage (3b §7) et largeur du passage ; absent pour une porte de salle. */
   passage?: { width: number };
 }

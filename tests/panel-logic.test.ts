@@ -13,12 +13,26 @@ test('doorMixCaps : maximum de chaque curseur = 100 − somme des autres', () =>
 test('panneau : cinq formes ; Connexion préférée et Nombre de couloirs grisés dans les modes de grotte', async () => {
   const { PANEL_ROOM_SHAPES, lockedInShapes } = await import('../src/ui/panel');
   expect(PANEL_ROOM_SHAPES).toEqual(['rect', 'varied', 'caves', 'cavern', 'mixed']);
-  expect(lockedInShapes('rect')).toEqual({ connection: false, round: false });
-  expect(lockedInShapes('varied')).toEqual({ connection: false, round: false });
-  expect(lockedInShapes('caves')).toEqual({ connection: true, round: true });
-  expect(lockedInShapes('cavern')).toEqual({ connection: true, round: true });
+  const free = { big: false, passage: false };
+  expect(lockedInShapes('rect')).toEqual({ connection: false, round: false, symmetric: false, ...free });
+  expect(lockedInShapes('varied')).toEqual({ connection: false, round: false, symmetric: false, ...free });
+  expect(lockedInShapes('caves')).toEqual({ connection: true, round: true, symmetric: true, ...free });
+  expect(lockedInShapes('cavern')).toEqual({ connection: true, round: true, symmetric: true, ...free });
   // Mixte : les salles taillées peuvent être rondes
-  expect(lockedInShapes('mixed')).toEqual({ connection: true, round: false });
+  expect(lockedInShapes('mixed')).toEqual({ connection: true, round: false, symmetric: true, ...free });
+});
+
+test('panneau : plan symétrique grise connexion, couloirs, rondes, grandes salles et portes de passage', async () => {
+  const { lockedInShapes, PANEL_FOOTPRINTS } = await import('../src/ui/panel');
+  const { t } = await import('../src/i18n');
+  expect(lockedInShapes('rect', true)).toEqual({ connection: true, round: true, symmetric: false, big: true, passage: true });
+  expect(lockedInShapes('varied', true)).toEqual({ connection: true, round: true, symmetric: false, big: true, passage: true });
+  // un lien portant sym=1 en Grottes : la case reste grisée, le reste suit les grottes
+  expect(lockedInShapes('caves', true).symmetric).toBe(true);
+  expect(PANEL_FOOTPRINTS).toEqual(['auto', 'rect', 't', 'cross', 'u']);
+  expect(PANEL_FOOTPRINTS.map((k) => t(`option.footprint.${k}`))).toEqual(['Auto', 'Rectangle', 'En T', 'En croix', 'En U']);
+  expect(t('label.symmetric')).toBe('Plan symétrique');
+  expect(t('label.footprint')).toBe('Emprise');
 });
 
 test('panneau : menus Thème et État, lus et écrits avec le rendu', async () => {
@@ -35,4 +49,26 @@ test('panneau : menus Thème et État, lus et écrits avec le rendu', async () =
   expect(c.state).toBe('webs');
   expect(renderFromControls(c)).toEqual(r);
   expect(renderFromControls({ ...c, theme: 'none', state: 'classic' })).toEqual({ ...r, theme: 'none', state: 'classic' });
+});
+
+test('panneau : menu Environnement, lu et écrit avec le rendu (style symétrique §6 bis)', async () => {
+  const { renderFromControls, renderToControls } = await import('../src/ui/panel');
+  const { ENVIRONMENTS, normalizeRender } = await import('../src/render/options');
+  const { t } = await import('../src/i18n');
+  expect(ENVIRONMENTS.map((k) => t(`option.environment.${k}`))).toEqual(['Souterrain', 'Herbe', 'Dallage', 'Terre battue']);
+  for (const environment of ENVIRONMENTS) {
+    const r = normalizeRender({ environment });
+    expect(renderToControls(r).environment).toBe(environment);
+    expect(renderFromControls(renderToControls(r))).toEqual(r);
+  }
+  expect(renderFromControls({ ...renderToControls(normalizeRender({})), environment: 'lave' }).environment).toBe('underground');
+});
+
+test('symmetricChecked : la case garde le choix de l\'utilisateur en mode de grotte', async () => {
+  const { symmetricChecked } = await import('../src/ui/panel');
+  expect(symmetricChecked('caves', false, true)).toBe(true);
+  expect(symmetricChecked('mixed', false, true)).toBe(true);
+  expect(symmetricChecked('cavern', false, false)).toBe(false);
+  expect(symmetricChecked('rect', true, false)).toBe(true);
+  expect(symmetricChecked('varied', false, true)).toBe(false);
 });

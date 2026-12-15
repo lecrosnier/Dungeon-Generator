@@ -22,7 +22,7 @@ export const temple: Theme = {
       { prop: 'candles', rule: 'scatter', count: [1, 2] },
     ] },
     { id: 'monk-cells', place: ['P'], repeat: true, recipe: [
-      { prop: 'bed', rule: 'wall', count: [1, 2] },
+      { prop: 'bed', rule: 'wall-row', count: [1, 2] },
       { prop: 'desk', rule: 'wall', count: [1, 1] },
       { prop: 'chest', rule: 'wall', count: [1, 1] },
       { prop: 'candles', rule: 'scatter', count: [1, 1] },
@@ -46,7 +46,7 @@ export const temple: Theme = {
     ] },
     { id: 'crypt', place: [], repeat: false, recipe: [
       { prop: 'sarcophagus', rule: 'wall', count: [2, 3] },
-      { prop: 'coffin', rule: 'wall', count: [3, 5] },
+      { prop: 'coffin', rule: 'wall-row', count: [3, 5] },
       { prop: 'candles', rule: 'scatter', count: [1, 2] },
       { prop: 'bones', rule: 'scatter', count: [1, 2] },
     ] },

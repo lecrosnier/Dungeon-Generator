@@ -2,7 +2,11 @@ import type { ThemeId } from './ids';
 
 /** Préférence de placement : E près de l'entrée, F au fond, G la plus grande salle, P une petite salle. */
 export type Placement = 'E' | 'F' | 'G' | 'P';
-export type Rule = 'wall' | 'row' | 'center' | 'corner' | 'scatter';
+/**
+ * Règles de pose. `wall-row` : rangées le long des deux murs longs, dos au mur, une case d'écart, face à face
+ * avec une allée au milieu (literie des dortoirs, cercueils des caveaux ; spec style symétrique §6 bis).
+ */
+export type Rule = 'wall' | 'wall-row' | 'row' | 'center' | 'corner' | 'scatter';
 /** Identifiant d'objet du catalogue (tâche 4). */
 export type PropId = string;
 

@@ -27,7 +27,7 @@ export const mine: Theme = {
     ] },
     { id: 'miners-dormitory', place: [], repeat: false, recipe: [
       { prop: 'table', rule: 'center', count: [1, 1] },
-      { prop: 'bedroll', rule: 'wall', count: [4, 7] },
+      { prop: 'bedroll', rule: 'wall-row', count: [4, 7] },
       { prop: 'chest', rule: 'wall', count: [1, 2] },
     ] },
     { id: 'foundry', place: [], repeat: false, recipe: [

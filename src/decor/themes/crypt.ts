@@ -14,7 +14,7 @@ export const crypt: Theme = {
       { prop: 'skull', rule: 'wall', count: [2, 4] },
     ] },
     { id: 'vault', place: ['P'], repeat: true, recipe: [
-      { prop: 'coffin', rule: 'wall', count: [2, 5] },
+      { prop: 'coffin', rule: 'wall-row', count: [2, 5] },
     ] },
     { id: 'embalming-room', place: [], repeat: false, recipe: [
       { prop: 'table', rule: 'center', count: [1, 1] },

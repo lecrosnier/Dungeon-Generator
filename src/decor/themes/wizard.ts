@@ -40,7 +40,7 @@ export const wizard: Theme = {
       { prop: 'skull', rule: 'scatter', count: [2, 3] },
     ] },
     { id: 'apartments', place: [], repeat: false, recipe: [
-      { prop: 'bed', rule: 'wall', count: [1, 1] },
+      { prop: 'bed', rule: 'wall-row', count: [1, 1] },
       { prop: 'desk', rule: 'wall', count: [1, 1] },
       { prop: 'chest', rule: 'wall', count: [1, 2] },
       { prop: 'bookshelf', rule: 'wall', count: [1, 2] },

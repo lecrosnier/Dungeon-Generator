@@ -19,11 +19,11 @@ const ownerName = (o: Owner) => `${o.kind === 'room' ? 'salle' : 'couloir'} ${o.
  */
 export function checkInvariants(d: Dungeon, p: GenerationParams): string[] {
   const errors: string[] = [];
-  d.levels.forEach((level) => checkLevel(level, p, errors));
+  d.levels.forEach((level) => checkLevel(level, p, d.params.symmetric, errors));
   return errors;
 }
 
-function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
+function checkLevel(level: Level, p: GenerationParams, symmetric: boolean, errors: string[]): void {
   const b = level.bounds;
   const floor = new Map<string, Owner>();
   const claim = (c: Point, o: Owner) => {
@@ -287,15 +287,23 @@ function checkLevel(level: Level, p: GenerationParams, errors: string[]): void {
       w: out.at.x === b.x,
       e: out.at.x === b.x + b.w - 1,
     };
-    const edges = p.entrance === 'edge-any' ? (['n', 's', 'e', 'w'] as const)
-      : p.entrance === 'center' ? []
-      : [({ 'edge-n': 'n', 'edge-s': 's', 'edge-e': 'e', 'edge-w': 'w' } as const)[p.entrance]];
-    if (p.entrance === 'center') {
+    // Plan symétrique : l'entrée est toujours sur un bord ; `center` y tire un bord (spec §5.5). Lu sur les
+    // paramètres normalisés du donjon : jamais vrai en mode de grotte.
+    const entry = symmetric && p.entrance === 'center' ? 'edge-any' : p.entrance;
+    const edges = entry === 'edge-any' ? (['n', 's', 'e', 'w'] as const)
+      : entry === 'center' ? []
+      : [({ 'edge-n': 'n', 'edge-s': 's', 'edge-e': 'e', 'edge-w': 'w' } as const)[entry]];
+    if (entry === 'center') {
       const cx = b.x + Math.floor(b.w / 2);
       const cy = b.y + Math.floor(b.h / 2);
       if (!containsWithin(r, { x: cx, y: cy }, 3)) errors.push(`entrée centrale loin du centre`);
     } else if (!edges.some((e) => touches[e] && onEdge[e])) {
       errors.push(`entrée ou porte extérieure hors du bord ${p.entrance}`);
+    }
+    // Plan symétrique (spec §5.3, §5.5) : la porte extérieure est sur l'axe, au milieu de son bord.
+    if (symmetric) {
+      const middle = onEdge.n || onEdge.s ? out.at.x === b.x + (b.w - 1) / 2 : out.at.y === b.y + (b.h - 1) / 2;
+      if (!middle) errors.push(`porte extérieure ${fmt(out.at)} hors du milieu de son bord`);
     }
   }
 

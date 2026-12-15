@@ -3,12 +3,12 @@ import { GENERATOR_VERSION } from '../src/core/version';
 import { CAVE_MODES, type GenerationParams } from '../src/core/model';
 import { maxCorridors, normalizeParams, paramsFromQuery, paramsToQuery } from '../src/core/params';
 
-const full: GenerationParams = { seed: 'Crypte n°7 & co=#🐉 ' + 'x'.repeat(480), roomCount: 33, connectionPreference: 'direct', corridorCount: 4, entrance: 'center', loopRate: 0.27, roomShapes: 'varied', roundRooms: 3, doorMix: { locked: 10, secret: 5, portcullis: 20, arch: 30 }, passageDoors: 40, bigRooms: 2, bigRoomSize: 'xlarge' };
+const full: GenerationParams = { seed: 'Crypte n°7 & co=#🐉 ' + 'x'.repeat(480), roomCount: 33, connectionPreference: 'direct', corridorCount: 4, entrance: 'center', loopRate: 0.27, roomShapes: 'varied', roundRooms: 3, doorMix: { locked: 10, secret: 5, portcullis: 20, arch: 30 }, passageDoors: 40, bigRooms: 2, bigRoomSize: 'xlarge', symmetric: true, footprint: 'cross' };
 test('aller-retour URL sans perte, seed exotique comprise', () => {
   expect(paramsFromQuery(paramsToQuery(full))).toEqual({ params: full, version: GENERATOR_VERSION });
 });
 test('valeurs par défaut', () => {
-  expect(normalizeParams({ seed: 's' })).toEqual({ seed: 's', roomCount: 12, connectionPreference: 'corridor', corridorCount: 'auto', entrance: 'edge-s', loopRate: 0.15, roomShapes: 'rect', roundRooms: 'auto', doorMix: { locked: 0, secret: 0, portcullis: 0, arch: 0 }, passageDoors: 0, bigRooms: 0, bigRoomSize: 'large' });
+  expect(normalizeParams({ seed: 's' })).toEqual({ seed: 's', roomCount: 12, connectionPreference: 'corridor', corridorCount: 'auto', entrance: 'edge-s', loopRate: 0.15, roomShapes: 'rect', roundRooms: 'auto', doorMix: { locked: 0, secret: 0, portcullis: 0, arch: 0 }, passageDoors: 0, bigRooms: 0, bigRoomSize: 'large', symmetric: false, footprint: 'auto' });
 });
 test.each([
   ['rooms=abc', 'roomCount', 12], ['rooms=-5', 'roomCount', 2], ['rooms=999', 'roomCount', 60], ['rooms=7.6', 'roomCount', 8],
@@ -81,4 +81,21 @@ test('défauts : pd=0, big=0, bigs=large, clés absentes de la query par défaut
 });
 test('CAVE_MODES : grottes, caverne, mixte', () => {
   expect([...CAVE_MODES].sort()).toEqual(['cavern', 'caves', 'mixed']);
+});
+
+test('sym et emp : omis par défaut, présents sinon', () => {
+  const d = paramsToQuery(normalizeParams({ seed: 's' }));
+  expect(d).not.toContain('sym='); expect(d).not.toContain('emp=');
+  const q = paramsToQuery(normalizeParams({ seed: 's', symmetric: true, footprint: 'cross' }));
+  expect(q).toContain('sym=1'); expect(q).toContain('emp=croix');
+});
+test('sym=1 en mode grotte ⇒ symmetric faux ; en varied ⇒ vrai', () => {
+  for (const m of ['caves', 'cavern', 'mixed']) expect(paramsFromQuery(`seed=a&sym=1&shapes=${m}`).params.symmetric).toBe(false);
+  expect(paramsFromQuery('seed=a&sym=1&shapes=varied').params.symmetric).toBe(true);
+  expect(paramsFromQuery('seed=a&sym=1').params.symmetric).toBe(true);
+});
+test('emp inconnu ⇒ auto ; emp valides', () => {
+  expect(paramsFromQuery('seed=a&emp=foo').params.footprint).toBe('auto');
+  expect(paramsFromQuery('seed=a&emp=cross').params.footprint).toBe('auto');
+  for (const [k, f] of [['rect', 'rect'], ['t', 't'], ['croix', 'cross'], ['u', 'u']]) expect(paramsFromQuery(`seed=a&emp=${k}`).params.footprint).toBe(f);
 });

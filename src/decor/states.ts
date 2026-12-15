@@ -59,6 +59,8 @@ export function rubbleProps(
   const owners = floorOwners(level);
   const out: PlacedProp[] = [];
   for (const room of level.rooms) {
+    // Cage d'escalier : l'escalier (dessiné avant les objets) ne doit pas être couvert par des gravats.
+    if (room.stairs) continue;
     const rng = rubble.fork(`room-${room.id}`);
     const placer = new RoomPlacer(
       level, room, rng, partial, owners, env.pillarRooms?.includes(room.id) ?? false, env.water ?? new Set(), occupied,
