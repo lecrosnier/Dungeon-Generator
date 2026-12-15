@@ -38,6 +38,9 @@ describe('environnement : options et lien (spec §6 bis)', () => {
 // Gel du rendu souterrain des plans symétriques (calculé à a716620, avant l'option Environnement).
 // Empreintes du U mises à jour avec la cour d'honneur (§6 ter : plus de galerie d'axe, la cour est une salle) ;
 // la croix est inchangée.
+// Rendus à thème mis à jour avec les états (lieux et états, tâche 2) ; ceux sans thème sont inchangés.
+// Rendus à thème (Château, En activité) mis à jour avec les torches murales (tâche 3), puis les braseros allumés
+// (tâche 4) ; la croix sans thème est inchangée.
 test('souterrain : rendu inchangé (empreintes figées à a716620)', () => {
   const out: string[] = [];
   for (const [seed, footprint, theme] of [['env-gel-u', 'u', 'castle'], ['env-gel-croix', 'cross', 'none']] as const) {
@@ -48,10 +51,10 @@ test('souterrain : rendu inchangé (empreintes figées à a716620)', () => {
     }
   }
   expect(out).toEqual([
-    'env-gel-u/ink-woven 7b2864e6154b5bf9661a75a968534db6',
-    'env-gel-u/ink-chaotic fd75accad57fe87a5b4e00fabd994ddf',
-    'env-gel-u/plain 0283f0fd57cdbd443bc88a1bafb9da2c',
-    'env-gel-u/blueprint acdd481a966252c151251492f55eba09',
+    'env-gel-u/ink-woven e1567382daa491207043ad47ca399e36',
+    'env-gel-u/ink-chaotic 12e3c99f505bcbba607e3efbebf7bb72',
+    'env-gel-u/plain e64440192eea5e4142c5bad860e4b411',
+    'env-gel-u/blueprint 3591232a8a972f02c20d2ccef4f584f2',
     'env-gel-croix/ink-woven e27749e3b363674fd0770e6eb0aa0773',
     'env-gel-croix/ink-chaotic ab3c9d29d83e32eb9c83c67524fd4cdd',
     'env-gel-croix/plain 6baa8a87150274a1d8a8d4ff8431c073',

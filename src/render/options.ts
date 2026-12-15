@@ -19,6 +19,8 @@ export interface RenderOptions {
   /** Thème de décor (5a) ; `none` : aucun décor. */
   theme: ThemeId | 'none';
   state: StateId;
+  /** Décor (objets, toiles, effets d'état) ; décoché : plan nu, seule l'eau propre au lieu reste. */
+  decor: boolean;
   /** Sol autour d'un bâtiment (plans symétriques seulement). */
   environment: Environment;
 }
@@ -31,7 +33,7 @@ export const ENVIRONMENTS: readonly Environment[] = ['underground', 'grass', 'pa
 /** Valeurs du lien (`env=`) ; le souterrain est omis. */
 const ENV_KEYS: Record<Exclude<Environment, 'underground'>, string> = { grass: 'herbe', paving: 'dallage', dirt: 'terre' };
 
-export const DEFAULT_RENDER: RenderOptions = { style: 'ink-woven', rockTone: false, grid: 'square', gridLine: 'dots', zoneBounds: 'discreet', theme: 'none', state: 'classic', environment: 'underground' };
+export const DEFAULT_RENDER: RenderOptions = { style: 'ink-woven', rockTone: false, grid: 'square', gridLine: 'dots', zoneBounds: 'discreet', theme: 'none', state: 'active', decor: true, environment: 'underground' };
 
 export function normalizeRender(p: Partial<RenderOptions>): RenderOptions {
   return {
@@ -41,7 +43,8 @@ export function normalizeRender(p: Partial<RenderOptions>): RenderOptions {
     gridLine: GRID_LINES.find((g) => g === p.gridLine) ?? DEFAULT_RENDER.gridLine,
     zoneBounds: p.zoneBounds === 'marked' ? 'marked' : 'discreet',
     theme: THEME_IDS.find((x) => x === p.theme) ?? 'none',
-    state: STATE_IDS.find((x) => x === p.state) ?? 'classic',
+    state: STATE_IDS.find((x) => x === p.state) ?? 'active',
+    decor: typeof p.decor === 'boolean' ? p.decor : DEFAULT_RENDER.decor,
     environment: ENVIRONMENTS.find((x) => x === p.environment) ?? 'underground',
   };
 }
@@ -56,7 +59,8 @@ export function renderToQuery(o: RenderOptions): string {
   if (o.zoneBounds === 'marked') q.set('zb', '1');
   // omis à leurs valeurs par défaut : les liens existants restent inchangés
   if (o.theme !== 'none') q.set('th', o.theme);
-  if (o.state !== 'classic') q.set('et', o.state);
+  if (o.state !== 'active') q.set('et', o.state);
+  if (!o.decor) q.set('dec', '0');
   if (o.environment !== 'underground') q.set('env', ENV_KEYS[o.environment]);
   return q.toString();
 }
@@ -65,6 +69,7 @@ export function renderFromQuery(q: string): RenderOptions {
   const sp = new URLSearchParams(q);
   const rock = sp.get('rock');
   const env = sp.get('env');
+  const et = sp.get('et');
   return normalizeRender({
     style: sp.get('style') as StyleId,
     rockTone: rock === '1' ? true : rock === '0' ? false : undefined,
@@ -72,7 +77,9 @@ export function renderFromQuery(q: string): RenderOptions {
     gridLine: sp.get('gline') as GridLine,
     zoneBounds: sp.get('zb') === '1' ? 'marked' : 'discreet',
     theme: sp.get('th') as ThemeId,
-    state: sp.get('et') as StateId,
+    // anciens liens : `bare` devient En activité sans décor, `classic` En activité
+    state: et as StateId,
+    decor: et === 'bare' || sp.get('dec') === '0' ? false : undefined,
     environment: (Object.keys(ENV_KEYS) as (keyof typeof ENV_KEYS)[]).find((k) => ENV_KEYS[k] === env),
   });
 }

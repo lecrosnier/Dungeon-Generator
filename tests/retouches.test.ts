@@ -491,7 +491,7 @@ test('computeView : th efface fn mais garde pil et dk ; et garde fn ; seed effac
 
 test('décor : la salle retouchée change, les autres non', () => {
   const lv = fnLevel();
-  const o = normalizeRender({ theme: 'crypt', state: 'classic' });
+  const o = normalizeRender({ theme: 'crypt', state: 'active' });
   const geom = buildGeometry(lv);
   const layout = (functions: ReadonlyMap<number, string>) =>
     decorLayout(lv, o, 'fn-seed', { pillars: [], functionOverrides: functions, geom }).props;

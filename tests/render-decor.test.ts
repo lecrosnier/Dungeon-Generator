@@ -26,7 +26,7 @@ const render = (o: Partial<RenderOptions>, floorFilter?: ReadonlySet<string>) =>
   renderLevel(level, seed, normalizeRender(o), { retouches, floorFilter });
 /** Retire les lignes du décor, des toiles et de l'eau (une partie du rendu par ligne). */
 const withoutDecor = (svg: string) =>
-  svg.split('\n').filter((l) => !/class="(decor|webs|water)"/.test(l)).join('\n');
+  svg.split('\n').filter((l) => !/class="(decor|webs|water|flood|cracks|rails|rockfall|marks)"/.test(l)).join('\n');
 
 test('th=crypt ajoute le décor, th=sewer ajoute l\'eau', () => {
   expect(render({ theme: 'none' })).not.toContain('class="decor"');
@@ -46,15 +46,19 @@ test('ordre de dessin : limites de zone, eau, débris, piliers, décor, barricad
   expect(at('class="decor"')).toBeLessThan(at('class="walls"'));
 });
 
-test('Épuré : ni débris, ni décor, ni eau', () => {
+test('Décor décoché : ni débris, ni objets, ni toiles ; l\'eau du lieu reste', () => {
   for (const theme of ['none', ...THEME_IDS] as const) {
-    const svg = render({ theme, state: 'bare', style: 'ink-woven' });
-    expect(svg).not.toContain('class="debris"');
-    expect(svg).not.toContain('class="decor"');
-    expect(svg).not.toContain('class="water"');
+    for (const state of ['active', 'ruined', 'webs'] as const) {
+      const svg = render({ theme, state, decor: false, style: 'ink-woven' });
+      expect(svg).not.toContain('class="debris"');
+      expect(svg).not.toContain('class="decor"');
+      expect(svg).not.toContain('class="webs"');
+    }
+    if (theme === 'none') expect(render({ theme, decor: false })).not.toContain('class="water"');
   }
-  expect(render({ state: 'bare', style: 'ink-chaotic' })).not.toContain('class="debris"');
-  expect(render({ state: 'classic', style: 'ink-woven' })).toContain('class="debris"');
+  expect(['sewer', 'cave', 'elven'].some((theme) => render({ theme: theme as 'sewer', decor: false }).includes('class="water"'))).toBe(true);
+  expect(render({ decor: false, style: 'ink-chaotic' })).not.toContain('class="debris"');
+  expect(render({ state: 'active', style: 'ink-woven' })).toContain('class="debris"');
 });
 
 test('À l\'abandon : débris deux fois plus nombreux (environ)', () => {
@@ -62,9 +66,9 @@ test('À l\'abandon : débris deux fois plus nombreux (environ)', () => {
     const debris = /<g class="debris"[^>]*>(.*?)<\/g>/.exec(render({ state, style: 'ink-woven' }))![1]!;
     return (debris.match(/<circle/g) ?? []).length;
   };
-  const classic = count('classic'), ruined = count('ruined');
-  expect(ruined).toBeGreaterThan(classic * 1.6);
-  expect(ruined).toBeLessThan(classic * 2.4);
+  const active = count('active'), ruined = count('ruined');
+  expect(ruined).toBeGreaterThan(active * 1.6);
+  expect(ruined).toBeLessThan(active * 2.4);
 });
 
 test('décor et eau découpés au sol ; aucun objet hors d\'une case de sol', () => {
@@ -84,7 +88,7 @@ test('décor et eau découpés au sol ; aucun objet hors d\'une case de sol', ()
 
 test('tirages isolés : sans décor ni eau, le SVG est celui de Thème = Aucun', () => {
   for (const style of STYLE_IDS) {
-    for (const state of ['classic', 'ruined', 'webs'] as const) {
+    for (const state of ['active', 'ruined', 'webs'] as const) {
       // sans thème, À l'abandon et Toiles dessinent déjà leurs gravats et leurs toiles (spec §6.3)
       const none = withoutDecor(render({ style, state, theme: 'none' }));
       for (const theme of THEME_IDS) expect(withoutDecor(render({ style, state, theme })), `${style}/${state}/${theme}`).toBe(none);
@@ -156,11 +160,9 @@ describe('états À l\'abandon et Toiles d\'araignées', () => {
     const { props } = layout('dwarf', 'ruined');
     expect(props.some((p) => p.tilt !== undefined && p.tilt !== 0)).toBe(true);
     expect(props.some((p) => p.prop === 'rubble')).toBe(true);
-    const classic = layout('dwarf', 'classic').props;
-    // environ un objet sur cinq touché : les autres sont inchangés
-    const same = props.filter((p) => p.prop !== 'rubble' && p.tilt === undefined && classic.some((c) => JSON.stringify(c) === JSON.stringify(p)));
-    expect(same.length).toBeGreaterThan(classic.length * 0.6);
-    expect(same.length).toBeLessThan(classic.length);
+    // environ 60 % des objets retirables gardés (spec lieux et états §7) : moins d'objets qu'en activité
+    const active = layout('dwarf', 'active').props;
+    expect(props.filter((p) => p.prop !== 'rubble').length).toBeLessThan(active.length);
     expect(render12({ theme: 'dwarf', state: 'ruined' })).toMatch(/<g transform="rotate\(-?\d+(\.\d+)? [\d.]+ [\d.]+\)">/);
   });
 
@@ -190,8 +192,8 @@ describe('états À l\'abandon et Toiles d\'araignées', () => {
     expect(svg).toContain('<g class="webs" clip-path="url(#decor-clip)"');
     expect(svg.indexOf('class="webs"')).toBeLessThan(svg.indexOf('class="decor"'));
     expect(svg.indexOf('class="decor"')).toBeLessThan(svg.indexOf('class="walls"'));
-    expect(render12({ theme: 'crypt', state: 'classic' })).not.toContain('class="webs"');
-    expect(layout('crypt', 'classic').webs).toBeNull();
+    expect(render12({ theme: 'crypt', state: 'active' })).not.toContain('class="webs"');
+    expect(layout('crypt', 'active').webs).toBeNull();
   });
 
   test('Thème = Aucun : gravats et toiles sur le plan nu, sans objet', () => {
@@ -211,6 +213,64 @@ describe('états À l\'abandon et Toiles d\'araignées', () => {
     for (const state of ['ruined', 'webs'] as const) {
       for (const theme of ['none', ...THEME_IDS] as const) expect(render12({ theme, state })).toBe(render12({ theme, state }));
     }
-    expect(layout('dwarf', 'webs').props).toEqual(layout('dwarf', 'classic').props);
+    // les toiles ne dépendent pas des objets du thème
+    expect(layout('dwarf', 'webs').webs).toEqual(layout('none', 'webs').webs);
+  });
+});
+
+describe('Inondé : eau en paliers', () => {
+  const p12 = normalizeParams({ seed: 'theme', roomCount: 12, roomShapes: 'varied' });
+  const lv12 = generate(p12).levels[0]!;
+  const render12 = (o: Partial<RenderOptions>, floorFilter?: ReadonlySet<string>) =>
+    renderLevel(lv12, p12.seed, normalizeRender(o), { floorFilter });
+
+  test('eau de l\'état sous les objets, contours lissés, objets à demi immergés et pâlis', () => {
+    for (const style of STYLE_IDS) {
+      const svg = render12({ theme: 'mine', state: 'flooded', style });
+      const flood = /<g class="flood" clip-path="url\(#decor-clip\)">(.*?)<\/g>/.exec(svg);
+      expect(flood, style).not.toBeNull();
+      expect(svg.indexOf('class="flood"')).toBeLessThan(svg.indexOf('class="decor"'));
+      // contours arrondis (courbes), et pas d'aplat case par case
+      expect(flood![1]).toMatch(/<path d="M[^"]*Q[^"]*"[^>]*fill-opacity/);
+      expect(flood![1]).not.toMatch(/h1\.06v1\.06/);
+      expect(flood![1]).not.toMatch(/\d\.\d{3}/);
+      expect(/<g class="decor"[^>]*>(.*?)<\/g>\n/.exec(svg)![1]).not.toMatch(/\d\.\d{3}/);
+      // à demi immergés : moitié noyée découpée, ligne de flottaison ; noyés : pâlis
+      expect(svg).toMatch(/<clipPath id="decor-sub-\d+">/);
+      expect(svg).toContain('class="waterline"');
+    }
+    expect(render12({ theme: 'mine', state: 'flooded' })).toBe(render12({ theme: 'mine', state: 'flooded' }));
+    expect(render12({ theme: 'mine', state: 'active' })).not.toContain('class="flood"');
+    // sans thème : l'eau seule, sans objet
+    const none = render12({ state: 'flooded' });
+    expect(none).toContain('class="flood"');
+    expect(none).not.toContain('class="decor"');
+    expect(render12({ state: 'flooded', decor: false })).not.toContain('class="flood"');
+  });
+
+  test('égouts : l\'eau du lieu reste dessinée une fois, l\'eau de l\'état à côté', () => {
+    const svg = render12({ theme: 'sewer', state: 'flooded' });
+    expect(svg).toContain('<g class="water"');
+    expect(svg).toContain('<g class="flood"');
+    const water = /<g class="water"[^>]*>(.*?)<\/g>/.exec(svg)![1]!;
+    const active = /<g class="water"[^>]*>(.*?)<\/g>/.exec(render12({ theme: 'sewer', state: 'active' }))![1]!;
+    expect(water).toBe(active);
+  });
+
+  test('page par salle : l\'eau d\'une autre salle n\'apparaît pas', () => {
+    const opts = normalizeRender({ theme: 'mine', state: 'flooded' });
+    const full = decorLayout(lv12, opts, p12.seed, { pillars: [], functionOverrides: new Map(), geom: buildGeometry(lv12) });
+    let shown = 0;
+    for (const room of lv12.rooms) {
+      const filter = new Set(shapeCells(room.shape).map(pointKey));
+      const geom = buildGeometry(lv12, filter);
+      const part = decorLayout(lv12, opts, p12.seed, { pillars: [], functionOverrides: new Map(), geom, floorFilter: filter });
+      expect([...part.flood]).toEqual([...full.flood].filter(([k]) => filter.has(k)));
+      const style = getStyle('ink-woven');
+      const svg = decorSvg(lv12, opts, p12.seed, { pillars: [], functionOverrides: new Map(), palette: style.palette, style, geom, floorFilter: filter });
+      expect(svg.water.includes('class="flood"'), `salle ${room.id}`).toBe(part.flood.size > 0);
+      if (part.flood.size > 0) shown++;
+    }
+    expect(shown).toBeGreaterThan(0);
   });
 });

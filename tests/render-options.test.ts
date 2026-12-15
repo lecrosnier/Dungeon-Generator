@@ -3,7 +3,7 @@ import { DEFAULT_RENDER, normalizeRender, renderFromQuery, renderToQuery, STYLE_
 
 describe('options de rendu', () => {
   test('défauts', () => {
-    expect(renderFromQuery('')).toEqual({ style: 'ink-woven', rockTone: false, grid: 'square', gridLine: 'dots', zoneBounds: 'discreet', theme: 'none', state: 'classic', environment: 'underground' });
+    expect(renderFromQuery('')).toEqual({ style: 'ink-woven', rockTone: false, grid: 'square', gridLine: 'dots', zoneBounds: 'discreet', theme: 'none', state: 'active', decor: true, environment: 'underground' });
   });
   test('ordre des styles', () => {
     expect(STYLE_IDS).toEqual(['ink-woven', 'ink-chaotic', 'plain', 'blueprint']);
@@ -11,7 +11,7 @@ describe('options de rendu', () => {
   test('aller-retour', () => {
     for (const style of STYLE_IDS) for (const grid of ['none', 'square', 'hex'] as const) {
       for (const zoneBounds of ['discreet', 'marked'] as const) {
-        const o = { style, rockTone: true, grid, gridLine: 'dashes' as const, zoneBounds, theme: 'none' as const, state: 'classic' as const, environment: 'underground' as const };
+        const o = { style, rockTone: true, grid, gridLine: 'dashes' as const, zoneBounds, theme: 'none' as const, state: 'active' as const, decor: true, environment: 'underground' as const };
         expect(renderFromQuery(renderToQuery(o))).toEqual(o);
       }
     }
@@ -29,7 +29,7 @@ describe('thème et état (5a)', () => {
     const q = renderToQuery(DEFAULT_RENDER);
     expect(q).not.toMatch(/th=|et=/);
     expect(DEFAULT_RENDER.theme).toBe('none');
-    expect(DEFAULT_RENDER.state).toBe('classic');
+    expect(DEFAULT_RENDER.state).toBe('active');
   });
   test('aller-retour', () => {
     const o = normalizeRender({ theme: 'sewer', state: 'ruined' });
@@ -46,9 +46,20 @@ describe('thème et état (5a)', () => {
     }
     expect(renderFromQuery('th=cavern').theme).toBe('none');
   });
+  test('anciens liens et décor', () => {
+    expect(renderFromQuery('et=bare')).toMatchObject({ state: 'active', decor: false });
+    expect(renderFromQuery('et=classic')).toMatchObject({ state: 'active', decor: true });
+    expect(renderFromQuery('et=xyz')).toMatchObject({ state: 'active', decor: true });
+    expect(renderToQuery(DEFAULT_RENDER)).not.toMatch(/et=|dec=/);
+    const o = normalizeRender({ state: 'flooded', decor: false });
+    const q = renderToQuery(o);
+    expect(q).toContain('et=flooded');
+    expect(q).toContain('dec=0');
+    expect(renderFromQuery(q)).toEqual(o);
+  });
   test('valeurs inconnues', () => {
     const o = renderFromQuery('th=foo&et=x');
     expect(o.theme).toBe('none');
-    expect(o.state).toBe('classic');
+    expect(o.state).toBe('active');
   });
 });

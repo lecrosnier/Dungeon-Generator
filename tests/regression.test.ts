@@ -140,10 +140,10 @@ test('empreintes des pages de salle (masquées ou non) et du rendu masqué', () 
 });
 
 // 5a : avec Thème = Aucun et État = Classique, le rendu ne change pas (empreintes figées avant le décor).
-test('5a : none+classic inchangé', () => {
+test('5a : none+active inchangé', () => {
   const prints = ['a', 'b', 'c', 'grand', 'centre'].flatMap((seed) => {
     const level = generate(normalizeParams({ seed, roomCount: 16, roomShapes: 'mixed' })).levels[0]!;
-    return STYLE_IDS.map((style) => `${seed}/${style} ${fp(renderLevel(level, seed, normalizeRender({ style, theme: 'none', state: 'classic' }), { retouches: { pillars: level.rooms.map((r) => r.id), doors: new Map(), functions: new Map() } }))}`);
+    return STYLE_IDS.map((style) => `${seed}/${style} ${fp(renderLevel(level, seed, normalizeRender({ style, theme: 'none', state: 'active' }), { retouches: { pillars: level.rooms.map((r) => r.id), doors: new Map(), functions: new Map() } }))}`);
   });
   expect(prints).toMatchInlineSnapshot(`
     [
@@ -184,30 +184,35 @@ test('5a : none+classic inchangé', () => {
 // murs longs) : seuls les caveaux (crypte) et les casernes (nains) bougent. Vérifié par un relevé des objets (ces
 // 8 rendus, les gels de symmetric-render.test.ts et 30 plans × 11 thèmes) : seules les salles des fonctions passées
 // en `wall-row` changent ; égouts et dragon (dortoir des kobolds resté en `wall`) sont inchangés.
+// Mises à jour avec les états (lieux et états, tâche 2) : En activité remplit les stocks (×1,5, variantes `-full`)
+// et allume l'éclairage ; seuls les rendus à thème bougent.
+// Mises à jour avec les ajouts d'état (lieux et états, tâche 3) : torches murales en activité (marques, hors du
+// placeur) ; relevé des objets sur 30 plans × 11 thèmes : en activité, les objets sont inchangés.
+// Mises à jour avec les braseros allumés de l'état En activité (tâche 4), dans les salles qui ont la place.
 test('5b : rendu des thèmes de 5a inchangé', () => {
   const prints = ['a', 'theme'].flatMap((seed) => {
     const level = generate(normalizeParams({ seed, roomCount: 12, roomShapes: 'varied' })).levels[0]!;
     return (['crypt', 'dwarf', 'sewer', 'dragon'] as const).flatMap((theme) =>
-      (['ink-woven', 'plain'] as const).map((style) => `${seed}/${theme}/${style} ${fp(renderLevel(level, seed, normalizeRender({ style, theme, state: 'classic' })))}`));
+      (['ink-woven', 'plain'] as const).map((style) => `${seed}/${theme}/${style} ${fp(renderLevel(level, seed, normalizeRender({ style, theme, state: 'active' })))}`));
   });
   expect(prints).toMatchInlineSnapshot(`
     [
-      "a/crypt/ink-woven 5514f0f615c5a7d07e4b04ee4508a891",
-      "a/crypt/plain 8a90bb9d4c372bc5d9683c304b42d5e5",
-      "a/dwarf/ink-woven cf997eea30546a2b6be20ff97fcea2b6",
-      "a/dwarf/plain 1c170a7a0f4cbcda91f5424698fa4e76",
-      "a/sewer/ink-woven 332293c30e734c07422756cdc2029d4d",
-      "a/sewer/plain fec148f757d493c202c234d15b86842e",
-      "a/dragon/ink-woven 08524738d5bdcc9c694aa8d1c5d27d83",
-      "a/dragon/plain 4e91eb536b6316ae29c091ae60b87edc",
-      "theme/crypt/ink-woven f13d9c5c7462ca504d5d3ffa68d29805",
-      "theme/crypt/plain 62856b7eec7b35c2e0854b410303afb8",
-      "theme/dwarf/ink-woven 3de2df46c688f7de123379f81347d95c",
-      "theme/dwarf/plain 385f2f6384d3d749615974ced299e082",
-      "theme/sewer/ink-woven d56202ee8cd2afab2d0989380ab30479",
-      "theme/sewer/plain e263c943822e9995a42e59d00e0ffcea",
-      "theme/dragon/ink-woven ef222259db4d939f674bb8f90df305bf",
-      "theme/dragon/plain 3233620d3947e0301538f723761bec3f",
+      "a/crypt/ink-woven 80cef4ab654d59abe714a8462d8b5982",
+      "a/crypt/plain 5d9dd0a287a5043d571c32499dfc22f2",
+      "a/dwarf/ink-woven 8d01e575927f9d87ff01e74bc293cae2",
+      "a/dwarf/plain 9ac260cb0577e9033850007288659d45",
+      "a/sewer/ink-woven 6a9030131d59592cb98430e03b14def3",
+      "a/sewer/plain ef7522a05ce9ce82e2469d101c66b1e8",
+      "a/dragon/ink-woven 91264ac3ad4fb67f20f21c803bbc4916",
+      "a/dragon/plain 7aa0ccca1c130b7e7963d125e450d85c",
+      "theme/crypt/ink-woven 2dc018dd740ddb7d5977f08ae4816805",
+      "theme/crypt/plain 4ac627cc2e4c02071f6a74ab3d989c83",
+      "theme/dwarf/ink-woven b3b6da0f5632455e4c3c02823a865496",
+      "theme/dwarf/plain c0710f41c03e7828335f2a5198096b42",
+      "theme/sewer/ink-woven 07f3c741148eb5bded22ee903a31a2b9",
+      "theme/sewer/plain a074248c0b78169a7bb05a2102b7d465",
+      "theme/dragon/ink-woven 8c63a3b5fbe4d872d8c7bcce8e85371e",
+      "theme/dragon/plain 2e8d1663b2585d1c5617942ddd339a48",
     ]
   `);
 });

@@ -419,7 +419,7 @@ describe('wall-row', () => {
     const level = levelOf([{ x: 2, y: 2, w: 13, h: 7 }], [[{ x: 0, y: 5 }]], [{ x: 1, y: 5 }]);
     const wallTheme = oneFn([{ prop: 'bedroll', rule: 'wall', count: [6, 6] }]);
     for (const s of ['a', 'b', 'c']) {
-      const messy = placeDecor(level, rowTheme('bedroll', 6), new Map([[0, 'x']]), [], new Set(), s, undefined, true);
+      const messy = placeDecor(level, rowTheme('bedroll', 6), new Map([[0, 'x']]), [], new Set(), s, undefined, 'ruined');
       expect(messy, s).toEqual(placeDecor(level, wallTheme, new Map([[0, 'x']]), [], new Set(), s));
       // sans désordre, les rangées restent des rangées (et diffèrent de `wall`)
       expect(placeDecor(level, rowTheme('bedroll', 6), new Map([[0, 'x']]), [], new Set(), s), s).not.toEqual(messy);

@@ -59,6 +59,7 @@ export interface RenderControls {
   zoneBounds: string;
   theme: string;
   state: string;
+  decor: boolean;
   environment: string;
 }
 
@@ -72,13 +73,14 @@ export function renderFromControls(c: RenderControls): RenderOptions {
     zoneBounds: c.zoneBounds as ZoneBounds,
     theme: c.theme as ThemeId,
     state: c.state as StateId,
+    decor: c.decor,
     environment: c.environment as Environment,
   });
 }
 
 /** Valeurs à montrer dans les contrôles pour des options de rendu. */
 export function renderToControls(r: RenderOptions): RenderControls {
-  return { style: r.style, rockTone: r.rockTone, grid: r.grid, gridLine: r.gridLine, zoneBounds: r.zoneBounds, theme: r.theme, state: r.state, environment: r.environment };
+  return { style: r.style, rockTone: r.rockTone, grid: r.grid, gridLine: r.gridLine, zoneBounds: r.zoneBounds, theme: r.theme, state: r.state, decor: r.decor, environment: r.environment };
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}): HTMLElementTagNameMap[K] {
@@ -134,6 +136,7 @@ export function mountPanel(
   const zoneBounds = select(ZONE_BOUNDS, 'zoneBounds.');
   const theme = select(PANEL_THEMES, 'theme.');
   const state = select(PANEL_STATES, 'state.');
+  const decor = el('input', { type: 'checkbox' });
   // Environnement : plans symétriques seulement (grisé sinon ; spec style symétrique §6 bis)
   const environment = select(ENVIRONMENTS, 'environment.');
 
@@ -145,6 +148,7 @@ export function mountPanel(
     zoneBounds: zoneBounds.value,
     theme: theme.value,
     state: state.value,
+    decor: decor.checked,
     environment: environment.value,
   });
   const syncRender = (r: RenderOptions): void => {
@@ -157,6 +161,7 @@ export function mountPanel(
     zoneBounds.value = c.zoneBounds;
     theme.value = c.theme;
     state.value = c.state;
+    decor.checked = c.decor;
     environment.value = c.environment;
   };
 
@@ -309,7 +314,7 @@ export function mountPanel(
   });
 
   // rendu seul (thème et état compris, 5a §9) : le plan n'est pas régénéré (`computeView` garde le même plan)
-  for (const c of [style, rock, grid, gridLine, zoneBounds, theme, state, environment]) {
+  for (const c of [style, rock, grid, gridLine, zoneBounds, theme, state, decor, environment]) {
     c.addEventListener('change', () => {
       const r = readRender();
       syncRender(r);
@@ -334,6 +339,8 @@ export function mountPanel(
     row.append(mix[k].range, mix[k].value);
     return field(t(`label.doorMix.${k}`), row);
   });
+  const decorLabel = el('label', { className: 'inline field' });
+  decorLabel.append(decor, el('span', { textContent: t('label.decor') }));
   const rockLabel = el('label', { className: 'inline field' });
   rockLabel.append(rock, el('span', { textContent: t('label.rockTone') }));
   const passageRow = el('div', { className: 'row' });
@@ -369,6 +376,7 @@ export function mountPanel(
     field(t('label.zoneBounds'), zoneBounds),
     field(t('label.theme'), theme),
     field(t('label.state'), state),
+    decorLabel,
     field(t('label.environment'), environment),
   );
   sync(initial.params);

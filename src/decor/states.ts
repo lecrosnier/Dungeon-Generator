@@ -4,40 +4,50 @@ import { Rng } from '../core/rng';
 import { buildGeometry } from '../render/geometry';
 import { floorOwners } from './openings';
 import { PROP_FOOTPRINT, RoomPlacer, type PlacedProp } from './place';
+import { PROP_TAG } from './tags';
 
-/** Part des objets touchés par l'état À l'abandon (spec §6.3 : environ un sur cinq). */
-const RUIN_RATE = 0.2;
-/** Objets plats, posés au sol : ni renversés ni cassés. */
-const FLAT_PROPS: ReadonlySet<string> = new Set(['grate', 'scorch', 'coins', 'coin-pile']);
+/** Part du mobilier renversé ou cassé à l'abandon (spec lieux et états §7). */
+export const RUIN_RATE = 0.6;
 /** Inclinaison maximale d'un objet renversé (degrés), et débord maximal de ses bouts hors de l'empreinte (cases). */
 const MAX_TILT = 35;
 const TILT_OVERHANG = 0.3;
 /** Un tas de gravats pour environ `RUBBLE_CELLS` cases libres de la salle (de la moitié à une fois et demie). */
 const RUBBLE_CELLS = 12;
 
+/** Objet renversé : rotation libre bornée pour que ses bouts ne débordent que de `TILT_OVERHANG` case. */
+export function toppled(p: PlacedProp, rng: Rng): PlacedProp {
+  const half = Math.max(p.w, p.h) / 2;
+  const amp = Math.min(MAX_TILT, (Math.asin(Math.min(1, TILT_OVERHANG / half)) * 180) / Math.PI);
+  const deg = Math.round(amp * (0.5 + rng.next() * 0.5)) * (rng.chance(0.5) ? 1 : -1);
+  return { ...p, tilt: deg };
+}
+
+/** Objet cassé : variante `<objet>-broken` si elle existe, sinon renversé. */
+export function broken(p: PlacedProp, rng: Rng): PlacedProp {
+  const b = `${p.prop}-broken`;
+  return PROP_FOOTPRINT[b] ? { ...p, prop: b } : toppled(p, rng);
+}
+
+/** Mobilier touché à l'abandon : renversé ou cassé, à pile ou face. */
+export function ruinOne(p: PlacedProp, rng: Rng): PlacedProp {
+  return rng.chance(0.5) ? toppled(p, rng) : broken(p, rng);
+}
+
 /**
- * État À l'abandon (spec §6.3) : environ un objet sur cinq est renversé (`tilt`, rotation libre bornée pour
- * que ses bouts ne débordent que de `TILT_OVERHANG` case) ou cassé (variante `<objet>-broken` si elle existe,
- * sinon retiré). Tirage par salle sur `fork('decor').fork('rubble').fork('ruin-<id>')`, objets dans l'ordre.
+ * État À l'abandon (spec lieux et états §7) : environ `RUIN_RATE` du mobilier (étiquette `furniture`) est
+ * renversé (`tilt`) ou cassé (variante `<objet>-broken`, sinon renversé) ; les autres objets ne sont pas
+ * touchés. Tirage par salle sur `fork('decor').fork('rubble').fork('ruin-<id>')`, objets dans l'ordre.
  */
 export function ruinProps(props: PlacedProp[], seed: string): PlacedProp[] {
   const rubble = new Rng(seed).fork('decor').fork('rubble');
   const rngs = new Map<number, Rng>();
   const out: PlacedProp[] = [];
   for (const p of props) {
-    if (FLAT_PROPS.has(p.prop)) { out.push(p); continue; }
+    if (PROP_TAG[p.prop] !== 'furniture') { out.push(p); continue; }
     let rng = rngs.get(p.roomId);
     if (!rng) rngs.set(p.roomId, rng = rubble.fork(`ruin-${p.roomId}`));
     if (!rng.chance(RUIN_RATE)) { out.push(p); continue; }
-    if (rng.chance(0.5)) {
-      const half = Math.max(p.w, p.h) / 2;
-      const amp = Math.min(MAX_TILT, (Math.asin(Math.min(1, TILT_OVERHANG / half)) * 180) / Math.PI);
-      const deg = Math.round(amp * (0.5 + rng.next() * 0.5)) * (rng.chance(0.5) ? 1 : -1);
-      out.push({ ...p, tilt: deg });
-    } else {
-      const broken = `${p.prop}-broken`;
-      if (PROP_FOOTPRINT[broken]) out.push({ ...p, prop: broken });
-    }
+    out.push(ruinOne(p, rng));
   }
   return out;
 }

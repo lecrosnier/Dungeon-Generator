@@ -20,6 +20,6 @@ export const inkChaotic: RenderStyle = {
     return tone + hatch;
   },
   overlay(ctx) {
-    return ctx.options.state === 'bare' ? '' : debrisSvg(ctx.level, ctx.geom, ctx.rng.fork('debris'), HATCH_INK, debrisFactor(ctx.options.state));
+    return !ctx.options.decor ? '' : debrisSvg(ctx.level, ctx.geom, ctx.rng.fork('debris'), HATCH_INK, debrisFactor(ctx.options.state));
   },
 };
