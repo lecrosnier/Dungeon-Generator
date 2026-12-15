@@ -105,3 +105,10 @@ test('panelsOpen : état des volets lu de dg.panels, fermés si absent ou illisi
   expect(panelsOpen('{"plan":"oui","doors":1}')).toEqual(closed);
   expect(panelsOpen('{"plan":true,"export":true}')).toEqual({ plan: true, doors: false, export: true });
 });
+
+test('lieux de grotte : le préréglage remet « Symétrique » à faux, les lieux symétriques à vrai', async () => {
+  const { applyPlacePreset } = await import('../src/ui/placePresets');
+  const base = { symmetric: true } as never;
+  for (const th of ['cave', 'dragon', 'mine', 'goblin'] as const) expect(applyPlacePreset(base, th).symmetric).toBe(false);
+  expect(applyPlacePreset({ symmetric: false } as never, 'castle').symmetric).toBe(true);
+});

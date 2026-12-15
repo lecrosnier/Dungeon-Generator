@@ -22,7 +22,6 @@ select { width: 100%; }
   #preview { flex: 1; min-height: 0; position: relative; }
   #preview svg { position: absolute; inset: 0; height: 100%; }
 }
-#panel h2 { font-size: 1rem; margin: 16px 0 8px; padding-top: 12px; border-top: 1px solid #ddd; }
 .export-status { min-height: 1.2em; margin: 8px 0 0; font-size: 0.85rem; color: #555; }
 [hidden] { display: none !important; }
 #panel h3 { font-size: 0.9rem; margin: 12px 0 8px; }
@@ -68,3 +67,7 @@ select { width: 100%; }
 .help-btn { position: absolute; right: 24px; bottom: 24px; z-index: 5; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid #2f5d9e; background: #fff; color: #2f5d9e; font-weight: 700; cursor: pointer; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
 .help-btn[aria-expanded='true'] { background: #2f5d9e; color: #fff; }
 .help-bubble { position: absolute; right: 24px; bottom: 64px; z-index: 5; max-width: min(320px, calc(100% - 48px)); margin: 0; padding: 10px 12px; background: #fff; border: 1px solid #ddd; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18); font-size: 0.85rem; color: #333; }
+@media (max-width: 799px) {
+  .help-btn { position: fixed; right: 16px; bottom: 16px; }
+  .help-bubble { position: fixed; right: 16px; bottom: 56px; max-width: min(320px, calc(100vw - 32px)); }
+}

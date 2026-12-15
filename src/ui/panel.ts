@@ -390,7 +390,10 @@ export function mountPanel(
   theme.addEventListener('change', () => {
     const r = readRender();
     syncRender(r);
-    sync(applyPlacePreset(normalizeParams(read()), r.theme));
+    const next = applyPlacePreset(normalizeParams(read()), r.theme);
+    // la case suit le lieu (sinon une case cochée par un lieu symétrique resterait cochée, cachée, sous une grotte)
+    if (r.theme !== 'none') symmetric.checked = next.symmetric;
+    sync(next);
     emit(true);
   });
   // rendu seul (état compris, 5a §9) : le plan n'est pas régénéré (`computeView` garde le même plan)
