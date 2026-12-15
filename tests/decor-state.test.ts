@@ -143,9 +143,12 @@ describe('tri, renversés et éclairage', () => {
     expect(after / before).toBeLessThan(0.75);
   });
 
-  test('stocks : restes à l\'abandon, en araignées et en inondé ; retirés en Occupé', () => {
+  test('stocks : restes à l\'abandon et en araignées, normaux en inondé ; retirés en Occupé', () => {
     const level = levelFor(5), seed = 'st5';
-    for (const state of ['ruined', 'webs', 'flooded'] as const) {
+    const flooded = layout(level, seed, 'mine', 'flooded').props.filter((p) => PROP_TAG[p.prop] === 'stock');
+    expect(flooded.length).toBeGreaterThan(0);
+    for (const p of flooded) expect(p.prop).not.toMatch(/-(remnant|full)$/);
+    for (const state of ['ruined', 'webs'] as const) {
       const stocks = layout(level, seed, 'mine', state).props.filter((p) => PROP_TAG[p.prop] === 'stock');
       expect(stocks.length, state).toBeGreaterThan(0);
       for (const p of stocks) expect(p.prop, state).toMatch(/-remnant$/);
@@ -233,16 +236,16 @@ function anyFits(level: Level, roomId: number, props: readonly PlacedProp[], sta
   return false;
 }
 
-test('balayage 30 seeds × 11 thèmes × 5 états : densité, ouvertures, numéro, aucune salle vide', () => {
+test('balayage 30 seeds × 11 thèmes et sans thème × 5 états : densité, ouvertures, numéro, aucune salle vide', () => {
   let rooms = 0;
   for (let i = 0; i < 30; i++) {
     const level = levelFor(i), seed = `st${i}`;
     const partial = new Set(buildGeometry(level).partialCells.map(pointKey));
     const owners = floorOwners(level);
-    for (const themeId of THEME_IDS) {
-      const theme = getTheme(themeId);
-      const functions = assignFunctions(level, theme, seed);
-      const water = waterCells(level, theme, functions, seed);
+    for (const themeId of [...THEME_IDS, 'none'] as const) {
+      const theme = themeId === 'none' ? null : getTheme(themeId);
+      const functions = theme ? assignFunctions(level, theme, seed) : new Map<number, string>();
+      const water = theme ? waterCells(level, theme, functions, seed) : new Set<string>();
       for (const state of STATE_IDS) {
         const { props } = layout(level, seed, themeId, state);
         const seen = new Set<string>();
@@ -304,7 +307,7 @@ test('balayage 30 seeds × 11 thèmes × 5 états : densité, ouvertures, numér
           for (const p of mine) for (const c of cellsOf(p)) pass.delete(pointKey(c));
           expect(comps(pass), `${where} : ouvertures séparées`).toBe(n0);
           // densité (hors éléments fill et gravats)
-          const fn = theme.functions.find((f) => f.id === functions.get(room.id));
+          const fn = theme?.functions.find((f) => f.id === functions.get(room.id));
           const fillProps = new Set<string>();
           for (const r of fn?.recipe ?? []) {
             for (let q: string | undefined = r.count === 'fill' ? r.prop : undefined; q; q = PROP_FOOTPRINT[q]!.smaller) fillProps.add(q);
@@ -315,7 +318,7 @@ test('balayage 30 seeds × 11 thèmes × 5 états : densité, ouvertures, numér
           expect(cover, `${where} : densité`).toBeLessThanOrEqual(DECOR_DENSITY * free + maxFoot);
           // aucune salle vide si elle a de la place
           if (fn && fn.recipe.length > 0 && mine.every((p) => p.prop === 'rubble')) {
-            expect(anyFits(level, room.id, mine, state, themeId, seed), `${where} (${fn.id}) vide`).toBe(false);
+            expect(anyFits(level, room.id, mine, state, themeId as ThemeId, seed), `${where} (${fn.id}) vide`).toBe(false);
           }
         }
       }

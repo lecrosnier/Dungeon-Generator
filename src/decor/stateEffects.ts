@@ -37,13 +37,14 @@ export interface StateEnv {
 const alwaysRemoved = (prop: string, state: StateId): boolean => state === 'occupied' && PROP_TAG[prop] === 'stock';
 
 /**
- * Variante d'un objet gardé : stock plein (`-full`) en activité, reste (`-remnant`) à l'abandon, en araignées
- * et en inondé, quand la variante existe ; éclairage allumé en activité et en Occupé, éteint ailleurs.
+ * Variante d'un objet gardé : stock plein (`-full`) en activité, reste (`-remnant`) à l'abandon et en araignées,
+ * stock normal en inondé (immergé), quand la variante existe ; éclairage allumé en activité et en Occupé, éteint ailleurs.
  */
 function variant(p: PlacedProp, state: StateId): PlacedProp {
   const tag = PROP_TAG[p.prop];
   if (tag === 'light') return { ...p, lit: state === 'active' || state === 'occupied' };
   if (tag !== 'stock') return p;
+  if (state === 'flooded') return p;
   const suffix = state === 'active' ? 'full' : state === 'occupied' ? null : 'remnant';
   const v = suffix ? `${p.prop}-${suffix}` : null;
   return v && PROP_FOOTPRINT[v] ? { ...p, prop: v } : p;
@@ -285,12 +286,10 @@ function occupiedAdditions(props: PlacedProp[], looted: readonly PlacedProp[], r
   const adder = new Adder(props, env);
   // butin à la place des stocks pillés, sur la case de l'un d'eux (il le remplace : pas de limite de densité)
   const loot = root.fork('loot');
-  const lootRng = new Map<number, Rng>();
   for (const room of level.rooms) {
     const gone = looted.filter((p) => p.roomId === room.id);
     if (gone.length === 0) continue;
     const rng = loot.fork(`room-${room.id}`);
-    lootRng.set(room.id, rng);
     const placer = adder.placer(room, rng);
     let placed = 0;
     gone.forEach((p, i) => {
@@ -346,8 +345,9 @@ function webBones(props: PlacedProp[], root: Rng, env: StateEnv, seed: string): 
 function activeBraziers(props: PlacedProp[], root: Rng, env: StateEnv): PlacedProp[] {
   const adder = new Adder(props, env);
   const braziers = root.fork('braziers');
+  const hasBrazier = new Set(props.filter((p) => p.prop === 'brazier').map((p) => p.roomId));
   for (const room of env.level.rooms) {
-    if (!hall(room) || room.gallery || props.some((p) => p.prop === 'brazier' && p.roomId === room.id)) continue;
+    if (!hall(room) || room.gallery || hasBrazier.has(room.id)) continue;
     adder.scatter(room, braziers.fork(`room-${room.id}`), 'brazier', 1, 'scatter', { lit: true });
   }
   return adder.props;

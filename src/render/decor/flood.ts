@@ -181,7 +181,7 @@ export function submergedColors(ink: string, paper: string, depth: 'half' | 'ful
     : { ink: mixColor(ink, paper, 0.45), paper: mixColor(paper, ink, 0.14) };
 }
 
-/** Débord de la découpe de la moitié noyée autour de l'empreinte (objets renversés). */
+/** Débord de la découpe de la moitié noyée autour de l'empreinte (le trait des objets dépasse un peu de leur case). */
 const SUB_MARGIN = 0.35;
 
 /**
