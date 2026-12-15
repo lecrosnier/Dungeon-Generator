@@ -31,7 +31,7 @@ test('panneau : plan symétrique grise connexion, couloirs, rondes, grandes sall
   expect(lockedInShapes('caves', true).symmetric).toBe(true);
   expect(PANEL_FOOTPRINTS).toEqual(['auto', 'rect', 't', 'cross', 'u']);
   expect(PANEL_FOOTPRINTS.map((k) => t(`option.footprint.${k}`))).toEqual(['Auto', 'Rectangle', 'En T', 'En croix', 'En U']);
-  expect(t('label.symmetric')).toBe('Plan symétrique');
+  expect(t('label.symmetric')).toBe('Symétrique');
   expect(t('label.footprint')).toBe('Emprise');
 });
 
@@ -73,4 +73,42 @@ test('symmetricChecked : la case garde le choix de l\'utilisateur en mode de gro
   expect(symmetricChecked('cavern', false, false)).toBe(false);
   expect(symmetricChecked('rect', true, false)).toBe(true);
   expect(symmetricChecked('varied', false, true)).toBe(false);
+});
+
+test('panelVisibility : masqué = verrouillé, footprint/environment si symétrique, zoneBounds en grotte', async () => {
+  const { panelVisibility } = await import('../src/ui/panel');
+  const { normalizeParams } = await import('../src/core/params');
+  const p = (o: object) => ({ ...normalizeParams({ seed: 's' }), ...o }) as ReturnType<typeof normalizeParams>;
+  expect(panelVisibility(p({ roomShapes: 'rect', symmetric: false }))).toEqual({
+    symmetric: true, footprint: false, environment: false, zoneBounds: false, connection: true, corridors: true, round: true, big: true, passage: true,
+  });
+  expect(panelVisibility(p({ roomShapes: 'rect', symmetric: true }))).toEqual({
+    symmetric: true, footprint: true, environment: true, zoneBounds: false, connection: false, corridors: false, round: false, big: false, passage: false,
+  });
+  expect(panelVisibility(p({ roomShapes: 'caves', symmetric: false }))).toEqual({
+    symmetric: false, footprint: false, environment: false, zoneBounds: true, connection: false, corridors: false, round: false, big: true, passage: true,
+  });
+  const m = panelVisibility(p({ roomShapes: 'mixed', symmetric: false }));
+  expect(m.round).toBe(true);
+  expect(m.symmetric).toBe(false);
+  expect(m.zoneBounds).toBe(true);
+});
+
+test('panelsOpen : état des volets lu de dg.panels, fermés si absent ou illisible (refonte UI §7)', async () => {
+  const { panelsOpen, PANELS_KEY } = await import('../src/ui/panel');
+  expect(PANELS_KEY).toBe('dg.panels');
+  const closed = { plan: false, doors: false, export: false };
+  expect(panelsOpen(null)).toEqual(closed);
+  expect(panelsOpen('{pas du json')).toEqual(closed);
+  expect(panelsOpen('null')).toEqual(closed);
+  expect(panelsOpen('42')).toEqual(closed);
+  expect(panelsOpen('{"plan":"oui","doors":1}')).toEqual(closed);
+  expect(panelsOpen('{"plan":true,"export":true}')).toEqual({ plan: true, doors: false, export: true });
+});
+
+test('lieux de grotte : le préréglage remet « Symétrique » à faux, les lieux symétriques à vrai', async () => {
+  const { applyPlacePreset } = await import('../src/ui/placePresets');
+  const base = { symmetric: true } as never;
+  for (const th of ['cave', 'dragon', 'mine', 'goblin'] as const) expect(applyPlacePreset(base, th).symmetric).toBe(false);
+  expect(applyPlacePreset({ symmetric: false } as never, 'castle').symmetric).toBe(true);
 });

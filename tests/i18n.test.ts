@@ -14,7 +14,7 @@ test('warningMessage couvre chaque code', () => {
 
 test('clés de la section Rendu', () => {
   const keys = [
-    'section.render', 'label.style', 'option.style.ink-woven', 'option.style.ink-chaotic', 'option.style.plain',
+    'label.style', 'option.style.ink-woven', 'option.style.ink-chaotic', 'option.style.plain',
     'option.style.blueprint', 'label.rockTone', 'label.grid', 'option.grid.none', 'option.grid.square',
     'option.grid.hex', 'label.gridLine', 'option.gridLine.dots', 'option.gridLine.dashes',
   ] as const;
@@ -51,4 +51,16 @@ test('clés i18n présentes : grottes, portes de passage, grandes salles, limite
   expect(t('label.zoneBounds')).toBe('Limites de zone');
   expect(t('option.zoneBounds.discreet')).toBe('Discrètes');
   expect(t('option.zoneBounds.marked')).toBe('Marquées');
+});
+
+test('clés du bloc du haut et des volets (refonte UI §6, §7)', () => {
+  expect(t('label.theme')).toBe('Lieu');
+  expect(t('button.reroll')).toBe('⟲ Autre tirage');
+  expect(t('button.back')).toBe('◀');
+  expect(t('button.backTitle')).toBe('Tirage précédent');
+  expect(t('button.editSeed')).toBe('modifier');
+  expect(t('section.plan')).toBe('Plan');
+  expect(t('section.doors')).toBe('Portes');
+  expect(t('section.export')).toBe('Export');
+  expect('button.randomSeed' in fr).toBe(false);
 });

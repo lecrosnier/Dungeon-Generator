@@ -53,7 +53,11 @@ let lastPlanKey: string | null = null;
 // Thème de l'appel précédent : changer de thème efface les fonctions (`fn`), pas les piliers ni les portes.
 let lastTheme: string | null = null;
 
-export function computeView(query: string, fallbackSeed: () => string): View {
+export function computeView(query: string, fallbackSeed: () => string, opts?: { fresh?: boolean }): View {
+  if (opts?.fresh) {
+    lastPlanKey = null;
+    lastTheme = null;
+  }
   const { params: read, version } = paramsFromQuery(query);
   const render = renderFromQuery(query);
   const params = read.seed === '' ? { ...read, seed: fallbackSeed() } : read;
@@ -90,9 +94,9 @@ export function resolveSeed(value: string, random: () => string): string {
 }
 
 /** Comme `computeView`, mais une erreur de génération devient un message français. */
-export function tryComputeView(query: string, fallbackSeed: () => string): View | { error: string } {
+export function tryComputeView(query: string, fallbackSeed: () => string, opts?: { fresh?: boolean }): View | { error: string } {
   try {
-    return computeView(query, fallbackSeed);
+    return computeView(query, fallbackSeed, opts);
   } catch (e) {
     return { error: t('error.generation', { message: e instanceof Error ? e.message : String(e) }) };
   }

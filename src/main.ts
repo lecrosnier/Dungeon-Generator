@@ -6,6 +6,7 @@ import { renderToQuery } from './render/options';
 import { roomHasPillars } from './render/parts/pillars';
 import { t } from './i18n';
 import { tryComputeView, type View } from './ui/app';
+import { popDraw, pushDraw, type DrawHistory } from './ui/history';
 import { mountExportPanel } from './ui/exportPanel';
 import { closeFunctionMenu, openFunctionMenu } from './ui/functionMenu';
 import { mountPanel } from './ui/panel';
@@ -20,6 +21,17 @@ const messages = document.getElementById('messages');
 const help = document.getElementById('preview-help');
 if (!preview || !panelRoot || !messages || !help) throw new Error('Conteneurs manquants dans index.html');
 help.textContent = t('help.preview');
+const helpBtn = document.getElementById('help-btn');
+if (!helpBtn) throw new Error('Bouton d\'aide manquant dans index.html');
+helpBtn.textContent = t('help.button');
+helpBtn.title = t('help.title');
+function setHelp(open: boolean): void {
+  help!.hidden = !open;
+  helpBtn!.setAttribute('aria-expanded', String(open));
+}
+helpBtn.addEventListener('click', (e) => { e.stopPropagation(); setHelp(help!.hasAttribute('hidden')); });
+document.addEventListener('click', (e) => { if (!help!.hidden && !help!.contains(e.target as Node)) setHelp(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !help!.hidden) setHelp(false); });
 
 function showMessages(list: string[]): void {
   messages!.replaceChildren(
@@ -36,6 +48,8 @@ let current: View | null = null;
 /** Nombre de salles rondes du plan, montré grisé dans le panneau quand « Salles rondes » est en Auto. */
 const roundCount = (v: View): number | null => v.dungeon.levels[0]?.rooms.filter((r) => r.shape.kind === 'round').length ?? null;
 let panel: ReturnType<typeof mountPanel> | null = null;
+// Tirages précédents (refonte UI §6) : seul « Autre tirage » empile ; ◀ dépile.
+let draws: DrawHistory = [];
 
 function show(result: View | { error: string }): void {
   if ('error' in result) {
@@ -90,15 +104,44 @@ preview.addEventListener('click', (e) => {
 const initial = tryComputeView(location.search, randomSeed);
 show(initial);
 if ('error' in initial) throw new Error(initial.error);
-panel = mountPanel(panelRoot, { params: initial.params, render: initial.render }, (p, r) => {
-  // Une seed vide ne peut pas être générée (le champ en tire une au `change`) : on garde le plan précédent.
-  if (p.seed === '') return;
-  // Retouches en cours transmises : `computeView` les garde si le plan ne change pas, les vide sinon.
-  const rq = current ? retouchesToQuery(current.retouches) : '';
-  show(tryComputeView(`${paramsToQuery(p)}&${renderToQuery(r)}${rq ? `&${rq}` : ''}`, randomSeed));
-});
+panel = mountPanel(
+  panelRoot,
+  { params: initial.params, render: initial.render },
+  (p, r) => {
+    // Une seed vide ne peut pas être générée (le champ en tire une au `change`) : on garde le plan précédent.
+    if (p.seed === '') return;
+    // Retouches en cours transmises : `computeView` les garde si le plan ne change pas, les vide sinon.
+    const rq = current ? retouchesToQuery(current.retouches) : '';
+    show(tryComputeView(`${paramsToQuery(p)}&${renderToQuery(r)}${rq ? `&${rq}` : ''}`, randomSeed));
+  },
+  {
+    onReroll() {
+      if (!current) return;
+      const before = current;
+      // Nouvelle seed, mêmes réglages et même rendu ; le plan change, donc pas de retouches.
+      const result = tryComputeView(`${paramsToQuery({ ...before.params, seed: randomSeed() })}&${renderToQuery(before.render)}`, randomSeed);
+      show(result);
+      if ('error' in result) return;
+      draws = pushDraw(draws, before.query);
+      panel?.set(result.params, result.render);
+      panel?.setBackEnabled(draws.length > 0);
+    },
+    onBack() {
+      const popped = popDraw(draws);
+      if (!popped) return;
+      // Rouvert comme un lien : retouches du tirage restauré comprises (`fresh`).
+      const result = tryComputeView(popped.query, randomSeed, { fresh: true });
+      show(result);
+      if ('error' in result) return;
+      draws = popped.history;
+      panel?.set(result.params, result.render);
+      panel?.setBackEnabled(draws.length > 0);
+    },
+  },
+);
 panel.showRoundCount(roundCount(initial));
-mountExportPanel(panelRoot, () => {
+panel.setBackEnabled(false);
+mountExportPanel(panel.exportRoot, () => {
   const level = current?.dungeon.levels[0];
   return current && level ? { level, params: current.params, render: current.render, retouches: current.retouches } : null;
 });
