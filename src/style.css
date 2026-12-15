@@ -48,3 +48,17 @@ select { width: 100%; }
 .fn-menu-auto { color: #555; margin-bottom: 2px; padding-bottom: 5px; border-bottom: 1px solid #eee; }
 .fn-menu-item:focus { background: rgba(70, 130, 220, 0.15); }
 .fn-menu-check { width: 1em; flex: none; text-align: center; }
+/* Bloc du haut et volets repliables (refonte UI §6, §7). */
+#panel .top { padding: 12px; margin-bottom: 12px; background: #f8f6f2; border: 1px solid #e4e0d8; border-radius: 6px; }
+#panel .top .field:last-child { margin-bottom: 0; }
+.draw-row { margin-bottom: 6px; }
+.draw-row .reroll { flex: 1; font-weight: 600; color: #fff; background: #2f5d9e; border: 1px solid #2f5d9e; border-radius: 4px; padding: 8px; cursor: pointer; }
+.draw-row .back { border-radius: 4px; padding: 8px 10px; cursor: pointer; }
+.draw-row .back:disabled { cursor: default; }
+.seed-line { display: flex; align-items: baseline; gap: 4px; font-size: 0.8rem; color: #555; }
+.seed-line b { overflow-wrap: anywhere; }
+.seed-line .link { margin-left: auto; padding: 0; border: 0; background: none; color: #2f5d9e; text-decoration: underline; cursor: pointer; font-size: inherit; }
+.top .seed-line + .row { margin-top: 6px; }
+#panel details.section { border-top: 1px solid #ddd; padding: 8px 0; }
+#panel details.section > summary { font-weight: 600; cursor: pointer; padding: 4px 0; }
+#panel .section-body { padding-top: 8px; }

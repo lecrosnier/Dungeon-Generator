@@ -7,6 +7,7 @@ import {
 } from '../render/options';
 import { resolveSeed } from './app';
 import { DOOR_MIX_KEYS, doorMixCaps } from './doorMix';
+import { applyPlacePreset } from './placePresets';
 import { randomSeed } from './seed';
 
 const ENTRANCES: readonly EntrancePosition[] = ['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'];
@@ -103,6 +104,40 @@ export function renderToControls(r: RenderOptions): RenderControls {
   return { style: r.style, rockTone: r.rockTone, grid: r.grid, gridLine: r.gridLine, zoneBounds: r.zoneBounds, theme: r.theme, state: r.state, decor: r.decor, environment: r.environment };
 }
 
+/** Volets repliables du panneau (refonte UI §7). */
+export const PANEL_SECTIONS = ['plan', 'doors', 'export'] as const;
+export type PanelSection = (typeof PANEL_SECTIONS)[number];
+/** Clé `localStorage` de l'état ouvert des volets. */
+export const PANELS_KEY = 'dg.panels';
+
+/** État ouvert des volets lu d'une valeur `localStorage` ; absente ou illisible ⇒ tous fermés. */
+export function panelsOpen(raw: string | null): Record<PanelSection, boolean> {
+  let v: unknown = null;
+  try {
+    v = raw === null ? null : JSON.parse(raw);
+  } catch {
+    v = null;
+  }
+  const o = v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+  return { plan: o.plan === true, doors: o.doors === true, export: o.export === true };
+}
+
+function loadPanels(): Record<PanelSection, boolean> {
+  try {
+    return panelsOpen(localStorage.getItem(PANELS_KEY));
+  } catch {
+    return panelsOpen(null);
+  }
+}
+
+function savePanel(id: PanelSection, open: boolean): void {
+  try {
+    localStorage.setItem(PANELS_KEY, JSON.stringify({ ...loadPanels(), [id]: open }));
+  } catch {
+    // localStorage indisponible : l'état n'est simplement pas mémorisé.
+  }
+}
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}): HTMLElementTagNameMap[K] {
   return Object.assign(document.createElement(tag), props);
 }
@@ -123,9 +158,18 @@ export function mountPanel(
   root: HTMLElement,
   initial: { params: GenerationParams; render: RenderOptions },
   onChange: (p: GenerationParams, r: RenderOptions) => void,
-): { set(p: GenerationParams, r: RenderOptions): void; showRoundCount(n: number | null): void } {
+  hooks: { onReroll(): void; onBack(): void },
+): {
+  set(p: GenerationParams, r: RenderOptions): void;
+  showRoundCount(n: number | null): void;
+  setBackEnabled(on: boolean): void;
+  exportRoot: HTMLElement;
+} {
   const seed = el('input', { type: 'text', autocomplete: 'off', spellcheck: false });
-  const randomBtn = el('button', { type: 'button', textContent: t('button.randomSeed') });
+  const seedValue = el('b');
+  const editSeed = el('button', { type: 'button', className: 'link', textContent: t('button.editSeed') });
+  const reroll = el('button', { type: 'button', className: 'reroll', textContent: t('button.reroll') });
+  const back = el('button', { type: 'button', className: 'back', textContent: t('button.back'), title: t('button.backTitle') });
   const rooms = el('input', { type: 'number', min: '2', max: '60', step: '1' });
   const roomsRange = el('input', { type: 'range', min: '2', max: '60', step: '1' });
   const pref = select(PREFERENCES);
@@ -246,6 +290,9 @@ export function mountPanel(
     symmetric.disabled = locked.symmetric;
     footprint.disabled = locked.symmetric || !p.symmetric;
     corr.disabled = connection || p.corridorCount === 'auto';
+    // Réglage sans effet dans le mode courant : masqué, libellé compris (refonte UI §8).
+    const visible = panelVisibility(p);
+    for (const id of Object.keys(fieldWraps) as PanelFieldId[]) fieldWraps[id].hidden = !visible[id];
   };
   const roundShown = (p: GenerationParams): string =>
     p.roundRooms !== 'auto' ? String(p.roundRooms) : roundCount === null ? '' : String(roundCount);
@@ -263,6 +310,7 @@ export function mountPanel(
     round.value = roundShown(p);
     syncMix(p.doorMix);
     seed.value = p.seed;
+    seedValue.textContent = p.seed;
     rooms.value = roomsRange.value = String(p.roomCount);
     pref.value = p.connectionPreference;
     const max = maxCorridors(p);
@@ -295,7 +343,10 @@ export function mountPanel(
     onChange(p, readRender());
   };
 
-  seed.addEventListener('input', () => emit(false));
+  seed.addEventListener('input', () => {
+    seedValue.textContent = seed.value;
+    emit(false);
+  });
   // Seed vide : on n'intervient pas pendant la saisie, mais à la validation on en tire une au hasard (§5.3).
   seed.addEventListener('change', () => {
     seed.value = resolveSeed(seed.value, randomSeed);
@@ -328,13 +379,22 @@ export function mountPanel(
     rooms.value = roomsRange.value;
     emit(true);
   });
-  randomBtn.addEventListener('click', () => {
-    seed.value = randomSeed();
+  editSeed.addEventListener('click', () => {
+    seedRow.hidden = !seedRow.hidden;
+    if (!seedRow.hidden) seed.focus();
+  });
+  reroll.addEventListener('click', () => hooks.onReroll());
+  back.addEventListener('click', () => hooks.onBack());
+
+  // Lieu (refonte UI §5) : sa forme de plan par défaut écrase les réglages de forme, seulement sur ce changement.
+  theme.addEventListener('change', () => {
+    const r = readRender();
+    syncRender(r);
+    sync(applyPlacePreset(normalizeParams(read()), r.theme));
     emit(true);
   });
-
-  // rendu seul (thème et état compris, 5a §9) : le plan n'est pas régénéré (`computeView` garde le même plan)
-  for (const c of [style, rock, grid, gridLine, zoneBounds, theme, state, decor, environment]) {
+  // rendu seul (état compris, 5a §9) : le plan n'est pas régénéré (`computeView` garde le même plan)
+  for (const c of [style, rock, grid, gridLine, zoneBounds, state, decor, environment]) {
     c.addEventListener('change', () => {
       const r = readRender();
       syncRender(r);
@@ -342,8 +402,6 @@ export function mountPanel(
     });
   }
 
-  const seedRow = el('div', { className: 'row' });
-  seedRow.append(seed, randomBtn);
   const roomsRow = el('div', { className: 'row' });
   roomsRow.append(roomsRange, rooms);
   const corrRow = el('div', { className: 'row' });
@@ -367,38 +425,74 @@ export function mountPanel(
   passageRow.append(passage, passageValue);
   const bigRow = el('div', { className: 'row' });
   bigRow.append(bigCount, bigSize);
+  const seedRow = el('div', { className: 'row' });
+  seedRow.append(seed);
+  seedRow.hidden = true;
   const symmetricLabel = el('label', { className: 'inline field' });
   symmetricLabel.append(symmetric, el('span', { textContent: t('label.symmetric') }));
   const loopsRow = el('div', { className: 'row' });
   loopsRow.append(loops, loopsValue);
 
-  root.replaceChildren(
-    el('h1', { textContent: t('app.title') }),
-    field(t('label.seed'), seedRow),
+  const fieldWraps: Record<PanelFieldId, HTMLElement> = {
+    symmetric: symmetricLabel,
+    footprint: field(t('label.footprint'), footprint),
+    environment: field(t('label.environment'), environment),
+    zoneBounds: field(t('label.zoneBounds'), zoneBounds),
+    connection: field(t('label.connectionPreference'), pref),
+    corridors: field(t('label.corridorCount'), corrRow),
+    round: field(t('label.roundRooms'), roundRow),
+    big: field(t('label.bigRooms'), bigRow),
+    passage: field(t('label.passageDoors'), passageRow),
+  };
+
+  // Bloc du haut (refonte UI §6) : salles, lieu, symétrique, état, dessin, tirages, ligne de seed.
+  const drawRow = el('div', { className: 'row draw-row' });
+  drawRow.append(reroll, back);
+  const seedLine = el('div', { className: 'seed-line' });
+  seedLine.append(el('span', { textContent: t('label.seedLine') }), seedValue, editSeed);
+  const top = el('div', { className: 'top' });
+  top.append(
     field(t('label.roomCount'), roomsRow),
-    field(t('label.connectionPreference'), pref),
-    field(t('label.corridorCount'), corrRow),
+    field(t('label.theme'), theme),
+    fieldWraps.symmetric,
+    field(t('label.state'), state),
+    field(t('label.style'), style),
+    drawRow,
+    seedLine,
+    seedRow,
+  );
+
+  // Volets repliables (refonte UI §7), fermés par défaut ; leur état ouvert est mémorisé.
+  const opened = loadPanels();
+  const section = (id: PanelSection, ...children: HTMLElement[]): { details: HTMLDetailsElement; body: HTMLElement } => {
+    const details = el('details', { className: 'section', open: opened[id] });
+    const body = el('div', { className: 'section-body' });
+    body.append(...children);
+    details.append(el('summary', { textContent: t(`section.${id}`) }), body);
+    details.addEventListener('toggle', () => savePanel(id, details.open));
+    return { details, body };
+  };
+  const plan = section(
+    'plan',
+    field(t('label.roomShapes'), shapes),
+    fieldWraps.footprint,
     field(t('label.entrance'), entrance),
     field(t('label.loopRate'), loopsRow),
-    field(t('label.roomShapes'), shapes),
-    symmetricLabel,
-    field(t('label.footprint'), footprint),
-    field(t('label.roundRooms'), roundRow),
-    field(t('label.bigRooms'), bigRow),
-    el('h3', { textContent: t('section.doors') }),
-    ...mixFields,
-    field(t('label.passageDoors'), passageRow),
-    el('h2', { textContent: t('section.render') }),
-    field(t('label.style'), style),
-    rockLabel,
+    fieldWraps.round,
+    fieldWraps.big,
+    fieldWraps.environment,
+    decorLabel,
     field(t('label.grid'), grid),
     field(t('label.gridLine'), gridLine),
-    field(t('label.zoneBounds'), zoneBounds),
-    field(t('label.theme'), theme),
-    field(t('label.state'), state),
-    decorLabel,
-    field(t('label.environment'), environment),
+    rockLabel,
+    fieldWraps.zoneBounds,
+    fieldWraps.connection,
+    fieldWraps.corridors,
   );
+  const doors = section('doors', ...mixFields, fieldWraps.passage);
+  const exportSection = section('export');
+
+  root.replaceChildren(el('h1', { textContent: t('app.title') }), top, plan.details, doors.details, exportSection.details);
   sync(initial.params);
   syncRender(initial.render);
 
@@ -412,5 +506,9 @@ export function mountPanel(
       roundCount = n;
       if (roundAuto.checked) round.value = n === null ? '' : String(n);
     },
+    setBackEnabled(on) {
+      back.disabled = !on;
+    },
+    exportRoot: exportSection.body,
   };
 }

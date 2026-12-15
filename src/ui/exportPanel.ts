@@ -21,7 +21,7 @@ function select(keys: readonly string[], prefix: string): HTMLSelectElement {
   return s;
 }
 
-/** Monte la section « Export » ; `getContext` donne le niveau courant (le plan déjà généré, jamais régénéré ici). */
+/** Monte le contenu du volet « Export » dans `root` (le titre est celui du volet) ; `getContext` donne le niveau courant (le plan déjà généré, jamais régénéré ici). */
 export function mountExportPanel(root: HTMLElement, getContext: () => ExportContext | null): void {
   const kind = select(EXPORT_KINDS, 'option.export.');
   const paper = select(Object.keys(PAPERS), 'option.paper.');
@@ -99,7 +99,6 @@ export function mountExportPanel(root: HTMLElement, getContext: () => ExportCont
   });
 
   root.append(
-    el('h2', { textContent: t('section.export') }),
     field(t('label.exportKind'), kind),
     ...Object.values(wraps),
     button,

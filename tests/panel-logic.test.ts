@@ -93,3 +93,15 @@ test('panelVisibility : masqué = verrouillé, footprint/environment si symétri
   expect(m.symmetric).toBe(false);
   expect(m.zoneBounds).toBe(true);
 });
+
+test('panelsOpen : état des volets lu de dg.panels, fermés si absent ou illisible (refonte UI §7)', async () => {
+  const { panelsOpen, PANELS_KEY } = await import('../src/ui/panel');
+  expect(PANELS_KEY).toBe('dg.panels');
+  const closed = { plan: false, doors: false, export: false };
+  expect(panelsOpen(null)).toEqual(closed);
+  expect(panelsOpen('{pas du json')).toEqual(closed);
+  expect(panelsOpen('null')).toEqual(closed);
+  expect(panelsOpen('42')).toEqual(closed);
+  expect(panelsOpen('{"plan":"oui","doors":1}')).toEqual(closed);
+  expect(panelsOpen('{"plan":true,"export":true}')).toEqual({ plan: true, doors: false, export: true });
+});

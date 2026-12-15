@@ -70,3 +70,11 @@ test('fresh : garde les retouches de la requête après un autre plan ; sans fre
   computeView('seed=fraicheB&rooms=12', () => 'x');
   expect(computeView(`${A}&pil=${room}`, () => 'x').retouches.pillars).toEqual([]);
 });
+
+test('ancien lien avec un lieu à forme par défaut : aucune forme appliquée (refonte UI Review Focus 1)', () => {
+  const v = computeView('seed=a&th=temple&shapes=rect&sym=0', () => 'x', { fresh: true });
+  expect(v.render.theme).toBe('temple');
+  expect(v.params.roomShapes).toBe('rect');
+  expect(v.params.symmetric).toBe(false);
+  expect(v.params.footprint).toBe('auto');
+});
