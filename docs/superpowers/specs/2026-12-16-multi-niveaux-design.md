@@ -308,7 +308,7 @@ Tous les exports couvrent **tous les niveaux**, dans l'ordre du plus haut au plu
 6. Si un niveau ne parvient pas à respecter ses passages, une génération de secours le produit avec un avertissement, jamais une erreur (§5.4).
 7. Contours figés : bandes ou zone enregistrées ; menu Emprise masqué une fois figé ; règles entre voisins vérifiées seulement à la création d'un passage (§5.3).
 8. Retirer un niveau laisse le contour du voisin figé, jusqu'à sa prochaine relance s'il est redevenu seul (§5.3).
-9. Une extrémité de passage dans un niveau non symétrique est une zone dans une salle ordinaire ; la tour partage un même colimaçon (§6.1 bis).
+9. Une extrémité de passage dans un niveau non symétrique est une zone dans une salle ordinaire, sauf le colimaçon de la tour : pièce ronde dédiée sur un niveau généré avec lui, coin de salle sur un niveau existant ; la tour partage un même colimaçon (§6.1 bis).
 10. La forme d'un passage est déduite au rendu ; le lieu et l'état ne servent qu'à placer un nouveau passage (§7).
 11. Escalier d'honneur dans un niveau existant : deux zones en miroir si possible, sinon une (§6.1). Orientation d'un niveau symétrique quand le rez-de-chaussée ne l'est pas (§6.1).
 12. Un niveau seul qui reçoit un voisin garde ses éventuelles cages d'escalier sans passage jusqu'à sa prochaine relance, puisqu'il ne doit pas bouger (§6.1).
