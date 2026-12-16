@@ -40,6 +40,14 @@ export function stairEnds(stack: DungeonStack, stairways: readonly Stairway[], f
   });
 }
 
+/**
+ * Salles qui ouvrent sur un escalier descendant du niveau (spec §6.2) : préférence de fonction du décor rendu, à
+ * reprendre partout où un nom de salle est montré (menu, légende, pages de salle) pour qu'il soit celui du décor.
+ */
+export function downStairRooms(level: Level, stairs: readonly StairEnd[]): number[] {
+  return stairRooms(level, stairs.filter((s) => s.end === 'top').flatMap((s) => s.at));
+}
+
 /** Salles dont le sol touche une zone d'escalier (des piliers pourraient la couvrir). */
 export function stairZoneRooms(level: Level, stairs: readonly StairEnd[]): Set<number> {
   const owners = floorOwners(level);
@@ -259,8 +267,7 @@ function stairDecor(level: Level, stairs: readonly StairEnd[], zones: readonly R
     for (const c of rectCells(grow(z, 1))) keepFree.add(pointKey(c));
   }
   for (const [, r] of roomLabels) for (const c of touched(grow(r, LABEL_MARGIN))) keepFree.add(pointKey(c));
-  const down = stairs.filter((s) => s.end === 'top').flatMap((s) => s.at);
-  return { keepFree, zones: zoneCells, downRooms: stairRooms(level, down) };
+  return { keepFree, zones: zoneCells, downRooms: downStairRooms(level, stairs) };
 }
 
 const visible = (r: Rect, filter?: ReadonlySet<string>) => !filter || rectCells(r).every((c) => filter.has(pointKey(c)));

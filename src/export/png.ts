@@ -2,7 +2,8 @@ import type { Rect } from '../core/geometry';
 import { buildGeometry } from '../render/geometry';
 import { frameMargin } from '../render/parts/exterior';
 import { renderLevel } from '../render/svg';
-import type { ExportContext } from './pdf';
+import type { RenderOptions } from '../render/options';
+import type { ExportContext, ExportLevel } from './pdf';
 
 /** Limites prudentes des canvas (Chrome) : côté et surface en pixels. */
 export const MAX_CANVAS_SIDE = 16384, MAX_CANVAS_AREA = 268_435_456;
@@ -43,14 +44,50 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-/** PNG du cadre complet, fond blanc, police des numéros embarquée. */
-export async function exportPng(ctx: ExportContext, o: { pxPerCell: number; grid: boolean }): Promise<Blob> {
-  const { level, params, render, retouches } = ctx;
-  // cadre élargi pour le sol extérieur d'un bâtiment, comme le rendu
-  const size = pngSize(buildGeometry(level, undefined, frameMargin(level, render)).frame, o.pxPerCell);
+/** Cadre complet d'un niveau, élargi pour le sol extérieur d'un bâtiment, comme le rendu. */
+function levelFrame(e: ExportLevel): Rect {
+  return buildGeometry(e.level, undefined, frameMargin(e.level, e.render)).frame;
+}
+
+/**
+ * Cadre commun des images d'un donjon (spec multi-niveaux §11) : le rectangle qui englobe tous les niveaux dans le
+ * repère commun ; avec un seul niveau, son cadre.
+ */
+export function commonFrame(ctx: ExportContext): Rect {
+  const frames = ctx.levels.map(levelFrame);
+  const x0 = Math.min(...frames.map((r) => r.x)), y0 = Math.min(...frames.map((r) => r.y));
+  const x1 = Math.max(...frames.map((r) => r.x + r.w)), y1 = Math.max(...frames.map((r) => r.y + r.h));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** SVG d'un niveau sur le cadre `view`, police des numéros embarquée (images et plan vectoriel). */
+export function levelImageSvg(e: ExportLevel, view: Rect, pxPerCell: number, render: RenderOptions = e.render): string {
+  return renderLevel(e.level, e.params.seed, render, { view, pxPerCell, embedFont: true, retouches: e.retouches, stairs: e.stairs });
+}
+
+/** Un fichier par niveau, du plus haut au plus bas. */
+export interface LevelFile {
+  floor: number;
+  blob: Blob;
+}
+
+/**
+ * Une image PNG par niveau, fond blanc, police des numéros embarquée ; toutes sur le cadre commun (`commonFrame`) :
+ * même taille en pixels et même origine, elles se superposent exactement dans une table virtuelle.
+ */
+export async function exportPng(ctx: ExportContext, o: { pxPerCell: number; grid: boolean }): Promise<LevelFile[]> {
+  const frame = commonFrame(ctx);
+  const size = pngSize(frame, o.pxPerCell);
   checkPngSize(size);
-  const options = o.grid ? render : { ...render, grid: 'none' as const };
-  const svg = renderLevel(level, params.seed, options, { pxPerCell: o.pxPerCell, embedFont: true, retouches });
+  const out: LevelFile[] = [];
+  for (const e of ctx.levels) {
+    const render = o.grid ? e.render : { ...e.render, grid: 'none' as const };
+    out.push({ floor: e.floor, blob: await svgToPng(levelImageSvg(e, frame, o.pxPerCell, render), size) });
+  }
+  return out;
+}
+
+async function svgToPng(svg: string, size: { width: number; height: number }): Promise<Blob> {
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   try {
     const img = await loadImage(url);

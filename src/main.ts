@@ -2,7 +2,7 @@ import { setFunction } from './decor/names';
 import { cycleDoorRetouche, type Retouches } from './core/retouches';
 import { t } from './i18n';
 import {
-  addLevelQuery, functionMenuAt, levelChangeQuery, newDungeonQuery, removeLevelQuery, rerollQuery, retouchesChangeQuery,
+  addLevelQuery, exportContext, functionMenuAt, levelChangeQuery, newDungeonQuery, removeLevelQuery, rerollQuery, retouchesChangeQuery,
   selectFloorQuery, togglePillarsAt, tryComputeView, type View,
 } from './ui/app';
 import { popDraw, pushDraw, type DrawHistory } from './ui/history';
@@ -170,7 +170,4 @@ panel = mountPanel(
 );
 panel.showRoundCount(roundCount(initial));
 panel.setBackEnabled(false);
-mountExportPanel(panel.exportRoot, () => {
-  const level = current?.dungeon.levels[0];
-  return current && level ? { level, params: current.params, render: current.render, retouches: current.retouches } : null;
-});
+mountExportPanel(panel.exportRoot, () => (current ? exportContext(current) : null));

@@ -12,6 +12,8 @@ import { WOVEN_FILL_DISTANCE, WOVEN_MAX_POCKET } from '../render/parts/hatching'
 import { renderLevel } from '../render/svg';
 import { t } from '../i18n';
 import { roomNames } from '../decor/names';
+import { levelName } from '../core/stack';
+import { downStairRooms, type StairEnd } from '../render/parts/stairs';
 import { legendPage } from './legend';
 import { clipPathData, rectNear } from './clip';
 import {
@@ -19,12 +21,25 @@ import {
   type PageSpec, type PaperId,
 } from './pages';
 
-export interface ExportContext {
+/** Un niveau à exporter : son plan généré, ses réglages, son rendu (options communes et son ambiance). */
+export interface ExportLevel {
+  floor: number;
   level: Level;
   params: GenerationParams;
   render: RenderOptions;
   /** Retouches du MJ (piliers, types de portes), dessinées dans tous les exports. */
   retouches: Retouches;
+  /** Extrémités des escaliers sur ce niveau (vide pour un donjon à un seul niveau). */
+  stairs: readonly StairEnd[];
+}
+
+/**
+ * Donjon à exporter (spec multi-niveaux §11) : tous ses niveaux, du plus haut au plus bas, et les options de rendu
+ * communes. Avec un seul niveau, chaque export est celui d'avant les multi-niveaux.
+ */
+export interface ExportContext {
+  levels: ExportLevel[];
+  common: RenderOptions;
 }
 
 export type PdfKind = 'plan-mj' | 'grand-format' | 'salles';
@@ -38,30 +53,46 @@ const FOOTER_PT = 7;
 const FOOTER_INDENT = 2;
 const FONT_FILE = 'montserrat-digits.ttf';
 
-interface PdfPage {
+export interface PdfPage {
+  /** Niveau dessiné (ou décrit, pour une légende) sur la page. */
+  src: ExportLevel;
   spec: PageSpec;
+  /** Nom du niveau dans le pied de page (plusieurs niveaux, sauf quand le titre de la page le porte déjà). */
+  footerLevel?: string;
   /** Calque SVG (unités = cases) ajouté avant `</svg>`. */
   overlay?: string;
   /** Page de texte seule (légende) : pas de dessin. */
   legend?: { title: string; lines: string[] };
 }
 
-function planPages(
+type PdfOptions = { paper: PaperId; cellMm: number; maskRooms: boolean };
+
+/** Noms des salles d'un niveau, avec la même préférence d'escalier que le décor rendu (spec multi-niveaux §6.2). */
+function levelNames(e: ExportLevel): ReadonlyMap<number, string> {
+  return roomNames(e.level, e.params.seed, e.render.theme, e.retouches, downStairRooms(e.level, e.stairs));
+}
+
+/** Pages de dessin d'un niveau, et sa page Légende pour le Plan MJ (avec un thème, ou toujours pour plusieurs niveaux). */
+function levelPages(
   kind: PdfKind,
-  level: Level,
-  o: { paper: PaperId; cellMm: number; maskRooms: boolean },
-  names: ReadonlyMap<number, string>,
-  render: RenderOptions,
-  themeTitle?: string,
-): PdfPage[] {
+  e: ExportLevel,
+  o: PdfOptions,
+  multi: boolean,
+): { pages: PdfPage[]; legend?: PdfPage } {
+  const { level, render } = e;
+  const names = levelNames(e);
+  const name = levelName(e.floor);
+  const footerLevel = multi ? name : undefined;
+  const page = (p: Omit<PdfPage, 'src' | 'footerLevel'>): PdfPage => ({ src: e, ...p, ...(footerLevel ? { footerLevel } : {}) });
   // cadre élargi pour le sol extérieur d'un bâtiment, comme le rendu
   const geom = buildGeometry(level, undefined, frameMargin(level, render));
   switch (kind) {
-    case 'plan-mj':
-    {
-      const plan: PdfPage[] = [{ spec: gmPage(geom.frame, o.paper) }];
-      if (themeTitle) plan.push(legendPage(level, o.paper, names, themeTitle));
-      return plan;
+    case 'plan-mj': {
+      const themeTitle = render.theme === 'none' ? undefined : t(`theme.${render.theme}`);
+      // plusieurs niveaux : une légende par niveau, même sans thème (ses escaliers) ; titre précédé du niveau
+      const title = multi ? (themeTitle ? t('page.levelLegend', { level: name, title: themeTitle }) : name) : themeTitle;
+      const legend = title === undefined ? undefined : page(legendPage(level, o.paper, names, title, e.stairs));
+      return { pages: [page({ spec: gmPage(geom.frame, o.paper) })], legend };
     }
     case 'grand-format': {
       // Case dessinée : sol, ou roche susceptible d'être hachurée (distance ≤ 2 ou petite poche fermée).
@@ -69,11 +100,28 @@ function planPages(
         geom.dist(x, y) <= WOVEN_FILL_DISTANCE || (geom.closedPocketSize(x, y) ?? Infinity) <= WOVEN_MAX_POCKET;
       const r = tilePages(geom.frame, o.paper, o.cellMm, isDrawn);
       const overlay = assemblyOverlay([...r.tiles, ...r.omittedTiles], r.omitted);
-      return [{ spec: r.assembly, overlay }, ...r.tiles.map((spec) => ({ spec }))];
+      return { pages: [page({ spec: r.assembly, overlay }), ...r.tiles.map((spec) => page({ spec }))] };
     }
     case 'salles':
-      return roomPages(level, o.paper, o.cellMm, o.maskRooms, names).map((spec) => ({ spec }));
+      // le titre de chaque page porte déjà le niveau (« Sous-sol 1 — 3. Caserne ») : pas de nom dans le pied
+      return {
+        pages: roomPages(level, o.paper, o.cellMm, o.maskRooms, names, multi ? name : undefined).map((spec) => ({ src: e, spec })),
+      };
   }
+}
+
+/**
+ * Pages du PDF, du plus haut niveau au plus bas (spec multi-niveaux §11) : Plan MJ, une page de plan par niveau puis
+ * une Légende par niveau ; grand format, l'assemblage puis les tuiles de chaque niveau à la suite ; salles, celles de
+ * chaque niveau à la suite. Aucune page (aucune salle) : une page de plan vide plutôt qu'un document sans page.
+ */
+export function pdfPages(kind: PdfKind, ctx: ExportContext, o: PdfOptions): PdfPage[] {
+  const multi = ctx.levels.length > 1;
+  const per = ctx.levels.map((e) => levelPages(kind, e, o, multi));
+  const pages = [...per.flatMap((p) => p.pages), ...per.flatMap((p) => (p.legend ? [p.legend] : []))];
+  if (pages.length > 0) return pages;
+  const e = ctx.levels[0]!;
+  return [{ src: e, spec: gmPage(buildGeometry(e.level).frame, o.paper) }];
 }
 
 /** Remplace viewBox/width/height de la balise racine : même dessin, autre cadrage. */
@@ -161,15 +209,44 @@ function drawLegend(doc: jsPDF, spec: PageSpec, legend: { title: string; lines: 
   const colW = (spec.widthMm - 2 * MARGIN_MM) / columns;
   legend.lines.forEach((line, k) => {
     const col = Math.floor(k / rows);
-    doc.text(toLatin1(line), MARGIN_MM + col * colW, startY + (k % rows) * LEGEND_LINE_MM);
+    legendLine(doc, line, MARGIN_MM + col * colW, startY + (k % rows) * LEGEND_LINE_MM);
   });
 }
 
-function drawFooter(doc: jsPDF, params: GenerationParams, spec: PageSpec, i: number, total: number): void {
+/** Triangle d'une ligne d'escalier : largeur et hauteur, marge de chaque côté (em). */
+const TRI_W = 0.6;
+const TRI_H = 0.55;
+const TRI_PAD = 0.12;
+const PT_MM = 25.4 / 72;
+
+/**
+ * Ligne de légende ; la flèche d'une ligne d'escalier (« A▼ vers Sous-sol 1 ») est hors de Latin-1 et des polices de
+ * base du PDF : elle est dessinée en triangle plein, comme sur le plan, entre les deux morceaux du texte.
+ */
+function legendLine(doc: jsPDF, line: string, x: number, y: number): void {
+  const m = /^(.*?)([▼▲])(.*)$/u.exec(line);
+  if (!m) {
+    doc.text(toLatin1(line), x, y);
+    return;
+  }
+  const before = toLatin1(m[1]!);
+  doc.text(before, x, y);
+  const em = LEGEND_PT * PT_MM;
+  const x0 = x + doc.getTextWidth(before) + TRI_PAD * em;
+  const x1 = x0 + TRI_W * em;
+  const top = y - (TRI_H + 0.05) * em;
+  const bottom = y - 0.05 * em;
+  doc.setFillColor(0, 0, 0);
+  if (m[2] === '▼') doc.triangle(x0, top, x1, top, (x0 + x1) / 2, bottom, 'F');
+  else doc.triangle(x0, bottom, x1, bottom, (x0 + x1) / 2, top, 'F');
+  doc.text(toLatin1(m[3]!), x1 + TRI_PAD * em, y);
+}
+
+function drawFooter(doc: jsPDF, params: GenerationParams, spec: PageSpec, i: number, total: number, level?: string): void {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(FOOTER_PT);
   doc.setTextColor(60);
-  doc.text(footerText(params, spec.label, i + 1, total), MARGIN_MM, spec.heightMm - MARGIN_MM - FOOTER_MM / 2, { baseline: 'middle' });
+  doc.text(footerText(params, spec.label, i + 1, total, level), MARGIN_MM, spec.heightMm - MARGIN_MM - FOOTER_MM / 2, { baseline: 'middle' });
 }
 
 export async function exportPdf(
@@ -178,33 +255,33 @@ export async function exportPdf(
   o: { paper: PaperId; cellMm: number; maskRooms: boolean },
   onProgress?: (done: number, total: number) => void,
 ): Promise<Blob> {
-  const { level, params, render, retouches } = ctx;
-  const names = roomNames(level, params.seed, render.theme, retouches);
-  const themeTitle = render.theme === 'none' ? undefined : t(`theme.${render.theme}`);
-  const planned = planPages(kind, level, o, names, render, themeTitle);
-  // Niveau sans salle : une page de plan (vide) plutôt qu'un document sans page.
-  const pages = planned.length > 0 ? planned : [{ spec: gmPage(buildGeometry(level).frame, o.paper) }];
+  const pages = pdfPages(kind, ctx, o);
   const first = pages[0]!.spec;
   const doc = new jsPDF({ unit: 'mm', compress: true, format: [first.widthMm, first.heightMm], orientation: orientation(first) });
   doc.addFileToVFS(FONT_FILE, LABEL_FONT_TTF_BASE64);
   doc.addFont(FONT_FILE, LABEL_FONT_FAMILY, 'normal', 800);
 
-  // Rendu complet une seule fois ; les pages sans filtre n'en changent que le cadrage.
-  let full: string | undefined;
+  // Rendu complet de chaque niveau une seule fois ; les pages sans filtre n'en changent que le cadrage.
+  const full = new Map<ExportLevel, string>();
   const parser = new DOMParser();
   onProgress?.(0, pages.length);
-  for (const [i, { spec, overlay, legend }] of pages.entries()) {
+  for (const [i, { src, spec, overlay, legend, footerLevel }] of pages.entries()) {
+    const { level, params, render, retouches, stairs } = src;
     if (i > 0) doc.addPage([spec.widthMm, spec.heightMm], orientation(spec));
     if (legend) {
       drawLegend(doc, spec, legend);
-      drawFooter(doc, params, spec, i, pages.length);
+      drawFooter(doc, params, spec, i, pages.length, footerLevel);
       onProgress?.(i + 1, pages.length);
       await nextTick();
       continue;
     }
-    let svg = spec.floorFilter
-      ? renderLevel(level, params.seed, render, { view: spec.view, floorFilter: spec.floorFilter, retouches })
-      : withView((full ??= renderLevel(level, params.seed, render, { retouches })), spec.view, spec.mmPerCell);
+    let svg: string;
+    if (spec.floorFilter) {
+      svg = renderLevel(level, params.seed, render, { view: spec.view, floorFilter: spec.floorFilter, retouches, stairs });
+    } else {
+      if (!full.has(src)) full.set(src, renderLevel(level, params.seed, render, { retouches, stairs }));
+      svg = withView(full.get(src)!, spec.view, spec.mmPerCell);
+    }
     if (overlay) svg = svg.replace(/<\/svg>$/, `${overlay}</svg>`);
     const el = parser.parseFromString(svg, 'image/svg+xml').documentElement;
     preclip(el, spec.view);
@@ -215,7 +292,7 @@ export async function exportPdf(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(FOOTER_PT);
     doc.setTextColor(60);
-    const text = footerText(params, spec.label, i + 1, pages.length);
+    const text = footerText(params, spec.label, i + 1, pages.length, footerLevel);
     // Avec traits de coupe, le texte commence après le trait vertical du coin bas gauche.
     const textX = spec.cropMarks ? spec.drawXmm + FOOTER_INDENT : MARGIN_MM;
     const textY = spec.heightMm - MARGIN_MM - FOOTER_MM / 2;

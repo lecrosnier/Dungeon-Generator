@@ -58,3 +58,14 @@ test('clés de la section Export', () => {
   expect(t('error.canvasTooLarge')).toBe('Image trop grande pour le navigateur : réduisez les pixels par case.');
   expect(t('status.pdf', { done: 2, total: 5 })).toBe('Génération du PDF… (2/5)');
 });
+
+test('textes des exports à plusieurs niveaux', () => {
+  expect(t('page.footerLevel', { seed: 's', rooms: 6, version: 2, level: 'Sous-sol 1', label: 'Plan', i: 1, total: 4 }))
+    .toBe('seed s · 6 salles · v2 · Sous-sol 1 · Plan · 1/4');
+  expect(t('page.levelRoomNamed', { level: 'Sous-sol 1', n: 3, name: 'Caserne' })).toBe('Sous-sol 1 — 3. Caserne');
+  expect(t('page.levelRoomNamedPart', { level: 'Sous-sol 1', n: 3, name: 'Caserne', i: 1, total: 2 })).toBe('Sous-sol 1 — 3. Caserne — 1/2');
+  expect(t('page.levelRoom', { level: 'Étage 1', n: 2 })).toBe('Étage 1 — Salle 2');
+  expect(t('page.levelRoomPart', { level: 'Étage 1', n: 2, i: 2, total: 3 })).toBe('Étage 1 — Salle 2 — 2/3');
+  expect(t('page.levelLegend', { level: 'Étage 1', title: 'Crypte' })).toBe('Étage 1 — Crypte');
+  expect(t('legend.stair', { tag: 'A▼', level: 'Sous-sol 1' })).toBe('A▼ vers Sous-sol 1');
+});

@@ -3,17 +3,17 @@ import { planKey } from '../core/params';
 
 export { planKey };
 import { NO_RETOUCHES, retouchesFromQuery, retouchesToQuery, togglePillars, type Retouches } from '../core/retouches';
-import { floorKey, levelName, type DungeonStack, type LevelSpec } from '../core/stack';
+import { floorKey, levelName, type DungeonStack, type LevelSpec, type Stairway } from '../core/stack';
 import { addLevel, generateStack, newDungeon, removeLevel, rerollLevel, updateLevel } from '../core/stackOps';
 import { stackFromQuery, stackToQuery } from '../core/stackQuery';
 import { GENERATOR_VERSION } from '../core/version';
-import { stairRooms } from '../decor/assign';
 import { functionMenu, type FunctionMenu } from '../decor/names';
 import { t, warningMessage } from '../i18n';
 import type { RenderOptions } from '../render/options';
 import { getTheme } from '../decor/themes';
 import { roomHasPillars } from '../render/parts/pillars';
-import { stairEnds, stairZoneRooms, type StairEnd } from '../render/parts/stairs';
+import { downStairRooms, stairEnds, stairZoneRooms, type StairEnd } from '../render/parts/stairs';
+import type { ExportContext } from '../export/pdf';
 import { renderLevel } from '../render/svg';
 
 /**
@@ -35,6 +35,10 @@ export interface View {
   dungeon: Dungeon;
   /** Retouches du MJ valables pour ce plan (vidées quand le plan change). */
   retouches: Retouches;
+  /** Retouches de chaque niveau (celles du niveau sélectionné comprises), pour les exports. */
+  levelRetouches: ReadonlyMap<number, Retouches>;
+  /** Escaliers respectés par la génération (`generateStack`). */
+  stairways: readonly Stairway[];
   /** Extrémités d'escaliers du niveau sélectionné. */
   stairs: StairEnd[];
   /** Salles qui ouvrent sur un escalier descendant : préférence de fonction (§6.2), comme le décor rendu. */
@@ -120,7 +124,7 @@ export function computeView(query: string, fallbackSeed: () => string, opts?: { 
   const render: RenderOptions = { ...common, ...spec.ambiance };
   const retouches = retouchesOf.get(floor)!;
   const stairs = stairEnds(stack, gen.stairways, floor);
-  const downRooms = level ? stairRooms(level, stairs.filter((s) => s.end === 'top').flatMap((s) => s.at)) : [];
+  const downRooms = level ? downStairRooms(level, stairs) : [];
   // Aperçu : salles, portes et escaliers cliquables (les exports rendent sans `interactive`).
   const svg = level ? renderLevel(level, spec.params.seed, render, { retouches, interactive: true, stairs }) : '';
   // Après le rendu seulement : un rendu en échec laisse l'aperçu (et ses retouches) sur le plan précédent.
@@ -135,6 +139,8 @@ export function computeView(query: string, fallbackSeed: () => string, opts?: { 
     render,
     dungeon,
     retouches,
+    levelRetouches: retouchesOf,
+    stairways: gen.stairways,
     stairs,
     downRooms,
     svg,
@@ -202,6 +208,26 @@ export function functionMenuAt(view: View, roomId: number): FunctionMenu | null 
   const theme = view.render.theme;
   if (!level || theme === 'none') return null;
   return functionMenu(level, getTheme(theme), view.params.seed, view.retouches, roomId, view.downRooms);
+}
+
+/**
+ * Donjon à exporter (spec multi-niveaux §11) : tous les niveaux de la vue, du plus haut au plus bas, avec leurs
+ * réglages, leur rendu, leurs retouches et leurs escaliers ; un niveau sans plan (aucune salle générée) est omis.
+ */
+export function exportContext(view: View): ExportContext | null {
+  const levels = view.stack.levels.flatMap((spec) => {
+    const level = view.levels.get(spec.floor)?.levels[0];
+    if (!level) return [];
+    return [{
+      floor: spec.floor,
+      level,
+      params: spec.params,
+      render: { ...view.common, ...spec.ambiance },
+      retouches: view.levelRetouches.get(spec.floor)!,
+      stairs: stairEnds(view.stack, view.stairways, spec.floor),
+    }];
+  });
+  return levels.length > 0 ? { levels, common: view.common } : null;
 }
 
 /** Seed vide (après trim) ⇒ une seed aléatoire ; sinon la valeur saisie telle quelle. */

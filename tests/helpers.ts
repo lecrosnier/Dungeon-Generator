@@ -3,6 +3,9 @@ import type { Point, Rect } from '../src/core/geometry';
 import { Rng } from '../src/core/rng';
 import { normalizeParams } from '../src/core/params';
 import type { GenerationParams } from '../src/core/model';
+import type { Retouches } from '../src/core/retouches';
+import type { ExportContext } from '../src/export/pdf';
+import type { RenderOptions } from '../src/render/options';
 import { KindChooser } from '../src/gen/connectionKind';
 import { growLayout, workAreaSide, type Draft } from '../src/gen/layout';
 
@@ -31,4 +34,9 @@ export function levelOf(rooms: Rect[], corridors: Point[][], doors: Point[]): Le
     doors: doors.map((at, id) => ({ id, at, orientation: 'h' as const, kind: 'normal' as const })),
     connections: [],
   };
+}
+
+/** Contexte d'export d'un donjon à un seul niveau (rez-de-chaussée, sans escalier). */
+export function singleExport(level: Level, params: GenerationParams, render: RenderOptions, retouches: Retouches): ExportContext {
+  return { levels: [{ floor: 0, level, params, render, retouches, stairs: [] }], common: render };
 }
