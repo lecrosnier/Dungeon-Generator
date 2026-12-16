@@ -132,6 +132,9 @@ export const fr = {
   'warning.bigShort': '{requested} grandes salles demandées, {placed} posées',
   'format.percent': '{value} %',
   'error.generation': 'La génération a échoué : {message}',
+  'level.ground': 'Rez-de-chaussée',
+  'level.upper': 'Étage {n}',
+  'level.lower': 'Sous-sol {n}',
   'warning.version':
     'Ce lien a été créé avec la version {old} du générateur : le plan peut différer de l\'original.',
   'page.plan': 'Plan',
