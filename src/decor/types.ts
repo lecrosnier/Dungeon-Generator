@@ -31,4 +31,9 @@ export interface Theme {
   id: ThemeId;
   functions: readonly RoomFunction[];
   floodCorridors: boolean;
+  /**
+   * Fonctions préférées pour la salle qui reçoit un escalier descendant (spec multi-niveaux §6.2), par ordre de
+   * préférence ; absent : aucune préférence.
+   */
+  stairFunctions?: readonly string[];
 }

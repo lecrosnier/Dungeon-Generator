@@ -32,3 +32,16 @@ export function roomOpenings(level: Level, roomId: number): Point[] {
   const room = level.rooms.find((r) => r.id === roomId);
   return room ? openingsOf(room, floorOwners(level)) : [];
 }
+
+/**
+ * Abords des portes d'une salle (spec §6.1) : ses ouvertures et (`ring`, vrai par défaut) leurs cases 4-voisines,
+ * que le décor laisse libres (clés `pointKey`).
+ */
+export function doorApproach(room: Room, owners: ReadonlyMap<string, number>, ring = true): Set<string> {
+  const out = new Set<string>();
+  for (const o of openingsOf(room, owners)) {
+    out.add(pointKey(o));
+    if (ring) for (const [dx, dy] of N4) out.add(pointKey({ x: o.x + dx, y: o.y + dy }));
+  }
+  return out;
+}

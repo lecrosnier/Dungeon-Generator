@@ -3,6 +3,7 @@ import type { Theme } from '../types';
 export const dwarf: Theme = {
   id: 'dwarf',
   floodCorridors: false,
+  stairFunctions: ['storeroom', 'forge'],
   functions: [
     { id: 'guard-room', place: ['E'], repeat: false, recipe: [
       { prop: 'table', rule: 'center', count: [1, 1] },

@@ -3,6 +3,7 @@ import type { Theme } from '../types';
 export const mine: Theme = {
   id: 'mine',
   floodCorridors: false,
+  stairFunctions: ['collapsed-shaft'],
   functions: [
     { id: 'pithead', place: ['E'], repeat: false, recipe: [
       { prop: 'minecart', rule: 'scatter', count: [1, 2] },
