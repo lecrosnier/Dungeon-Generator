@@ -21,14 +21,15 @@ import { addLoops } from './loops';
  * repère commun (deux zones en miroir pour l'escalier d'honneur) ; `arrival` marque l'escalier vers le
  * rez-de-chaussée, qui sert d'entrée si `floor !== 0` : pour une ancre à deux zones, la première est la cage
  * d'arrivée (salle d'entrée), l'autre une cage ordinaire ; les portes des cages d'arrivée ne sont jamais secrètes.
- * `multi` : le donjon a plusieurs niveaux (aucune cage
+ * `kind: 'spiral'` : colimaçon d'une Tour de sorcier, dans une pièce ronde dédiée hors d'un bâtiment symétrique
+ * (§6.1 bis). `multi` : le donjon a plusieurs niveaux (aucune cage
  * d'escalier tirée au hasard). `orientation` : bord d'entrée du rez-de-chaussée symétrique, gardé par les autres
  * niveaux symétriques.
  */
 export interface LevelConstraints {
   floor: number;
   contour?: FrozenContour;
-  anchors: { at: Rect[]; arrival: boolean }[];
+  anchors: { at: Rect[]; arrival: boolean; kind?: 'spiral' }[];
   multi: boolean;
   orientation?: Side;
 }
@@ -60,7 +61,8 @@ interface Frame {
  * Génère un niveau d'une pile. Sans contraintes : exactement `generate(params)`. Sinon, plan dans le repère commun
  * (`bounds`, salles, portes… translatés), `level.index = c.floor` ; chaque zone imposée est une cage d'escalier
  * accessible (bâtiment symétrique) ou est couverte par une salle (ou une grotte) ordinaire accessible (autres
- * modes), ou le niveau vient de la génération de secours (avertissement `stair-fallback`).
+ * modes ; un colimaçon, par sa pièce ronde dédiée si elle se pose, hors Caverne), ou le niveau vient de la
+ * génération de secours (avertissement `stair-fallback`).
  */
 export function generateLevel(params: GenerationParams, c?: LevelConstraints): Dungeon {
   if (!c) return generate(params);
@@ -142,8 +144,8 @@ function classicAttempts(p: GenerationParams, c: LevelConstraints, root: Rng): B
     const kinds = new KindChooser(rng.fork('kinds'), p, p.roomCount - 1 + planned, target, planned);
     const draft = growLayoutAround(rng, p, workArea(p, c, k), kinds, plantOf(c));
     if (!draft) continue;
-    if (!best || draft.rooms.length > best.draft.rooms.length) best = { draft, kinds };
-    if (draft.rooms.length >= p.roomCount) break;
+    if (!best || countRooms(draft) > countRooms(best.draft)) best = { draft, kinds };
+    if (countRooms(draft) >= p.roomCount) break;
   }
   if (!best) return null;
   addLoops(root.fork('loops'), best.draft, planned, best.kinds);
@@ -161,8 +163,8 @@ function caveAttempts(p: GenerationParams, c: LevelConstraints, root: Rng): Buil
       ? growCavernAround(rng, p, area.w, area.h, plant)
       : growCavesAround(rng, p, area.w, area.h, { carvedRatio: p.roomShapes === 'mixed' ? MIXED_CARVED_RATIO : 0 }, plant);
     if (!draft) continue;
-    if (!best || draft.rooms.length > best.draft.rooms.length) best = { draft, origin: { x: area.x, y: area.y } };
-    if (draft.rooms.length >= p.roomCount) break;
+    if (!best || countRooms(draft) > countRooms(best.draft)) best = { draft, origin: { x: area.x, y: area.y } };
+    if (countRooms(draft) >= p.roomCount) break;
   }
   return best && { ...best, target: null };
 }

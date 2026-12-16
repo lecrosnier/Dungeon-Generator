@@ -167,7 +167,8 @@ export function addLoops(rng: Rng, draft: Draft, count: number, kinds: KindChoos
     for (let j = i + 1; j < n; j++) {
       const a = geomOf(i);
       const b = geomOf(j);
-      if (tooFar(a, b)) continue;
+      // pièce d'un colimaçon : une seule porte (multi-niveaux §6.1 bis)
+      if (tooFar(a, b) || rooms[i]?.stairs || rooms[j]?.stairs) continue;
       directOk[i * n + j] = firstDirect(map, a, b) !== null;
       corridorOk[i * n + j] = firstCorridor(map, a, b) !== null;
     }

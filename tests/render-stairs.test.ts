@@ -215,6 +215,24 @@ describe('piles', () => {
     expect(svg).toContain('data-stair="A" data-target-floor="1"');
     expect(svg).toContain('data-stair="B" data-target-floor="-1"');
   });
+
+  test('tour de sorcier : la pièce ronde d\'un colimaçon le dessine, sans cage ordinaire, numéro hors du symbole', () => {
+    const { stack, gen } = piles[1]!;
+    for (const floor of [1, -1]) {
+      const level = gen.levels.get(floor)!.levels[0]!;
+      const st = ends(stack, gen, floor);
+      const room = level.rooms.find((r) => r.stairs && r.shape.kind === 'round')!;
+      expect(room).toBeDefined();
+      const layout = stairLayout(level, st);
+      expect([...layout.cages]).toEqual([room.id]);
+      const zone = st[0]!.at[0]!;
+      const label = layout.roomLabels.get(room.id) ?? labelRect(room);
+      expect(rectsOverlap(label, zone)).toBe(false);
+      const svg = renderLevel(level, 's', normalizeRender({ theme: 'wizard' }), { stairs: st });
+      expect(svg).toContain('data-kind="spiral"');
+      expect(svg).not.toContain(`<g class="stairs" data-room="${room.id}"`);
+    }
+  });
 });
 
 describe('fonctions préférées près de l\'escalier descendant', () => {

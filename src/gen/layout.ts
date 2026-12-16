@@ -1,4 +1,4 @@
-import { OPPOSITE_SIDE, pointKey, rectCells, type Point, type Rect, type Side } from '../core/geometry';
+import { OPPOSITE_SIDE, pointKey, rectCells, sameRect, type Point, type Rect, type Side } from '../core/geometry';
 import type { CarvedShapeKind, EntrancePosition, GenerationParams, RoomShape } from '../core/model';
 import { makeShape, shapeCells, shapeDoorSlots, translateShape } from '../core/shapes';
 import type { Rng } from '../core/rng';
@@ -357,10 +357,15 @@ function grow(rng: Rng, params: GenerationParams, bounds: Rect, kinds: KindChoos
   const comp: number[] = [];
   const bigKeys: number[] = [];
   let budget = params.roomCount * TRIES_PER_ROOM;
-  /** Salle sans parent : entrée ou amorce. */
-  const root = (shape: RoomShape): void => {
+  /** Pièces rondes des colimaçons : hors du nombre de salles. */
+  let cages = 0;
+  /** Pièce d'un colimaçon déjà reliée : sa seule porte est posée (multi-niveaux §6.1 bis). */
+  const closed = (key: number): boolean => rooms[key]?.stairs === true && (degree[key] ?? 0) >= 1;
+  /** Salle sans parent : entrée, amorce ou pièce d'un colimaçon (`stairs`). */
+  const root = (shape: RoomShape, stairs = false): void => {
     const key = rooms.length;
-    rooms.push({ key, shape, isEntrance: key === 0 });
+    rooms.push(stairs ? { key, shape, isEntrance: key === 0, stairs: true } : { key, shape, isEntrance: key === 0 });
+    if (stairs) cages++;
     degree[key] = 0;
     exhausted[key] = false;
     depth[key] = 0;
@@ -403,7 +408,7 @@ function grow(rng: Rng, params: GenerationParams, bounds: Rect, kinds: KindChoos
    */
   const placeBig = (planner: BigRoomPlanner): boolean => {
     const brng = planner.stream;
-    let candidates = rooms.filter((r) => !exhausted[r.key]);
+    let candidates = rooms.filter((r) => !exhausted[r.key] && !closed(r.key));
     for (let n = 0; n < BIG_PARENTS && candidates.length > 0; n++) {
       const parent = planner.pickParent(candidates, (k) => depth[k] ?? 0);
       for (const kind of kinds.next()) {
@@ -421,8 +426,22 @@ function grow(rng: Rng, params: GenerationParams, bounds: Rect, kinds: KindChoos
   };
 
   if (plant) {
+    // Colimaçons : leurs pièces rondes d'abord, pour qu'aucune amorce ne les recouvre.
+    const spirals = new Map<Rect, RoomShape>();
+    for (const z of plant.zones) {
+      if (!plant.spirals?.some((s) => sameRect(s, z))) continue;
+      const cage = spiralCage(z, (cells) => map.canPlace(cells, []));
+      if (!cage) continue;
+      map.place(shapeCells(cage), []);
+      spirals.set(z, cage);
+    }
     // Amorces : une salle ordinaire sur chaque zone que rien ne couvre encore (entrée comprise).
     for (const z of plant.zones) {
+      const cage = spirals.get(z);
+      if (cage) {
+        root(cage, true);
+        continue;
+      }
       if (rooms.some((r) => coversRect(r.shape, z))) continue;
       const shape = seedRoom(rng, shapes, map, z, plant.minSide ?? SEED_MIN_SIDE, rooms.length);
       if (!shape) return null;
@@ -433,12 +452,12 @@ function grow(rng: Rng, params: GenerationParams, bounds: Rect, kinds: KindChoos
     for (const r of rooms) if (r.key !== 0 && comp[r.key] === r.key && !bridge(r.key)) return null;
   }
 
-  while (rooms.length < params.roomCount && budget > 0) {
+  while (rooms.length - cages < params.roomCount && budget > 0) {
     // Grande salle due : à défaut de se loger, une salle normale prend sa place.
     if (big && big.wantsBig(rooms.length) && placeBig(big)) continue;
     // Les salles peu connectées sont favorisées, pour un plan ramifié plutôt qu'une chaîne ;
     // une salle qui a déjà épuisé ses essais n'est plus choisie (la place ne fait que diminuer).
-    const weights = rooms.map((r) => (exhausted[r.key] ? 0 : 1 / (1 + (degree[r.key] ?? 0))));
+    const weights = rooms.map((r) => (exhausted[r.key] || closed(r.key) ? 0 : 1 / (1 + (degree[r.key] ?? 0))));
     if (!weights.some((w) => w > 0)) break;
     const parent = rng.weighted(rooms, weights);
     let placed: { kind: ConnectionKind; placement: Placement } | null = null;
@@ -482,7 +501,7 @@ function grow(rng: Rng, params: GenerationParams, bounds: Rect, kinds: KindChoos
       const main = members(0), other = members(seed);
       for (const a of main) {
         for (const b of other) {
-          if (fresh !== null && a !== fresh && b !== fresh) continue;
+          if ((fresh !== null && a !== fresh && b !== fresh) || closed(a) || closed(b)) continue;
           const link = linkBetween(map, (rooms[a] as DraftRoom).shape, (rooms[b] as DraftRoom).shape, JOIN_ORDER);
           if (!link) continue;
           map.place(link.corridor ?? [], link.doors.map((d) => d.at));
@@ -498,7 +517,7 @@ function grow(rng: Rng, params: GenerationParams, bounds: Rect, kinds: KindChoos
       }
       if (n >= BRIDGE_ROOMS) return false;
       const far = (k: number) => gap((rooms[k] as DraftRoom).shape, comp[k] === 0 ? other : main);
-      const candidates = [...main, ...other].filter((k) => !dead.has(k)).sort((p, q) => far(p) - far(q) || p - q);
+      const candidates = [...main, ...other].filter((k) => !dead.has(k) && !closed(k)).sort((p, q) => far(p) - far(q) || p - q);
       fresh = null;
       for (const k of candidates) {
         const parent = rooms[k] as DraftRoom;
@@ -533,6 +552,11 @@ export interface Plant {
   zones: Rect[];
   arrival: boolean;
   minSide?: number;
+  /**
+   * Zones de colimaçon (multi-niveaux §6.1 bis) : celles de `zones` restées seules au regroupement reçoivent une
+   * pièce ronde dédiée (`spiralCage`), salle `stairs` à une seule porte, hors du nombre de salles.
+   */
+  spirals?: Rect[];
   /** Sol posé seulement dans ces rectangles (emprise d'un bâtiment, génération de secours). */
   floorIn?: Rect[];
 }
@@ -570,6 +594,19 @@ export function clusterZones(zones: readonly Rect[]): Rect[] {
     }
   }
   return out;
+}
+
+/**
+ * Pièce ronde d'un colimaçon sur la zone `z` (multi-niveaux §6.1 bis) : ronde de 5 cases qui couvre la zone et une
+ * case autour (ses emplacements de porte, au milieu des côtés, sont hors de l'anneau d'une case de la zone), sinon
+ * ronde de 3 (la zone même) ; la première que `fits` accepte, sinon null.
+ */
+export function spiralCage(z: Rect, fits: (cells: Point[]) => boolean): RoomShape | null {
+  for (const m of [1, 0]) {
+    const shape: RoomShape = { kind: 'round', rect: { x: z.x - m, y: z.y - m, w: z.w + 2 * m, h: z.h + 2 * m } };
+    if (fits(shapeCells(shape))) return shape;
+  }
+  return null;
 }
 
 /** Le sol de la forme couvre-t-il tout le rectangle ? */

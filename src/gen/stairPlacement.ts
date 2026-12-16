@@ -22,6 +22,11 @@ const UPPER_SAMPLES = 60;
 export interface StairContext {
   theme: ThemeId | 'none';
   direction: 'up' | 'down';
+  /**
+   * L'escalier sera un colimaçon (le niveau du haut est une Tour de sorcier, `stairKind`) : hors d'un bâtiment
+   * symétrique, la zone va dans un coin (`spiralCorner`).
+   */
+  spiral?: boolean;
   /** Fonctions actuelles des salles du niveau (`assignFunctions`) ; vide sans lieu. */
   functions: ReadonlyMap<number, string>;
   /**
@@ -57,7 +62,8 @@ interface Candidate {
  * zones en miroir, contre l'axe dans la bande après la grande salle de préférence ; à défaut une zone) ; vers le
  * bas, escalier de service dans une aile, contre le mur extérieur, loin de l'entrée. Autres niveaux : vers le bas,
  * salle d'une fonction préférée du lieu puis la plus loin de l'entrée ; vers le haut, la plus grande salle ; Tour de
- * sorcier : salle ronde de préférence, colimaçon `existing` repris tel quel. Sans zone libre, les exigences sont
+ * sorcier : salle ronde de préférence, colimaçon `existing` repris tel quel ; colimaçon (`spiral`) : dans un coin,
+ * loin des portes (`spiralCorner`), avec les mêmes préférences de salle. Sans zone libre, les exigences sont
  * relâchées pas à pas (`PASSES`, puis `lastResort`) ; jamais dans la roche ni dans une salle inaccessible (sauf
  * niveau dont aucune salle ordinaire accessible n'a 3×3 cases de sol : la zone couvre au mieux le sol de la plus
  * grande).
@@ -93,8 +99,50 @@ export function placeStairway(level: Level, ctx: StairContext): Rect[] {
     return [site.choose((c) => [frame.inWing(c.room) ? 1 : 0, frame.exterior(c.rect) ? 1 : 0, preferred(c), fromEntrance(c)], frame.cageFits)];
   }
   const round = (c: Candidate) => (ctx.theme === 'wizard' && c.room.shape.kind === 'round' ? 1 : 0);
+  if (ctx.spiral) {
+    // préférences de salle seulement (la place dans la salle vient ensuite)
+    const roomScore = (c: Candidate) => (ctx.direction === 'down'
+      ? [round(c), preferred(c), distance(centre(shapeBounds(c.room.shape)), site.entrance)]
+      : [round(c), site.area(c.room)]);
+    return [spiralCorner(site, level, roomScore, fromEntrance)];
+  }
   if (ctx.direction === 'down') return [site.choose((c) => [round(c), preferred(c), fromEntrance(c)])];
   return [site.choose((c) => [round(c), site.area(c.room), -distance(centre(c.rect), centre(shapeBounds(c.room.shape)))])];
+}
+
+/**
+ * Zone d'un colimaçon posé dans un niveau existant (spec §6.1 bis) : dans un coin d'une salle accessible — deux côtés
+ * adjacents de la zone longent le mur de la salle ; dans une salle ronde, contre le bord, le plus loin possible du
+ * centre — sans porte, abord de porte, pilier ni zone d'escalier existante à moins d'une case de la zone (`Site`,
+ * degré 0 sans le numéro, que le rendu déplace). Meilleure salle selon `roomScore`, puis le plus loin du centre d'une
+ * salle ronde, puis selon `tie`. À défaut (aucun coin, au choix du constructeur), la zone du sol plein d'une salle
+ * accessible (degré 4) qui a le moins de portes et d'abords à moins d'une case, puis la plus éloignée de toute porte ;
+ * sinon la recherche habituelle.
+ */
+function spiralCorner(site: Site, level: Level, roomScore: (c: Candidate) => number[], tie: (c: Candidate) => number): Rect {
+  const doors = level.doors.map((d) => ({ x: d.at.x + 0.5, y: d.at.y + 0.5 }));
+  const cornered = site.candidates(0, true).filter((c) => {
+    if (c.room.shape.kind === 'round') return true;
+    const own = new Set(shapeCells(c.room.shape).map(pointKey));
+    const walled = (side: 'n' | 's' | 'e' | 'w') => beside(c.rect, side).every((p) => !own.has(pointKey(p)));
+    return (walled('n') || walled('s')) && (walled('e') || walled('w'));
+  });
+  const fromCentre = (c: Candidate) => (c.room.shape.kind === 'round' ? distance(centre(c.rect), centre(shapeBounds(c.room.shape))) : 0);
+  const best = pick(cornered, (c) => [...roomScore(c), fromCentre(c), tie(c)]);
+  if (best) return best.rect;
+  // repli : le moins de portes et d'abords à moins d'une case, puis le plus loin des portes
+  const farFromDoors = (c: Candidate) => [-site.crowding(c), Math.min(Infinity, ...doors.map((d) => distance(centre(c.rect), d)))];
+  return pick(site.candidates(4), farFromDoors)?.rect ?? site.choose(roomScore);
+}
+
+/** Cases juste dehors du côté `side` de `r`. */
+function beside(r: Rect, side: 'n' | 's' | 'e' | 'w'): Point[] {
+  switch (side) {
+    case 'n': return span(r.x, r.y - 1, 1, 0, r.w);
+    case 's': return span(r.x, r.y + r.h, 1, 0, r.w);
+    case 'w': return span(r.x - 1, r.y, 0, 1, r.h);
+    case 'e': return span(r.x + r.w, r.y, 0, 1, r.h);
+  }
 }
 
 /**
@@ -189,7 +237,8 @@ class Site {
   private readonly reachable: Room[];
   private readonly owners: Map<string, number>;
   private readonly partial: Set<string>;
-  private readonly cache = new Map<number, Candidate[]>();
+  private readonly doors: Set<string>;
+  private readonly cache = new Map<string, Candidate[]>();
 
   constructor(
     private readonly level: Level,
@@ -201,6 +250,7 @@ class Site {
     this.reachable = level.rooms.filter((r) => ids.has(r.id));
     this.owners = floorOwners(level);
     this.partial = new Set(buildGeometry(level).partialCells.map(pointKey));
+    this.doors = new Set(level.doors.map((d) => pointKey(d.at)));
     const door = level.doors.find((d) => d.outside);
     const entry = level.rooms.find((r) => r.role === 'entrance') ?? level.rooms[0];
     this.entrance = door ? { x: door.at.x + 0.5, y: door.at.y + 0.5 } : entry ? centre(shapeBounds(entry.shape)) : { x: 0, y: 0 };
@@ -210,25 +260,32 @@ class Site {
     return shapeCells(room.shape).length;
   }
 
-  /** Zones 3×3 libres au degré `pass`, salle par salle (ordre des salles), ligne par ligne. */
-  candidates(pass: number): Candidate[] {
-    const hit = this.cache.get(pass);
+  /**
+   * Zones 3×3 libres au degré `pass`, salle par salle (ordre des salles), ligne par ligne. `ringed` (colimaçon,
+   * degré 0) : le numéro est accepté, mais ni porte, ni abord de porte, ni pilier à moins d'une case de la zone.
+   */
+  candidates(pass: number, ringed = false): Candidate[] {
+    const key = `${pass}${ringed ? 'r' : ''}`;
+    const hit = this.cache.get(key);
     if (hit) return hit;
     const out: Candidate[] = [];
     const b = this.level.bounds;
     const avoid = pass < 3 ? this.existing.map((e) => grow(e, 1)) : this.existing;
     for (const room of this.reachable) {
       if (room.stairs || (pass < 3 && (room.gallery || room.court))) continue;
-      const free = this.freeCells(room, pass);
+      const blocked = this.blockedCells(room, pass, !ringed);
+      const free = this.freeCells(room, blocked);
       const r = shapeBounds(room.shape);
       for (let y = Math.max(r.y, b.y + 1); y + ZONE <= Math.min(r.y + r.h, b.y + b.h - 1); y++) {
         for (let x = Math.max(r.x, b.x + 1); x + ZONE <= Math.min(r.x + r.w, b.x + b.w - 1); x++) {
           const rect = { x, y, w: ZONE, h: ZONE };
-          if (rectCells(rect).every((c) => free.has(pointKey(c))) && !avoid.some((e) => overlaps(rect, e)) && this.within(rect)) out.push({ rect, room });
+          if (!rectCells(rect).every((c) => free.has(pointKey(c))) || avoid.some((e) => overlaps(rect, e)) || !this.within(rect)) continue;
+          if (ringed && rectCells(grow(rect, 1)).some((c) => blocked.has(pointKey(c)) || this.doors.has(pointKey(c)))) continue;
+          out.push({ rect, room });
         }
       }
     }
-    this.cache.set(pass, out);
+    this.cache.set(key, out);
     return out;
   }
 
@@ -247,15 +304,26 @@ class Site {
     return this.lastResort();
   }
 
-  /** Sol plein de `room` moins ce que le degré `pass` interdit. */
-  private freeCells(room: Room, pass: number): Set<string> {
+  /** Portes et abords de porte de sa salle à moins d'une case de la zone d'un candidat. */
+  crowding(c: Candidate): number {
+    const near = this.blockedCells(c.room, 1, false);
+    return rectCells(grow(c.rect, 1)).filter((p) => near.has(pointKey(p)) || this.doors.has(pointKey(p))).length;
+  }
+
+  /** Cases de `room` que le degré `pass` interdit (`label` : le numéro aussi, au degré 0). */
+  private blockedCells(room: Room, pass: number, label: boolean): Set<string> {
     const blocked = new Set<string>();
     if (pass < 1) {
-      for (const k of labelCells(room, 0)) blocked.add(k);
+      if (label) for (const k of labelCells(room, 0)) blocked.add(k);
       if (this.pillarRooms.includes(room.id)) for (const k of pillarCells(room, this.level)) blocked.add(k);
     }
     if (pass < 2) for (const k of doorApproach(room, this.owners)) blocked.add(k);
     else if (pass < 4) for (const k of doorApproach(room, this.owners, false)) blocked.add(k);
+    return blocked;
+  }
+
+  /** Sol plein de `room`, hors cases partielles et cases `blocked`. */
+  private freeCells(room: Room, blocked: ReadonlySet<string>): Set<string> {
     const out = new Set<string>();
     for (const c of shapeCells(room.shape)) {
       const k = pointKey(c);

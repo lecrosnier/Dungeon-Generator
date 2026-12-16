@@ -91,7 +91,8 @@ export function generateStack(stack: DungeonStack): StackResult {
   const order = [...stack.levels].sort((a, b) => Math.abs(a.floor) - Math.abs(b.floor));
   for (const spec of order) {
     const free = done.has(spec.floor);
-    const d = done.get(spec.floor) ?? cachedLevel(spec.params, constraints(spec.floor, contours.get(spec.floor), stairways, orientation, spec.kept));
+    const d = done.get(spec.floor)
+      ?? cachedLevel(spec.params, constraints(spec.floor, contours.get(spec.floor), stairways, orientation, spiralsOf(stack.levels), spec.kept, isSpiral(spec)));
     done.set(spec.floor, d);
     const lv = d.levels[0]!;
     stairways = stairways.filter((s) => {
@@ -198,7 +199,7 @@ function bandsFor(
   const holdsAll = (c: FrozenContour) => zones.every((r) => contourHolds(c, r)) && cover.every((p) => contourHolds(c, { ...p, w: 1, h: 1 }));
   const own = aboveBands?.kind === 'bands' && holdsAll(aboveBands) ? [aboveBands] : [];
   const candidates = [...own, ...bandsInZone(rng, zone, params, side, zones, cover)];
-  return firstHolding(candidates, (c) => constraints(floor, c, stairways, orientation), params);
+  return firstHolding(candidates, (c) => constraints(floor, c, stairways, orientation, spiralsOf(stack.levels)), params);
 }
 
 /**
@@ -235,10 +236,22 @@ export function stairKind(upper: LevelSpec): StairKind {
   return 'stairs';
 }
 
+/** Niveau dont la forme d'escalier (en tant que niveau du haut) est le colimaçon de la Tour de sorcier. */
+const isSpiral = (spec: LevelSpec): boolean => stairKind(spec) === 'spiral';
+
+/** Escaliers en colimaçon d'une pile : forme déduite de leur niveau du haut (§7). */
+function spiralsOf(levels: readonly LevelSpec[]): (s: Stairway) => boolean {
+  return (s) => {
+    const upper = levels.find((l) => l.floor === s.upper);
+    return upper !== undefined && isSpiral(upper);
+  };
+}
+
 /**
  * Ajoute au bout de la pile un niveau de réglages `params` (§5.5) : zone de l'escalier choisie sur le voisin sans le
- * modifier (`placeStairway`, fonctions et piliers actuels), contour tiré dans la zone permise (§6.3) et qui contient
- * cette zone. Un étage au-dessus d'un bâtiment est symétrique ; un étage n'est jamais en grottes (→ Variées).
+ * modifier (`placeStairway`, fonctions et piliers actuels ; colimaçon si le niveau du haut est une Tour de sorcier),
+ * contour tiré dans la zone permise (§6.3) et qui contient cette zone. Un étage au-dessus d'un bâtiment est
+ * symétrique ; un étage n'est jamais en grottes (→ Variées).
  */
 function insertLevel(stack: DungeonStack, direction: 'up' | 'down', asked: GenerationParams, ambiance: LevelSpec['ambiance']): DungeonStack {
   const gen = generateStack(stack);
@@ -249,19 +262,21 @@ function insertLevel(stack: DungeonStack, direction: 'up' | 'down', asked: Gener
   const nContour = usableContour(n.contour) ?? contourOf(nDungeon);
   const theme = n.ambiance.theme;
   const retouches = retouchesFromQuery(n.retouchesQuery, nLevel, canHavePillars, theme === 'none' ? undefined : getTheme(theme));
+  const params = { ...asked };
+  if (direction === 'up' && CAVE_MODES.has(params.roomShapes)) params.roomShapes = 'varied';
+  if (direction === 'up' && nContour.kind === 'bands') params.symmetric = true;
+  const spiral = isSpiral(direction === 'up' ? { floor, params, ambiance, retouchesQuery: '' } : n);
   const at = placeStairway(nLevel, {
     theme,
     direction,
+    spiral,
     functions: theme === 'none' ? new Map() : assignFunctions(nLevel, getTheme(theme), n.params.seed, retouches.functions),
     existing: [...gen.stairways.filter((s) => s.upper === n.floor || s.lower === n.floor).flatMap((s) => s.at), ...(n.kept ?? []).flat()],
     pillarRooms: retouches.pillars,
     contour: nContour,
   });
-  const params = { ...asked };
-  if (direction === 'up' && CAVE_MODES.has(params.roomShapes)) params.roomShapes = 'varied';
-  if (direction === 'up' && nContour.kind === 'bands') params.symmetric = true;
   const stair: Stairway = { id: '', upper: Math.max(n.floor, floor), lower: Math.min(n.floor, floor), at, placed: true };
-  const contour = newContour(stack, gen, nContour, direction, floor, normalizeParams(params), stair);
+  const contour = newContour(stack, gen, nContour, direction, floor, normalizeParams(params), stair, spiral);
   const level: LevelSpec = { floor, params, ambiance, retouchesQuery: '', contour };
   const out: DungeonStack = {
     levels: direction === 'up' ? [level, ...stack.levels] : [...stack.levels, level],
@@ -279,6 +294,7 @@ function insertLevel(stack: DungeonStack, direction: 'up' | 'down', asked: Gener
  */
 function newContour(
   stack: DungeonStack, gen: StackResult, nContour: FrozenContour, direction: 'up' | 'down', floor: number, params: GenerationParams, stair: Stairway,
+  spiral: boolean,
 ): FrozenContour {
   const allowed = contourRect(allowedZone(nContour, direction));
   if (params.symmetric) {
@@ -289,7 +305,7 @@ function newContour(
       ? Array.from({ length: CONTOUR_TRIES }, (_, k) => drawUpperBands(rng.fork(`upper#${k}`), nContour, params.roomCount, stair.at))
       : bandsInZone(rng, allowed, params, side, stair.at);
     const unique = [...new Map(candidates.map((c) => [JSON.stringify(c), c])).values()];
-    const chosen = firstHolding(unique, (c) => constraints(floor, c, [stair], orientation), params);
+    const chosen = firstHolding(unique, (c) => constraints(floor, c, [stair], orientation, () => spiral), params);
     if (chosen) return chosen;
   }
   return { kind: 'zone', rect: clip(around(stair.at, Math.round(workSide(params))), allowed) };
@@ -338,18 +354,20 @@ function bandsInZone(
  * Contraintes de génération d'un niveau : ses escaliers sauf ceux posés dans son plan, et ses zones gardées
  * d'escaliers retirés (dans le contour, sans chevaucher autrement une autre zone). L'arrivée en tête, puis par
  * position : l'ordre ne dépend pas de la provenance d'une zone, si bien que garder la zone d'un escalier retiré
- * redonne exactement les mêmes contraintes.
+ * redonne exactement les mêmes contraintes. Ancres en colimaçon (§6.1 bis) : escaliers que `spiral` désigne, zones
+ * gardées si `keptSpiral` (le niveau lui-même est une Tour de sorcier : l'escalier retiré n'est plus là pour le dire).
  */
 function constraints(
-  floor: number, contour: FrozenContour | undefined, stairways: readonly Stairway[], orientation: Side | undefined, kept: readonly Rect[][] = [],
+  floor: number, contour: FrozenContour | undefined, stairways: readonly Stairway[], orientation: Side | undefined,
+  spiral: (s: Stairway) => boolean, kept: readonly Rect[][] = [], keptSpiral = false,
 ): LevelConstraints {
   const mine = stairways.filter((s) => (s.upper === floor || s.lower === floor) && !placedOn(s, floor));
   const busy = stairways.filter((s) => s.upper === floor || s.lower === floor).flatMap((s) => s.at);
   const keptOk = kept.filter((g) => g.every((r) => r.w === ZONE && r.h === ZONE && (!contour || contourHolds(contour, r))
     && !busy.some((b) => !sameRect(b, r) && rectsOverlap(b, r))));
   const groups = [
-    ...mine.map((s) => ({ at: s.at, arrival: isArrival(s, floor) })),
-    ...keptOk.map((at) => ({ at, arrival: false })),
+    ...mine.map((s) => ({ at: s.at, arrival: isArrival(s, floor), spiral: spiral(s) })),
+    ...keptOk.map((at) => ({ at, arrival: false, spiral: keptSpiral })),
   ].sort((a, b) => Number(b.arrival) - Number(a.arrival) || a.at[0]!.y - b.at[0]!.y || a.at[0]!.x - b.at[0]!.x);
   const anchors: LevelConstraints['anchors'] = [];
   const taken: Rect[] = [];
@@ -358,7 +376,7 @@ function constraints(
     // colimaçon d'une tour : la même zone porte les deux escaliers d'un niveau du milieu
     const at = g.at.filter((r) => !taken.some((t) => sameRect(t, r))).map((r) => ({ ...r }));
     taken.push(...at);
-    if (at.length > 0) anchors.push({ at, arrival: g.arrival });
+    if (at.length > 0) anchors.push(g.spiral ? { at, arrival: g.arrival, kind: 'spiral' } : { at, arrival: g.arrival });
   }
   return {
     floor,

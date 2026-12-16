@@ -1,4 +1,4 @@
-import { pointKey, rectCells, type Point, type Rect, type Side } from '../../core/geometry';
+import { pointKey, rectCells, sameRect, type Point, type Rect, type Side } from '../../core/geometry';
 import type { EntrancePosition, GenerationParams, RoomShape } from '../../core/model';
 import type { Rng } from '../../core/rng';
 import { caveShape, makeShape, shapeCells, shapeDoorSlots } from '../../core/shapes';
@@ -7,7 +7,7 @@ import { CORRIDOR_LENGTH, N4 } from '../constants';
 import { FloorMap } from '../floormap';
 import { adjacency, bfsDistances } from '../graph';
 import {
-  BEND_PROBABILITY, DIRS, SIDES, ShapePicker, orientationOf, shapeBeyond, sideOf, step, wallCell,
+  BEND_PROBABILITY, DIRS, SIDES, ShapePicker, orientationOf, shapeBeyond, sideOf, spiralCage, step, wallCell,
   type Draft, type DraftConnection, type DraftDoor, type DraftRoom, type Plant,
 } from '../layout';
 import { CAVE_RADIUS, caveBlob, fillHoles, largestComponent } from './blob';
@@ -64,6 +64,8 @@ export interface Cave {
   cy: number;
   r: number;
   carved?: RoomShape;
+  /** Pièce ronde d'un colimaçon (multi-niveaux §6.1 bis) : salle taillée `stairs`, une seule porte. */
+  stairs?: true;
 }
 
 /** Côtés des salles taillées du Mixte (comme la croissance des salles taillées : 3 à 8, réduits au fil des essais). */
@@ -212,6 +214,10 @@ function growCavesIn(rng: Rng, params: GenerationParams, w: number, h: number, o
   let carvedCount = 0;
   let budget = params.roomCount * TRIES_PER_ROOM;
   const nextOwner = () => tunnelOwner(tunnels++);
+  /** Pièces rondes des colimaçons : hors du nombre de salles. */
+  let cages = 0;
+  /** Pièce d'un colimaçon déjà reliée : sa seule porte est posée. */
+  const closed = (c: Cave): boolean => c.stairs === true && (degree[c.key] ?? 0) >= 1;
 
   const commit = (parent: Cave, { child, link }: Attachment): number => {
     const key = caves.length;
@@ -249,7 +255,7 @@ function growCavesIn(rng: Rng, params: GenerationParams, w: number, h: number, o
 
   const placeBig = (planner: BigRoomPlanner): boolean => {
     const brng = planner.stream;
-    let candidates = caves.filter((c) => !exhausted[c.key]);
+    let candidates = caves.filter((c) => !exhausted[c.key] && !closed(c));
     for (let n = 0; n < BIG_PARENTS && candidates.length > 0; n++) {
       const parent = planner.pickParent(candidates.map(asDraftRoom), (k) => depth[k] ?? 0);
       const p = caves[parent.key] as Cave;
@@ -268,7 +274,7 @@ function growCavesIn(rng: Rng, params: GenerationParams, w: number, h: number, o
   /** Mixte : grande salle taillée (rectangle, ronde, octogone ou croix), tirages sur le flux `big`. */
   const placeBigCarved = (planner: BigRoomPlanner): boolean => {
     const brng = planner.stream;
-    let candidates = caves.filter((c) => !exhausted[c.key]);
+    let candidates = caves.filter((c) => !exhausted[c.key] && !closed(c));
     for (let n = 0; n < BIG_PARENTS && candidates.length > 0; n++) {
       const parent = planner.pickParent(candidates.map(asDraftRoom), (k) => depth[k] ?? 0);
       const p = caves[parent.key] as Cave;
@@ -294,11 +300,24 @@ function growCavesIn(rng: Rng, params: GenerationParams, w: number, h: number, o
   };
 
   if (plant) {
+    // Colimaçons : leurs pièces rondes d'abord, pour qu'aucune amorce ne les recouvre (cases tenues par un
+    // propriétaire d'attente jusqu'à leur pose).
+    const spirals = new Map<Rect, Omit<Cave, 'key'>>();
+    for (const z of plant.zones) {
+      if (!plant.spirals?.some((s) => sameRect(s, z))) continue;
+      const shape = spiralCage(z, (cells) => grid.canHold(cells));
+      if (!shape) continue;
+      const cage = { ...carvedChild(shape, shapeCells(shape)), stairs: true as const };
+      grid.put(cage.cells, PENDING_CAGE);
+      spirals.set(z, cage);
+    }
     // Amorces : une grotte sur chaque zone que rien ne couvre encore (entrée comprise).
     for (const z of plant.zones) {
-      if (caves.some((c) => coversCells(c.cells, z))) continue;
-      const child = seedCave(rng, grid, z);
+      const cage = spirals.get(z);
+      if (!cage && caves.some((c) => coversCells(c.cells, z))) continue;
+      const child = cage ?? seedCave(rng, grid, z);
       if (!child) return null;
+      if (cage) cages++;
       const key = caves.length;
       caves.push({ key, ...child });
       grid.put(child.cells, key);
@@ -310,10 +329,10 @@ function growCavesIn(rng: Rng, params: GenerationParams, w: number, h: number, o
     for (const c of caves) if (c.key !== 0 && comp[c.key] === c.key && !bridge(c.key)) return null;
   }
 
-  while (caves.length < params.roomCount && budget > 0) {
+  while (caves.length - cages < params.roomCount && budget > 0) {
     if (big && big.wantsBig(caves.length) && ((mixed && placeBigCarved(big)) || placeBig(big))) continue;
     // Comme la croissance des salles taillées : les grottes peu reliées sont favorisées.
-    const weights = caves.map((c) => (exhausted[c.key] ? 0 : 1 / (1 + (degree[c.key] ?? 0))));
+    const weights = caves.map((c) => (exhausted[c.key] || closed(c) ? 0 : 1 / (1 + (degree[c.key] ?? 0))));
     if (!weights.some((w) => w > 0)) break;
     const parent = rng.weighted(caves, weights);
     const carved = shapes !== null && wantsCarved(shapes, caves.length);
@@ -365,7 +384,7 @@ function growCavesIn(rng: Rng, params: GenerationParams, w: number, h: number, o
     return galleryLoop(r, grid, room, cave, nextOwner);
   };
   // Les grandes grottes restent en fin de parcours : aucune boucle ne les raccourcit.
-  addCaveLoops(rng.fork('loops'), grid, caves.filter((c) => !bigKeys.includes(c.key)), caves.length, connections, planned, nextOwner,
+  addCaveLoops(rng.fork('loops'), grid, caves.filter((c) => !bigKeys.includes(c.key) && !c.stairs), caves.length, connections, planned, nextOwner,
     (a, b) => !(a.carved && b.carved), link);
 
   const map = new FloorMap(bounds);
@@ -410,7 +429,7 @@ function growCavesIn(rng: Rng, params: GenerationParams, w: number, h: number, o
       }
       if (n >= BRIDGE_CAVES) return false;
       const far = (x: Cave) => gap(x, comp[x.key] === 0 ? other : main);
-      const candidates = [...main, ...other].filter((x) => !dead.has(x.key)).sort((p, q) => far(p) - far(q) || p.key - q.key);
+      const candidates = [...main, ...other].filter((x) => !dead.has(x.key) && !closed(x)).sort((p, q) => far(p) - far(q) || p.key - q.key);
       fresh = null;
       for (const parent of candidates) {
         const targets = comp[parent.key] === 0 ? other : main;
@@ -437,6 +456,8 @@ const BRIDGE_CAVES = 40;
 const JOIN_REACH = TUNNEL_LENGTH[1] + 4;
 const JOIN_TRIES = 6;
 const SEED_TRIES = 20;
+/** Propriétaire d'attente des cases d'une pièce de colimaçon, avant sa pose (aucune clé de salle n'y arrive). */
+const PENDING_CAGE = 1 << 20;
 
 /** Les cases couvrent-elles tout le rectangle ? */
 export function coversCells(cells: readonly Point[], z: Rect): boolean {
@@ -464,7 +485,9 @@ function seedCave(rng: Rng, grid: CaveGrid, z: Rect): Omit<Cave, 'key'> | null {
 }
 
 function asDraftRoom(c: Cave): DraftRoom {
-  return { key: c.key, shape: c.carved ?? caveShape(c.cells), isEntrance: c.key === 0 };
+  const room: DraftRoom = { key: c.key, shape: c.carved ?? caveShape(c.cells), isEntrance: c.key === 0 };
+  if (c.stairs) room.stairs = true;
+  return room;
 }
 
 /** Projection sur la direction sortante d'un côté (plus grand = plus près de ce bord). */

@@ -51,12 +51,17 @@ const dilate = (r: Rect): Rect => ({ x: r.x - 1, y: r.y - 1, w: r.w + 2, h: r.h 
 
 /**
  * Zones imposées de `c` décalées de (dx, dy) et regroupées : hors du rez-de-chaussée, la zone d'arrivée (première
- * zone de l'ancre `arrival`) en tête ; au rez-de-chaussée, toutes sont de simples zones à couvrir.
+ * zone de l'ancre `arrival`) en tête ; au rez-de-chaussée, toutes sont de simples zones à couvrir. Zones des
+ * ancres en colimaçon dans `spirals` (absent sans colimaçon).
  */
 export function plantOf(c: LevelConstraints, dx = 0, dy = 0): Plant {
   const arrival = c.floor !== 0 ? c.anchors.find((a) => a.arrival) : undefined;
+  const shift = (r: Rect): Rect => ({ ...r, x: r.x + dx, y: r.y + dy });
   const rects = [...(arrival?.at ?? []), ...c.anchors.filter((a) => a !== arrival).flatMap((a) => a.at)];
-  return { zones: clusterZones(rects.map((r) => ({ ...r, x: r.x + dx, y: r.y + dy }))), arrival: arrival !== undefined };
+  const plant: Plant = { zones: clusterZones(rects.map(shift)), arrival: arrival !== undefined };
+  const spirals = c.anchors.filter((a) => a.kind === 'spiral').flatMap((a) => a.at.map(shift));
+  if (spirals.length > 0) plant.spirals = spirals;
+  return plant;
 }
 
 /** Sol des bandes d'un contour de bâtiment, dans le repère commun. */

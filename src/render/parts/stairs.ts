@@ -1,4 +1,4 @@
-import { OPPOSITE_SIDE, pointKey, rectCells, rectsOverlap, sameRect, type Rect, type Side } from '../../core/geometry';
+import { OPPOSITE_SIDE, pointKey, rectCells, rectInside, rectsOverlap, sameRect, type Rect, type Side } from '../../core/geometry';
 import type { Level } from '../../core/model';
 import { Rng } from '../../core/rng';
 import { shapeCells } from '../../core/shapes';
@@ -85,7 +85,8 @@ function touched(r: Rect): { x: number; y: number }[] {
  *   d'honneur (volées symétriques vers le palier commun, côté axe), volée ou rampe de 2×3 contre le mur le plus
  *   plein de la zone ailleurs (dessinée dans la salle, sans cage), colimaçon 3×3, échelle 1×1 et puits 2×2 au
  *   centre ;
- * - le numéro d'une salle qu'une zone recouvre est déplacé dans sa salle (`movedLabel`) ;
+ * - le numéro d'une salle qu'une zone recouvre est déplacé dans sa salle (`movedLabel`), celui de la pièce ronde d'un
+ *   colimaçon compris (sur son bord) ;
  * - chaque extrémité porte son étiquette sur chacune de ses zones, près d'elle : dans la zone hors du symbole, sinon
  *   sur le sol autour, de plus en plus loin, jamais sur un numéro de salle ni sur une autre étiquette.
  */
@@ -105,14 +106,16 @@ export function stairLayout(level: Level, stairs: readonly StairEnd[]): StairLay
   for (const g of symbols) {
     const ends = new Set(g.ends.map((e) => e.end));
     const end = ends.size > 1 ? 'both' : g.ends[0]!.end;
-    const cage = level.rooms.find((r) => r.stairs && sameRect(r.shape.rect, g.zone));
+    // cage d'un bâtiment (la zone même) ou pièce ronde d'un colimaçon (la zone et son anneau)
+    const cage = level.rooms.find((r) => r.stairs && rectInside(g.zone, r.shape.rect));
     if (cage) cages.add(cage.id);
     g.draw = { ...symbolRect(g, cage !== undefined, owners), end };
   }
   const zones = symbols.map((g) => g.zone);
   const roomLabels = new Map<number, Rect>();
   for (const room of level.rooms) {
-    if (room.stairs) continue;
+    // une cage de la taille de la zone garde son numéro au centre (il ne peut pas en sortir)
+    if (room.stairs && zones.some((z) => sameRect(z, room.shape.rect))) continue;
     const lr = labelRect(room);
     if (!zones.some((z) => rectsOverlap(z, lr))) continue;
     roomLabels.set(room.id, movedLabel(shapeCells(room.shape), lr, zones));

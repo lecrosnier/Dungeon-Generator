@@ -13,6 +13,8 @@ import { assignFunctions } from '../src/decor/assign';
 import { getTheme } from '../src/decor/themes';
 import { placeStairway } from '../src/gen/stairPlacement';
 import { checkStackInvariants } from './invariants';
+import { pointKey, rectCells } from '../src/core/geometry';
+import { doorApproach, floorOwners } from '../src/decor/openings';
 
 type Ambiance = LevelSpec['ambiance'];
 
@@ -390,5 +392,75 @@ describe('lien abîmé (Review Focus 2)', () => {
     const back = stackFromQuery(stackToQuery(s, DEFAULT_RENDER)).stack;
     expect(back).toEqual(s);
     expect(hashes(back)).toEqual(hashes(s));
+  });
+});
+
+describe('colimaçon de la tour (§6.1 bis) : pièce ronde dédiée ou coin, jamais contre une porte', () => {
+  /** Tours de 3 niveaux : étage, rez-de-chaussée, sous-sol ; une sur deux par `newDungeon`. */
+  function tower(i: number): DungeonStack {
+    const s0 = ground({ seed: `col${i}`, roomShapes: 'varied', roundRooms: 3 }, 'wizard');
+    const s = addLevel(addLevel(s0, 'up', seedFor(`col${i}`)), 'down', seedFor(`col${i}`));
+    return i % 2 === 0 ? s : newDungeon(s, seedFor(`nd${i}`));
+  }
+
+  test('30 tours : coin sans porte ni abord sur le niveau existant, pièce ronde à une porte sur les niveaux générés', () => {
+    let crowded = 0;
+    for (let i = 0; i < 30; i++) {
+      const s = tower(i);
+      const gen = generateStack(s);
+      expect(checkStackInvariants(s, gen), `tour ${i}`).toEqual([]);
+      for (const st of gen.stairways) {
+        const z = st.at[0]!;
+        for (const floor of [st.upper, st.lower]) {
+          const lv = gen.levels.get(floor)!.levels[0]!;
+          const owners = floorOwners(lv);
+          const room = lv.rooms.find((r) => r.id === owners.get(pointKey({ x: z.x + 1, y: z.y + 1 })))!;
+          const tag = `tour ${i}, niveau ${floor}`;
+          if (floor === 0) {
+            // niveau existant : ni porte ni ouverture à moins d'une case de la zone ; ni abord, sauf au repli (aucun
+            // coin ni aucune place libre de tout abord dans le niveau), où un seul abord est toléré
+            const ring = rectCells({ x: z.x - 1, y: z.y - 1, w: z.w + 2, h: z.h + 2 }).map(pointKey);
+            const doors = new Set([...doorApproach(room, owners, false), ...lv.doors.map((d) => pointKey(d.at))]);
+            const approach = doorApproach(room, owners);
+            expect(room.stairs, tag).toBeUndefined();
+            expect(ring.filter((k) => doors.has(k)), tag).toEqual([]);
+            const n = ring.filter((k) => approach.has(k)).length;
+            expect(n, tag).toBeLessThanOrEqual(1);
+            if (n > 0) crowded++;
+          } else {
+            // niveau généré avec le colimaçon : pièce ronde `stairs`, une seule liaison
+            expect(room.stairs, tag).toBe(true);
+            expect(room.shape.kind, tag).toBe('round');
+            expect(lv.connections.filter((k) => k.a === room.id || k.b === room.id), tag).toHaveLength(1);
+          }
+        }
+      }
+    }
+    expect(crowded).toBeLessThanOrEqual(3);
+  });
+
+  test('grottes et mixte : la pièce ronde aussi, reliée par une seule porte', () => {
+    for (let i = 0; i < 6; i++) {
+      const s0 = ground({ seed: `colg${i}`, roomShapes: i % 2 ? 'mixed' : 'caves' }, 'wizard');
+      const s = addLevel(addLevel(s0, 'up', seedFor(`colg${i}`)), 'down', seedFor(`colg${i}`));
+      const gen = generateStack(s);
+      expect(checkStackInvariants(s, gen)).toEqual([]);
+      for (const floor of [1, -1]) {
+        const lv = gen.levels.get(floor)!.levels[0]!;
+        const room = lv.rooms.find((r) => r.stairs)!;
+        expect(room.shape.kind).toBe('round');
+        expect(lv.connections.filter((k) => k.a === room.id || k.b === room.id)).toHaveLength(1);
+      }
+    }
+  });
+
+  test('la pièce ronde ne compte pas dans le nombre de salles', () => {
+    const s = tower(1);
+    const d = generateStack(s).levels.get(1)!;
+    const lv = d.levels[0]!;
+    const short = d.warnings.find((w) => w.code === 'rooms-short');
+    const ordinary = lv.rooms.filter((r) => !r.stairs).length;
+    if (short && short.code === 'rooms-short') expect(short.placed).toBe(ordinary);
+    else expect(ordinary).toBeGreaterThanOrEqual(spec(s, 1).params.roomCount);
   });
 });
