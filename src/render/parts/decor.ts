@@ -28,6 +28,18 @@ export interface DecorContext {
   geom: RenderGeometry;
   /** Cases de sol à montrer (page de salle) : seuls leurs objets et leur eau sont dessinés. */
   floorFilter?: ReadonlySet<string>;
+  /** Escaliers du niveau (spec multi-niveaux §6.2, §7) ; absent : décor d'un niveau seul, inchangé. */
+  stairs?: StairDecor;
+}
+
+/** Ce que les escaliers d'un niveau changent au décor. */
+export interface StairDecor {
+  /** Cases interdites aux objets et aux rails : zones d'escalier, leurs abords, numéros déplacés. */
+  keepFree: ReadonlySet<string>;
+  /** Cases des zones d'escalier : ni torche ni barricade. */
+  zones: ReadonlySet<string>;
+  /** Salles qui ouvrent sur un escalier descendant : fonction préférée du lieu (`assignFunctions`). */
+  downRooms: readonly number[];
 }
 
 /** Opacité de l'aplat d'eau et de ses vaguelettes (à l'encre du style : gris, ou bleu en Plan bleu). */
@@ -84,27 +96,28 @@ export function decorLayout(
   const partial = ctx.floorFilter
     ? new Set(buildGeometry(level).partialCells.map(pointKey))
     : new Set(ctx.geom.partialCells.map(pointKey));
+  const keepFree = ctx.stairs?.keepFree;
   let props: PlacedProp[] = [];
   let water = new Set<string>();
   let theme: Theme | null = null;
   let functions: ReadonlyMap<number, string> = new Map();
   if (themeId !== 'none') {
     theme = getTheme(themeId);
-    functions = assignFunctions(level, theme, seed, ctx.functionOverrides);
+    functions = assignFunctions(level, theme, seed, ctx.functionOverrides, ctx.stairs?.downRooms);
     water = waterCells(level, theme, functions, seed);
     // pose avec les modificateurs de l'état (stocks pleins, rangées en désordre, mobilier contre les murs)
-    if (decor) props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state);
+    if (decor) props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state, keepFree);
   }
   // gravats de l'état À l'abandon : autour des objets restants
   const rubble = (ps: PlacedProp[]): PlacedProp[] => {
     const occupied = new Set<string>();
     for (const p of ps) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) occupied.add(`${x},${y}`);
-    return [...ps, ...rubbleProps(level, occupied, seed, { pillarRooms: ctx.pillars, water, partial })];
+    return [...ps, ...rubbleProps(level, occupied, seed, { pillarRooms: ctx.pillars, water, partial, keepFree })];
   };
   // eau de l'état Inondé : calculée après la pose, qui l'ignore (spec §11 point 4)
   const flood = state === 'flooded' ? floodLevels(level) : undefined;
   if (props.length > 0 || state === 'ruined' || state === 'occupied') {
-    props = applyStateEffects(props, state, seed, { level, theme, functions, pillarRooms: ctx.pillars, water, partial, flood },
+    props = applyStateEffects(props, state, seed, { level, theme, functions, pillarRooms: ctx.pillars, water, partial, flood, keepFree },
       state === 'ruined' ? rubble : undefined);
   }
   const out: DecorLayout = { ...empty, props, water };
@@ -114,11 +127,13 @@ export function decorLayout(
     out.rockfall = rockfallLayout(level, seed);
   }
   if (state === 'active' && decor && theme) {
-    if (themeId === 'mine') ({ props: out.props, rails: out.rails } = layRails(level, out.props, partial));
+    if (themeId === 'mine') ({ props: out.props, rails: out.rails } = layRails(level, out.props, partial, keepFree));
     out.marks = torchMarks(level, out.props, seed, partial, out.rails);
   }
   if (state === 'occupied') out.marks = barricadeMarks(level, out.props, seed, partial);
   if (state === 'webs') out.webs = webLayout(level, seed, partial);
+  const zones = ctx.stairs?.zones;
+  if (zones) out.marks = out.marks.filter((m) => !zones.has(pointKey(m.at)));
   const filter = ctx.floorFilter;
   if (!filter) return out;
   const inside = (cells: readonly { x: number; y: number }[]) => cells.every((c) => filter.has(pointKey(c)));

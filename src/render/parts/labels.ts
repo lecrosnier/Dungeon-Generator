@@ -22,14 +22,14 @@ export function labelRect(room: Room): Rect {
   return { x: cx - bw / 2, y: cy - 0.45, w: bw, h: 0.9 };
 }
 
-/** Cartouches de numéros, un par salle (voir `labelRect`). */
-export function labelsSvg(level: Level, palette: StylePalette, filter?: ReadonlySet<string>): string {
+/** Cartouches de numéros, un par salle (voir `labelRect`, ou `moved` : numéros déplacés par un escalier). */
+export function labelsSvg(level: Level, palette: StylePalette, filter?: ReadonlySet<string>, moved?: ReadonlyMap<number, Rect>): string {
   let out = '';
   for (const r of level.rooms) {
     // page masquée : seulement la salle dont la case du cartouche est visible (une zone voisine, en partie
     // visible au-delà de sa limite, n'a pas son numéro ; pour une salle taillée, c'est la même règle)
     if (filter && !filter.has(pointKey(shapeLabelCell(r.shape)))) continue;
-    const lr = labelRect(r);
+    const lr = moved?.get(r.id) ?? labelRect(r);
     const cx = lr.x + lr.w / 2, cy = lr.y + lr.h / 2;
     const text = String(r.id);
     out += `<g class="label"><rect x="${f(lr.x)}" y="${f(lr.y)}" width="${f(lr.w)}" height="0.9" fill="${palette.paper}" stroke="${palette.ink}" stroke-width="0.08"/>`

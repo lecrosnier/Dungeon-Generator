@@ -54,6 +54,7 @@ export const fr = {
   'tooltip.door': 'Porte : {kind}',
   'tooltip.addDoor': 'Ajouter une porte',
   'tooltip.function': '{n}. {name} — cliquer pour changer',
+  'tooltip.stairTo': 'vers {name}',
   'menu.function.title': 'Salle {n} — {name}',
   'menu.function.auto': 'Automatique ({name})',
   'tooltip.roomNamed': '{n}. {name} — {action}',

@@ -1,3 +1,4 @@
+import type { Rect } from '../../core/geometry';
 import type { Level, Room } from '../../core/model';
 import { shapeCells, shapeOutline } from '../../core/shapes';
 import { t } from '../../i18n';
@@ -40,11 +41,12 @@ export function roomZonesSvg(level: Level, pillars: readonly number[], names: Re
  * Zones de clic des cartouches (5a §8), pour l'aperçu avec un thème : un rectangle transparent par numéro
  * (`labelRect`), `data-label-room` et info-bulle « 3. Armurerie — cliquer pour changer ». Grottes et zones de
  * caverne comprises, galeries, cour d'un U et cages d'escalier exclues. Dessinées après `roomZonesSvg`, pour que le clic sur le numéro l'emporte.
+ * `moved` : numéros déplacés par un escalier.
  */
-export function labelZonesSvg(level: Level, names: ReadonlyMap<number, string>): string {
+export function labelZonesSvg(level: Level, names: ReadonlyMap<number, string>, moved?: ReadonlyMap<number, Rect>): string {
   // galeries, cour d'un U et cages d'escalier : nommées, mais sans fonction ni menu
   const zones = level.rooms.filter((room) => names.has(room.id) && !room.gallery && !room.court && !room.stairs).map((room) => {
-    const r = labelRect(room);
+    const r = moved?.get(room.id) ?? labelRect(room);
     const tip = t('tooltip.function', { n: room.id, name: names.get(room.id)! });
     return `<rect class="label-zone" data-label-room="${room.id}" x="${f(r.x)}" y="${f(r.y)}" width="${f(r.w)}" height="${f(r.h)}"><title>${tip}</title></rect>`;
   });

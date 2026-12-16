@@ -17,6 +17,7 @@ import { gridSvg } from './parts/grid';
 import { labelZonesSvg, roomZonesSvg } from './parts/hits';
 import { labelsSvg } from './parts/labels';
 import { pillarsSvg } from './parts/pillars';
+import { stairLabelsSvg, stairLayout, stairsSvg, stairZonesSvg, type StairEnd } from './parts/stairs';
 import { wallsPath } from './parts/walls';
 import { zoneBoundariesSvg } from './parts/zoneBounds';
 import { getStyle, type StyleContext } from './styles';
@@ -34,6 +35,11 @@ export interface RenderRequest {
    * cartouches cliquables avec un thème (`data-label-room`) et info-bulles.
    */
   interactive?: boolean;
+  /**
+   * Extrémités des escaliers entre niveaux sur ce niveau (spec multi-niveaux §7, §8) ; absent ou vide : rendu d'un
+   * niveau seul, inchangé. Une zone partagée (colimaçon d'un niveau du milieu de tour) est dessinée une fois.
+   */
+  stairs?: readonly StairEnd[];
 }
 
 const DEFAULT_PX_PER_CELL = 26;
@@ -47,7 +53,9 @@ const DEFAULT_PX_PER_CELL = 26;
  * plan symétrique (`featuresSvg`) : après les limites de zone, avant l'eau. Environnement d'un bâtiment (spec
  * style symétrique §6 bis) : cadre élargi et sol extérieur (`exteriorSvg`) après la roche, avant le sol ; ses tirages
  * sont sur `fork('render').fork('exterior')`, et le souterrain ne change rien ; la cour d'un U y prend la texture de
- * l'extérieur (`courtGroundSvg`), après le sol.
+ * l'extérieur (`courtGroundSvg`), après le sol. Escaliers entre niveaux (`req.stairs`, spec multi-niveaux §7, §8) :
+ * symboles après les objets du décor (qui laissent libres leurs zones et abords), étiquettes après les numéros
+ * (déplacés hors des zones s'il le faut), zones cliquables en dernier ; sans escalier, rien ne change.
  */
 export function renderLevel(source: Level, seed: string, options: RenderOptions, req: RenderRequest = {}): string {
   const level = req.retouches ? applyDoorRetouches(source, req.retouches) : source;
@@ -59,6 +67,7 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
   const fr = geom.frame;
   const view = req.view ?? fr;
   const px = req.pxPerCell ?? DEFAULT_PX_PER_CELL;
+  const stairs = req.stairs?.length ? stairLayout(level, req.stairs) : null;
   // décor du thème (5a) : ses tirages sont sur `fork('decor')`, hors des flux du rendu
   const decor = decorSvg(level, options, seed, {
     pillars: req.retouches?.pillars ?? [],
@@ -67,11 +76,12 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     palette,
     style,
     floorFilter: req.floorFilter,
+    stairs: stairs?.decor,
   });
 
   // noms des fonctions, pour les info-bulles de l'aperçu (5a §7) ; vides sans thème
   const names = req.interactive
-    ? roomNames(level, seed, options.theme, req.retouches ?? NO_RETOUCHES)
+    ? roomNames(level, seed, options.theme, req.retouches ?? NO_RETOUCHES, stairs?.decor.downRooms)
     : new Map<number, string>();
 
   const font = req.embedFont
@@ -90,19 +100,23 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
       ? zoneBoundariesSvg(level, geom, palette.ink, req.floorFilter, true)
       : zoneBoundariesSvg(level, geom, palette.grid, req.floorFilter),
     // vides dessinés d'un plan symétrique (cage d'escalier, massif plein) ; rien pour les autres plans
-    featuresSvg(level, palette, style, req.floorFilter),
+    featuresSvg(level, palette, style, req.floorFilter, stairs?.cages),
     decor.water,
     style.overlay?.(ctx) ?? '',
     req.retouches ? pillarsSvg(level, req.retouches.pillars, palette, req.floorFilter) : '',
     decor.props,
+    // escaliers entre niveaux : sur le décor, qui les évite, sous les murs
+    stairs ? stairsSvg(stairs, palette, style, seed, req.floorFilter) : '',
     // planches des passages sous les murs, qui en cachent les bouts (3b §7.2)
     barricadesSvg(level, palette, req.floorFilter, style.wall),
     wallsPath(geom, base.fork('walls'), { ...style.wall, color: palette.ink }),
     req.interactive ? roomZonesSvg(level, req.retouches?.pillars ?? [], names) : '',
     doorsSvg(level, palette, req.floorFilter, style.wall, req.interactive),
-    labelsSvg(level, palette, req.floorFilter),
+    labelsSvg(level, palette, req.floorFilter, stairs?.roomLabels),
+    stairs ? stairLabelsSvg(stairs, palette, req.floorFilter) : '',
     // clic sur le numéro (5a §8) : au-dessus des cartouches et des zones de salle
-    req.interactive ? labelZonesSvg(level, names) : '',
+    req.interactive ? labelZonesSvg(level, names, stairs?.roomLabels) : '',
+    req.interactive && stairs ? stairZonesSvg(stairs) : '',
   ];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(view.x)} ${f(view.y)} ${f(view.w)} ${f(view.h)}" width="${f(view.w * px)}" height="${f(view.h * px)}">`
     + parts.filter(Boolean).join('\n') + '</svg>';
