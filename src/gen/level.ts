@@ -15,7 +15,9 @@ import type { Draft } from './layout';
 /**
  * Contraintes d'un niveau d'une pile (spec multi-niveaux §5.4). `anchors` : zones d'escalier imposées, dans le
  * repère commun (deux zones en miroir pour l'escalier d'honneur) ; `arrival` marque l'escalier vers le
- * rez-de-chaussée, qui sert d'entrée si `floor !== 0`. `multi` : le donjon a plusieurs niveaux (aucune cage
+ * rez-de-chaussée, qui sert d'entrée si `floor !== 0` : pour une ancre à deux zones, la première est la cage
+ * d'arrivée (salle d'entrée), l'autre une cage ordinaire ; les portes des cages d'arrivée ne sont jamais secrètes.
+ * `multi` : le donjon a plusieurs niveaux (aucune cage
  * d'escalier tirée au hasard). `orientation` : bord d'entrée du rez-de-chaussée symétrique, gardé par les autres
  * niveaux symétriques.
  */
@@ -53,7 +55,8 @@ export function generateLevel(params: GenerationParams, c?: LevelConstraints): D
   const draft = built?.draft ?? fallbackLevel(p, c, root.fork('fallback'));
   const dungeon = finish(p, root, draft, null);
   const origin = built?.origin ?? { x: 0, y: 0 };
-  dungeon.levels = dungeon.levels.map((lv) => ({ ...translateLevel(lv, origin), index: c.floor }));
+  const arrivals = c.floor === 0 ? [] : c.anchors.filter((a) => a.arrival).flatMap((a) => a.at);
+  dungeon.levels = dungeon.levels.map((lv) => openArrival({ ...translateLevel(lv, origin), index: c.floor }, arrivals));
   if (!built) dungeon.warnings.push({ code: 'stair-fallback' });
   return dungeon;
 }
@@ -137,6 +140,21 @@ function nearestSide(zone: Rect, r: Rect): Side {
     ['w', r.x - zone.x],
   ];
   return gaps.reduce((a, b) => (b[1] < a[1] ? b : a))[0];
+}
+
+/**
+ * Hors du rez-de-chaussée, on entre par l'escalier d'arrivée sans fouiller : une porte secrète d'une salle qui couvre
+ * une zone d'arrivée devient normale (les verrouillées restent). En pratique jamais le cas (une cage n'a qu'une porte,
+ * d'arbre, et les secrètes sont tirées parmi les portes de boucle) : garde-fou.
+ */
+function openArrival(lv: Level, arrivals: readonly Rect[]): Level {
+  if (arrivals.length === 0) return lv;
+  const covers = (r: Rect, z: Rect) => z.x >= r.x && z.y >= r.y && z.x + z.w <= r.x + r.w && z.y + z.h <= r.y + r.h;
+  const rooms = new Set(lv.rooms.filter((r) => arrivals.some((z) => covers(r.shape.rect, z))).map((r) => r.id));
+  const doors = new Set(lv.connections.filter((k) => rooms.has(k.a) || rooms.has(k.b)).flatMap((k) =>
+    k.via.kind === 'direct' || k.via.kind === 'gallery' ? [k.via.door] : k.via.kind === 'corridor' ? [...k.via.doors] : []));
+  if (!lv.doors.some((d) => doors.has(d.id) && d.kind === 'secret')) return lv;
+  return { ...lv, doors: lv.doors.map((d) => (doors.has(d.id) && d.kind === 'secret' ? { ...d, kind: 'normal' as const } : d)) };
 }
 
 /** Niveau translaté de `o` : bornes, salles, couloirs, portes, vides et origine du bâtiment. */

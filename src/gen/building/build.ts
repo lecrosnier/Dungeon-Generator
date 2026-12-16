@@ -44,8 +44,9 @@ export interface ImposedFootprint {
    */
   mirrorStairwell?: boolean;
   /**
-   * Cage d'arrivée (l'une des `stairwells`) d'un niveau hors du rez-de-chaussée : salle d'entrée du niveau ; la
-   * galerie d'axe est élargie ou non pour la toucher si elle la borde.
+   * Cage d'arrivée (l'une des `stairwells`) d'un niveau hors du rez-de-chaussée : salle d'entrée du niveau. Si elle
+   * borde la galerie d'axe, la largeur de la galerie est choisie pour la toucher et la cage y est ouverte en premier
+   * (si une porte y passe) ; sinon elle est ouverte depuis une pièce voisine, comme toute cage.
    */
   arrival?: Rect;
   /** Faux : pas de porte extérieure (niveau hors du rez-de-chaussée). Vrai par défaut. */
@@ -155,6 +156,7 @@ function buildOn(
     const h = s.x > X ? mirror(s) : s; // une cage et son reflet imposés tous deux : une seule cage à isoler
     holes.set(rectKey(h), h);
   }
+  const imposed = new Set([...holes.values()].flatMap((h) => [rectKey(h), rectKey(mirror(h))]));
   if (opts.mirrorStairwell === false) {
     for (const h of holes.values()) for (const r of [h, mirror(h)]) if (!given.has(rectKey(r))) plain.add(rectKey(r));
   }
@@ -254,8 +256,8 @@ function buildOn(
   const { parts, doors } = made!;
 
   // Salles du plan : morceaux atteints (un morceau isolé par une cage imposée devient un vide). Une cage imposée
-  // inaccessible serait un point d'ancrage perdu : échec. L'entrée (clé 0) est la galerie d'axe ou la cour, ou la
-  // cage d'arrivée hors du rez-de-chaussée.
+  // (ou son reflet) inaccessible ferait perdre un escalier : `ImposedError`, la tentative échoue. L'entrée (clé 0)
+  // est la galerie d'axe ou la cour, ou la cage d'arrivée (`opts.arrival`), quelle que soit la pièce qui l'ouvre.
   const entry = opts.arrival ? parts.findIndex((p) => p.stairs && rectKey(p.rect) === rectKey(opts.arrival!)) : 0;
   if (entry < 0) throw new Error('growBuilding: cage d\'arrivée introuvable');
   const order = [entry, ...[...parts.keys()].filter((i) => i !== entry)];
@@ -265,7 +267,7 @@ function buildOn(
     const p = parts[i]!;
     if (p.kind === 'void') continue;
     if (!doors.reached.has(i)) {
-      if (p.stairs && stairwells.length) throw new ImposedError('growBuilding: cage d\'escalier imposée inaccessible');
+      if (p.stairs && imposed.has(rectKey(p.rect))) throw new ImposedError('growBuilding: cage d\'escalier imposée inaccessible');
       continue;
     }
     keyOf.set(i, rooms.length);
