@@ -159,7 +159,10 @@ Les passages sont placés selon le rôle du niveau voisin. Quand le niveau exist
 ### 6.1 bis Tour de sorcier et autres niveaux non symétriques *(choix de Claude)*
 
 - L'extrémité d'un passage est une zone 3×3 **dans une salle ordinaire**, jamais une salle `stairs` : elle compte dans le nombre de salles et reçoit une fonction.
-- **Tour de sorcier : colimaçon.** Un seul colimaçon traverse tous les niveaux de la tour, à la même position. Sur un niveau du milieu, la même zone porte les deux passages et les deux étiquettes « A▲ » et « B▼ ». Il est placé de préférence dans une salle ronde.
+- **Tour de sorcier : colimaçon.** Un seul colimaçon traverse tous les niveaux de la tour, à la même position. Sur un niveau du milieu, la même zone porte les deux passages et les deux étiquettes « A▲ » et « B▼ ».
+  - *Retour de l'utilisateur au point d'arrêt :* un colimaçon n'est jamais accolé à une porte.
+  - Dans un niveau **généré avec** le colimaçon, il occupe une **petite pièce ronde dédiée** : une cage ronde (salle `stairs`, qui ne compte pas dans le nombre de salles), reliée au reste par une seule porte.
+  - Dans un niveau **existant** qui reçoit le colimaçon, il est posé **dans un coin** d'une salle : la zone touche deux murs, et ni porte, ni abord de porte, ni objet n'est à moins d'une case de la zone.
 - Les autres lieux suivent §6.2 pour le choix de la salle.
 
 ### 6.2 Fonctions des salles autour d'un passage
