@@ -20,6 +20,17 @@ export interface Stairway {
    * existant, qui n'a pas été régénéré depuis : elle n'est pas une ancre de sa génération (spec §5.3, §5.5).
    */
   placed?: true;
+  /**
+   * Colimaçon d'une Tour de sorcier (spec §6.1 bis) : fixé à la création de l'escalier d'après la forme de son niveau
+   * du haut (`stairKind`), jamais recalculé ensuite (§7) ; ses extrémités générées sont des pièces rondes dédiées.
+   */
+  spiral?: true;
+}
+
+/** Zones gardées d'un escalier retiré (une ou deux zones), et s'il était un colimaçon. */
+export interface KeptZones {
+  at: Rect[];
+  spiral?: true;
 }
 
 /** Niveau intérieur d'un escalier : celui qui existait quand l'escalier a été créé en ajoutant l'autre. */
@@ -49,7 +60,7 @@ export interface LevelSpec {
    * bouge pas quand on retire un voisin (une zone ou deux par escalier) ; effacées à sa prochaine relance ou au
    * prochain changement de son tracé.
    */
-  kept?: Rect[][];
+  kept?: KeptZones[];
 }
 
 /** Nombre maximal de niveaux d'une pile. */

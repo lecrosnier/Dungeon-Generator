@@ -8,9 +8,11 @@
  *                                  une valeur égale à la valeur par défaut est omise
  *   e1.ct=b:s:0,0:5x4,6x6          contour de bandes : b:<côté>:<x>,<y>:<h>x<hw>[x<court>],… (origine du plan orienté)
  *   e1.ct=z:-4,-3,30,28            contour de zone : z:<x>,<y>,<w>,<h>
- *   e1.kz=12,7,3,3/20,7,3,3;4,4,3,3  zones gardées d'escaliers retirés (`LevelSpec.kept`), un groupe par escalier
- *   st=A:0:-1:12,7,3,3/20,7,3,3;B:… escaliers : <lettre>:<haut>:<bas>:<zone>/<zone>[:p] (zone = x,y,w,h ; `p` :
- *                                  extrémité du niveau intérieur posée dans son plan existant, `Stairway.placed`)
+ *   e1.kz=12,7,3,3/20,7,3,3;4,4,3,3:s  zones gardées d'escaliers retirés (`LevelSpec.kept`), un groupe par escalier,
+ *                                  `:s` : l'escalier retiré était un colimaçon (`KeptZones.spiral`)
+ *   st=A:0:-1:12,7,3,3/20,7,3,3;B:… escaliers : <lettre>:<haut>:<bas>:<zone>/<zone>[:<marques>] (zone = x,y,w,h) ;
+ *                                  marques : `p` extrémité du niveau intérieur posée dans son plan existant
+ *                                  (`Stairway.placed`), `s` colimaçon (`Stairway.spiral`), dans cet ordre (`ps`)
  * Les réglages communs (dessin, grille, roche, limites de zone) ne sont jamais préfixés. Seed absente d'un niveau :
  * `<seed du rez-de-chaussée>-<marque>`. Le contour s'écrit aussi sans préfixe (`ct`) pour le rez-de-chaussée.
  * Un lien abîmé est normalisé sans erreur (rez-de-chaussée ajouté, 5 niveaux au plus, pas de trou ; contours et zones
@@ -21,7 +23,7 @@ import type { Band } from '../gen/building/footprint';
 import { DEFAULT_RENDER, renderFromQuery, renderToQuery, type RenderOptions } from '../render/options';
 import type { Rect, Side } from './geometry';
 import { DEFAULT_PARAMS, paramsFromQuery, paramsToQuery } from './params';
-import { floorKey, MAX_LEVELS, type DungeonStack, type FrozenContour, type LevelSpec, type Stairway } from './stack';
+import { floorKey, MAX_LEVELS, type DungeonStack, type FrozenContour, type KeptZones, type LevelSpec, type Stairway } from './stack';
 
 const AMBIANCE_KEYS = ['th', 'et', 'dec', 'env'] as const;
 const RETOUCHE_KEYS = ['pil', 'dk', 'fn'] as const;
@@ -78,22 +80,35 @@ function rectsFromString(s: string): Rect[] | null {
   return rects;
 }
 
-function keptFromString(s: string | null): Rect[][] | undefined {
-  const groups = (s ?? '').split(';').filter((g) => g !== '').map(rectsFromString).filter((g): g is Rect[] => g !== null);
+const keptToString = (kept: readonly KeptZones[]): string => kept.map((g) => `${rectsToString(g.at)}${g.spiral ? ':s' : ''}`).join(';');
+
+function keptFromString(s: string | null): KeptZones[] | undefined {
+  const groups: KeptZones[] = [];
+  for (const g of (s ?? '').split(';')) {
+    const [zones, flag] = g.split(':');
+    const at = zones ? rectsFromString(zones) : null;
+    if (!at) continue;
+    groups.push(flag === 's' ? { at, spiral: true } : { at });
+  }
   return groups.length > 0 ? groups : undefined;
 }
 
-const stairwayToString = (s: Stairway): string =>
-  `${s.id}:${s.upper}:${s.lower}:${rectsToString(s.at)}${s.placed ? ':p' : ''}`;
+function stairwayToString(s: Stairway): string {
+  const flags = `${s.placed ? 'p' : ''}${s.spiral ? 's' : ''}`;
+  return `${s.id}:${s.upper}:${s.lower}:${rectsToString(s.at)}${flags ? `:${flags}` : ''}`;
+}
 
 function stairwayFromString(s: string): Stairway | null {
-  const [id, up, low, at, flag] = s.split(':');
+  const [id, up, low, at, flags = ''] = s.split(':');
   const upper = int(up ?? '');
   const lower = int(low ?? '');
   if (!id || !/^\w+$/.test(id) || upper === null || lower === null || lower !== upper - 1 || !at) return null;
   const rects = rectsFromString(at);
   if (!rects) return null;
-  return flag === 'p' ? { id, upper, lower, at: rects, placed: true } : { id, upper, lower, at: rects };
+  const out: Stairway = { id, upper, lower, at: rects };
+  if (flags.includes('p')) out.placed = true;
+  if (flags.includes('s')) out.spiral = true;
+  return out;
 }
 
 /** Marques de niveaux d'un lien : rez-de-chaussée ajouté, sans trou, 5 au plus, du haut vers le bas. */
@@ -121,7 +136,7 @@ export function stackToQuery(stack: DungeonStack, common: RenderOptions): string
   const parts: string[] = [paramsToQuery(ground.params), renderToQuery({ ...common, ...ground.ambiance })];
   if (ground.retouchesQuery) parts.push(ground.retouchesQuery);
   if (ground.contour) parts.push(`ct=${contourToString(ground.contour)}`);
-  if (ground.kept) parts.push(`kz=${ground.kept.map(rectsToString).join(';')}`);
+  if (ground.kept) parts.push(`kz=${keptToString(ground.kept)}`);
   if (stack.levels.length > 1) {
     parts.push(`nv=${stack.levels.map((l) => l.floor).join(',')}`);
     for (const level of stack.levels) {
@@ -138,7 +153,7 @@ export function stackToQuery(stack: DungeonStack, common: RenderOptions): string
       // retouches et contour : valeurs en clair (`,` et `:` non encodés)
       for (const frag of level.retouchesQuery.split('&')) if (frag) parts.push(pre + frag);
       if (level.contour) parts.push(`${pre}ct=${contourToString(level.contour)}`);
-      if (level.kept) parts.push(`${pre}kz=${level.kept.map(rectsToString).join(';')}`);
+      if (level.kept) parts.push(`${pre}kz=${keptToString(level.kept)}`);
     }
     if (stack.stairways.length > 0) parts.push(`st=${stack.stairways.map(stairwayToString).join(';')}`);
   }

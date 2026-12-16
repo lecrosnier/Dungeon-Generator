@@ -177,7 +177,8 @@ describe('relancer un niveau', () => {
       const h = hashes(withPil).get(0);
       const alone = removeLevel(withPil, -1);
       expect(alone.levels).toHaveLength(1);
-      expect(spec(alone, 0).kept).toEqual([r1.stairways[0]!.at]);
+      const removedStair = r1.stairways[0]!;
+      expect(spec(alone, 0).kept).toEqual([removedStair.spiral ? { at: removedStair.at, spiral: true } : { at: removedStair.at }]);
       expect(spec(alone, 0).retouchesQuery).toBe('pil=1');
       expect(hashes(alone).get(0)).toBe(h);
       expectValid(alone);
@@ -451,6 +452,32 @@ describe('colimaçon de la tour (§6.1 bis) : pièce ronde dédiée ou coin, jam
         expect(room.shape.kind).toBe('round');
         expect(lv.connections.filter((k) => k.a === room.id || k.b === room.id)).toHaveLength(1);
       }
+    }
+  });
+
+  test('la marque colimaçon est fixée à la création : changer le lieu ou l\'état ne régénère rien ; lien aller-retour', () => {
+    for (let i = 0; i < 4; i++) {
+      const t = tower(i);
+      const s = { ...t, levels: t.levels.map((l) => (l.floor === 0 ? l : { ...l, retouchesQuery: 'pil=1' })) };
+      expect(s.stairways.every((st) => st.spiral === true)).toBe(true);
+      const before = hashes(s);
+      const p = spec(s, 0).params;
+      const ruined = updateLevel(s, 0, p, { ...spec(s, 0).ambiance, state: 'ruined' });
+      const castle = updateLevel(ruined, 0, p, { ...spec(ruined, 0).ambiance, theme: 'castle' });
+      for (const changed of [ruined, castle]) {
+        expect(hashes(changed)).toEqual(before);
+        expect(changed.stairways).toEqual(s.stairways);
+        for (const f of [1, -1]) expect(spec(changed, f).retouchesQuery).toBe('pil=1');
+      }
+      const back = stackFromQuery(stackToQuery(castle, DEFAULT_RENDER)).stack;
+      expect(back.stairways).toEqual(castle.stairways);
+      expect(hashes(back)).toEqual(before);
+      // zones gardées : la marque suit l'escalier retiré
+      const alone = removeLevel(rerollLevel(s, 1, `cr${i}`), -1);
+      expect(spec(alone, 0).kept).toBeUndefined();
+      const kept = removeLevel(rerollLevel(s, 0, `cg${i}`), -1);
+      expect(spec(kept, 0).kept).toEqual([{ at: s.stairways.find((st) => st.lower === -1)!.at, spiral: true }]);
+      expect(stackFromQuery(stackToQuery(kept, DEFAULT_RENDER)).stack).toEqual(kept);
     }
   });
 

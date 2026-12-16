@@ -451,7 +451,7 @@ export function checkStackInvariants(stack: DungeonStack, gen: StackResult): str
     if (regenerated && stack.levels.length > 1) {
       for (const r of lv.rooms.filter((x) => x.stairs)) {
         const b = shapeBounds(r.shape);
-        const zones = [...mine.flatMap((s) => s.at), ...(spec.kept ?? []).flat()];
+        const zones = [...mine.flatMap((s) => s.at), ...(spec.kept ?? []).flatMap((g) => g.at)];
         const hit = zones.some((z) => z.x < b.x + b.w && b.x < z.x + z.w && z.y < b.y + b.h && b.y < z.y + z.h);
         if (!hit) errors.push(`${tag} : cage ${r.id} sans escalier`);
       }
