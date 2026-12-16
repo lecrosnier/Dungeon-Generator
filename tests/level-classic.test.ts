@@ -3,7 +3,9 @@ import { pointKey, rectCells, type Rect } from '../src/core/geometry';
 import type { Dungeon, GenerationParams, Level } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { shapeCells } from '../src/core/shapes';
-import { generate, hashDungeon } from '../src/gen/generate';
+import { Rng } from '../src/core/rng';
+import { fallbackLevel } from '../src/gen/fallback';
+import { finish, generate, hashDungeon } from '../src/gen/generate';
 import { generateLevel, type LevelConstraints } from '../src/gen/level';
 import { checkInvariants } from './invariants';
 
@@ -47,16 +49,34 @@ function expectCovered(lv: Level, zones: readonly Rect[], label: string): number
   });
 }
 
-/** Toutes les cases (sol, couloirs, portes) sont dans le rectangle. */
-function expectInside(lv: Level, z: Rect, label: string): void {
+/** Bornes et cases (sol, couloirs, portes ; porte extérieure exceptée si `outsideDoor`) dans le rectangle. */
+function expectInside(lv: Level, z: Rect, label: string, outsideDoor = true): void {
   const inside = (p: { x: number; y: number }) => p.x >= z.x && p.y >= z.y && p.x < z.x + z.w && p.y < z.y + z.h;
+  const b = lv.bounds;
+  expect(b.x >= z.x && b.y >= z.y && b.x + b.w <= z.x + z.w && b.y + b.h <= z.y + z.h, `${label} bornes ${JSON.stringify(b)}`).toBe(true);
   const out = [
     ...lv.rooms.flatMap((r) => shapeCells(r.shape)),
     ...lv.corridors.flatMap((c) => c.cells),
-    ...lv.doors.map((d) => d.at),
+    ...lv.doors.filter((d) => outsideDoor || !d.outside).map((d) => d.at),
   ].filter((p) => !inside(p));
   expect(out, label).toEqual([]);
 }
+
+/** Salles accessibles depuis la salle `from` par les connexions. */
+function reachable(lv: Level, from: number): Set<number> {
+  const seen = new Set([from]);
+  for (const queue = [from]; queue.length > 0; ) {
+    const u = queue.shift()!;
+    for (const k of lv.connections) {
+      const v = k.a === u ? k.b : k.b === u ? k.a : -1;
+      if (v > 0 && !seen.has(v)) { seen.add(v); queue.push(v); }
+    }
+  }
+  return seen;
+}
+
+/** Erreurs d'invariants, sans celles de la marge d'une case (zone collée au bord du contour). */
+const withoutMargin = (d: Dungeon) => checkInvariants(d, d.params).filter((e) => !e.includes('hors de la zone moins la marge'));
 
 const fallback = (d: Dungeon) => d.warnings.some((w) => w.code === 'stair-fallback');
 
@@ -133,8 +153,15 @@ describe('generateLevel : donjons classiques et grottes sous contraintes', () =>
         const label = `${mode} impossible ${floor}`;
         const lv = out.levels[0]!;
         expect(fallback(out), label).toBe(true);
-        expect(checkInvariants(out, out.params), label).toEqual([]);
-        for (const z of zones) expect(coveringRooms(lv, z).length, label).toBe(1);
+        // Zones collées au bord : le sol touche le bord du contour. Au rez-de-chaussée, la salle remplit tout le
+        // contour : la porte extérieure ne peut être qu'une case au-delà (seul dépassement admis).
+        if (floor !== 0) expect(withoutMargin(out), label).toEqual([]);
+        expectInside(lv, zone, label, floor !== 0);
+        const [first, second] = zones.map((z) => coveringRooms(lv, z));
+        expect(first!.length, label).toBe(1);
+        expect(second!.length, label).toBe(1);
+        expect(reachable(lv, lv.rooms[0]!.id).has(second![0]!), label).toBe(true);
+        if (floor !== 0) expect(first![0], label).toBe(lv.rooms[0]!.id);
       }
     });
 
@@ -151,6 +178,86 @@ describe('generateLevel : donjons classiques et grottes sous contraintes', () =>
       expect(hashDungeon(generateLevel(params(mode, 5), c))).toBe(a);
     });
   }
+
+  test('une extrémité d’escalier compte dans le nombre de salles', () => {
+    for (const mode of ['rect', 'varied'] as const) {
+      for (let i = 0; i < 10; i++) {
+        const p = params(mode, i, { roomCount: 10 });
+        const zone = zoneOf(i);
+        const zones = anchorsIn(zone, i);
+        const out = generateLevel(p, {
+          floor: -1, contour: { kind: 'zone', rect: zone }, multi: true,
+          anchors: [{ at: [zones[0]], arrival: true }, { at: [zones[1]], arrival: false }],
+        });
+        const lv = out.levels[0]!;
+        expectCovered(lv, zones, `${mode} #${i}`);
+        // Les deux salles d'escalier sont parmi les 10 salles demandées, pas en plus.
+        expect(lv.rooms.length, `${mode} #${i}`).toBe(10);
+        expect(out.warnings.filter((w) => w.code === 'rooms-short'), `${mode} #${i}`).toEqual([]);
+      }
+    }
+  });
+
+  describe('génération de secours dans le contour', () => {
+    const viaFallback = (p: GenerationParams, c: LevelConstraints): Dungeon => {
+      const d = finish(p, new Rng(p.seed), fallbackLevel(p, c, new Rng(p.seed).fork('fallback')), null);
+      d.levels = d.levels.map((lv) => ({ ...lv, index: c.floor }));
+      return d;
+    };
+    const zone: Rect = { x: 3, y: -2, w: 40, h: 30 };
+
+    test('zones à une case du bord : invariants complets, tout dans le contour', () => {
+      const zones: Rect[] = [{ x: zone.x + 1, y: zone.y + 1, w: 3, h: 3 }, { x: zone.x + zone.w - 4, y: zone.y + zone.h - 4, w: 3, h: 3 }];
+      for (const floor of [-1, 0]) {
+        for (let i = 0; i < 10; i++) {
+          const p = params(i % 2 ? 'varied' : 'rect', i, { roomCount: 12, entrance: (['edge-s', 'edge-n', 'edge-any', 'center'] as const)[i % 4] });
+          const out = viaFallback(p, { floor, contour: { kind: 'zone', rect: zone }, multi: true,
+            anchors: [{ at: [zones[0]!], arrival: floor !== 0 }, { at: [zones[1]!], arrival: false }] });
+          const lv = out.levels[0]!;
+          const label = `bord+1 ${floor} #${i}`;
+          expect(checkInvariants(out, out.params), label).toEqual([]);
+          expect(lv.bounds, label).toEqual(zone);
+          expectInside(lv, zone, label);
+          expectCovered(lv, zones, label);
+          expect(lv.rooms.length, label).toBeGreaterThan(2);
+        }
+      }
+    });
+
+    test('zones collées au bord : sol et bornes dans le contour, seule la marge est entamée', () => {
+      const zones: Rect[] = [{ x: zone.x, y: zone.y + 5, w: 3, h: 3 }, { x: zone.x + zone.w - 3, y: zone.y + zone.h - 3, w: 3, h: 3 }];
+      for (let i = 0; i < 10; i++) {
+        const out = viaFallback(params('rect', i, { roomCount: 12 }), { floor: -1, contour: { kind: 'zone', rect: zone }, multi: true,
+          anchors: [{ at: [zones[0]!], arrival: true }, { at: [zones[1]!], arrival: false }] });
+        const lv = out.levels[0]!;
+        const label = `bord ${i}`;
+        expect(withoutMargin(out), label).toEqual([]);
+        expectInside(lv, zone, label);
+        const [entry, other] = expectCovered(lv, zones, label);
+        expect(entry, label).toBe(lv.rooms[0]!.id);
+        expect(reachable(lv, entry!).has(other!), label).toBe(true);
+        // Croissance de secours (pas seulement la salle unique) : d'autres salles dans le contour.
+        expect(lv.rooms.length, label).toBeGreaterThan(2);
+      }
+    });
+  });
+
+  test('rez-de-chaussée symétrique en secours : invariants, porte extérieure sur l’axe comprise', () => {
+    const zones: Rect[] = [{ x: 3, y: 3, w: 3, h: 3 }, { x: 12, y: 8, w: 3, h: 3 }];
+    for (const zone of [{ x: 0, y: 0, w: 21, h: 17 }, { x: 0, y: 0, w: 20, h: 16 }] as Rect[]) {
+      for (let i = 0; i < 8; i++) {
+        const entrance = (['edge-s', 'edge-n', 'edge-e', 'edge-w', 'edge-any', 'center'] as const)[i % 6];
+        const p = normalizeParams({ seed: 'lcg' + i, symmetric: true, roomCount: 20, entrance });
+        const out = generateLevel(p, { floor: 0, contour: { kind: 'zone', rect: zone }, multi: true,
+          anchors: [{ at: [zones[0]!], arrival: false }, { at: [zones[1]!], arrival: false }] });
+        const label = `sym rdc ${zone.w} ${entrance}`;
+        expect(fallback(out), label).toBe(true);
+        expect(checkInvariants(out, out.params), label).toEqual([]);
+        expectInside(out.levels[0]!, zone, label);
+        expectCovered(out.levels[0]!, zones, label);
+      }
+    }
+  });
 
   test('sans contraintes : exactement generate', () => {
     for (const mode of MODES) {

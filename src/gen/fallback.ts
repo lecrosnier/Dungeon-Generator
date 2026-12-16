@@ -5,45 +5,46 @@ import type { FrozenContour } from '../core/stack';
 import { bandRects } from './building/footprint';
 import { KindChooser } from './connectionKind';
 import { FloorMap } from './floormap';
-import { clusterZones, growLayoutAround, workAreaSide, type Draft, type DraftDoor, type Plant } from './layout';
+import { DIRS, clusterZones, growLayoutAround, workAreaSide, type Draft, type DraftDoor, type Plant } from './layout';
 import type { LevelConstraints } from './level';
 
 /** Essais de la croissance de secours avant le dernier recours (une seule salle). */
 const FALLBACK_TRIES = 6;
-/** Autour de chaque zone : de quoi loger le mur de sa salle et la marge de la zone de travail. */
-const ZONE_ROOM = 2;
 /** Sans contour : cases de part et d'autre des zones dans la zone de travail. */
 const AROUND = 4;
 
 /**
  * Génération de secours d'un niveau (spec multi-niveaux §5.4) : une salle sur chaque zone imposée, d'autres salles
  * dans le contour, le tout relié par des couloirs ; réussit toujours. Plan dans le repère commun, en salles taillées
- * quel que soit le mode. La zone de travail est le rectangle du contour (celui des bandes pour un bâtiment),
- * agrandie seulement si une zone en touche le bord ; elle ne reçoit alors que les salles des zones et ce qui les
- * relie. Dernier recours : une seule salle couvrant toutes les zones.
+ * quel que soit le mode. Les bornes sont le rectangle du contour (celui des bandes pour un bâtiment) et le sol
+ * reste dedans. Une zone collée au bord du contour garde son sol contre ce bord : sa salle n'a alors pas de mur
+ * dans la zone (seul écart à la marge d'une case). Dernier recours, et toujours pour le rez-de-chaussée d'un
+ * bâtiment symétrique (porte extérieure sur l'axe) : une seule salle couvrant toutes les zones.
  */
 export function fallbackLevel(params: GenerationParams, c: LevelConstraints, rng: Rng): Draft {
   const plant = plantOf(c);
-  const base = c.contour ? contourRect(c.contour) : around(plant.zones, workAreaSide(params.roomCount));
-  const area = plant.zones.reduce((r, z) => union(r, { x: z.x - ZONE_ROOM, y: z.y - ZONE_ROOM, w: z.w + 2 * ZONE_ROOM, h: z.h + 2 * ZONE_ROOM }), base);
-  const expanded = area.w !== base.w || area.h !== base.h;
+  const area = c.contour ? contourRect(c.contour) : around(plant.zones, workAreaSide(params.roomCount));
   const lp: GenerationParams = {
     ...params,
     symmetric: false,
     roomShapes: params.roomShapes === 'varied' ? 'varied' : 'rect',
-    roomCount: expanded ? 1 : params.roomCount,
     bigRooms: 0,
     roundRooms: 'auto',
-    entrance: params.symmetric && params.entrance === 'center' ? 'edge-s' : params.entrance,
   };
-  for (let k = 0; k < FALLBACK_TRIES; k++) {
+  const onEdge = plant.zones.some((z) => z.x <= area.x || z.y <= area.y || z.x + z.w >= area.x + area.w || z.y + z.h >= area.y + area.h);
+  // Zone collée au bord : carte élargie d'une case (le sol peut toucher le bord du contour, jamais en sortir).
+  // Au rez-de-chaussée, la porte extérieure tomberait hors du contour : salle unique.
+  const grown = params.symmetric && !plant.arrival ? null : !onEdge ? area : plant.arrival ? dilate(area) : null;
+  for (let k = 0; grown && k < FALLBACK_TRIES; k++) {
     const r = rng.fork(k === 0 ? 'try' : `try#${k + 1}`);
     const kinds = new KindChooser(r.fork('kinds'), lp, lp.roomCount - 1, null);
-    const draft = growLayoutAround(r, lp, area, kinds, { ...plant, minSide: 3 });
-    if (draft) return draft;
+    const draft = growLayoutAround(r, lp, grown, kinds, { ...plant, minSide: 3 });
+    if (draft) return { ...draft, bounds: area };
   }
-  return singleRoom(lp, plant);
+  return singleRoom(params, plant, area);
 }
+
+const dilate = (r: Rect): Rect => ({ x: r.x - 1, y: r.y - 1, w: r.w + 2, h: r.h + 2 });
 
 /**
  * Zones imposées de `c` décalées de (dx, dy) et regroupées : hors du rez-de-chaussée, la zone d'arrivée (première
@@ -77,23 +78,64 @@ function union(a: Rect, b: Rect): Rect {
 }
 
 /**
- * Dernier recours : une salle rectangulaire couvrant toutes les zones, dans une zone de travail d'une case de plus
- * de chaque côté ; au rez-de-chaussée, porte extérieure au milieu du côté demandé (sud à défaut).
+ * Dernier recours : une salle rectangulaire couvrant toutes les zones, bornes = zone de travail. Au
+ * rez-de-chaussée, la salle s'étend jusqu'à la ligne intérieure d'un côté libre (celui demandé d'abord ; au centre,
+ * elle couvre aussi le centre) et la porte extérieure est sur le bord, au milieu de la salle, ou sur l'axe pour un
+ * bâtiment symétrique (bornes réduites d'une case au besoin pour un axe entier). Si la salle touche les quatre bords,
+ * la porte reste à une case hors des bornes : seul cas où le contour est dépassé.
  */
-function singleRoom(params: GenerationParams, plant: Plant): Draft {
+function singleRoom(params: GenerationParams, plant: Plant, area: Rect): Draft {
   const box = plant.zones.reduce(union);
-  const shape: RoomShape = { kind: 'rect', rect: box };
-  const bounds: Rect = { x: box.x - 1, y: box.y - 1, w: box.w + 2, h: box.h + 2 };
-  const map = new FloorMap(bounds);
-  map.place(rectCells(box), []);
+  let bounds = area;
+  let room = box;
   let entranceDoor: DraftDoor = { at: { x: box.x, y: box.y }, orientation: 'h' };
   if (!plant.arrival) {
-    const sides: Partial<Record<GenerationParams['entrance'], Side>> = { 'edge-n': 'n', 'edge-s': 's', 'edge-e': 'e', 'edge-w': 'w' };
-    const side = sides[params.entrance] ?? 's';
-    const mx = box.x + Math.floor(box.w / 2), my = box.y + Math.floor(box.h / 2);
-    const at = { n: { x: mx, y: bounds.y }, s: { x: mx, y: box.y + box.h }, w: { x: bounds.x, y: my }, e: { x: box.x + box.w, y: my } }[side];
-    entranceDoor = { at, orientation: side === 'n' || side === 's' ? 'h' : 'v', outside: true };
-    map.place([], [at]);
+    const asked: Partial<Record<GenerationParams['entrance'], Side>> = { 'edge-n': 'n', 'edge-s': 's', 'edge-e': 'e', 'edge-w': 'w' };
+    const order = [...new Set<Side>([asked[params.entrance] ?? 's', 's', 'n', 'e', 'w'])];
+    let door: { at: { x: number; y: number }; side: Side } | null = null;
+    for (const side of order) {
+      const b = params.symmetric ? oddAcross(area, box, side) : area;
+      if (!b) continue;
+      const free = { n: box.y > b.y, s: box.y + box.h < b.y + b.h, w: box.x > b.x, e: box.x + box.w < b.x + b.w }[side];
+      if (!free) continue;
+      const along = side === 'n' || side === 's'
+        ? (params.symmetric ? b.x + (b.w - 1) / 2 : Math.min(Math.max(box.x + Math.floor(box.w / 2), b.x + 1), b.x + b.w - 2))
+        : (params.symmetric ? b.y + (b.h - 1) / 2 : Math.min(Math.max(box.y + Math.floor(box.h / 2), b.y + 1), b.y + b.h - 2));
+      const at = { n: { x: along, y: b.y }, s: { x: along, y: b.y + b.h - 1 }, w: { x: b.x, y: along }, e: { x: b.x + b.w - 1, y: along } }[side];
+      const inner = { x: at.x - DIRS[side].x, y: at.y - DIRS[side].y };
+      room = union(room, { ...inner, w: 1, h: 1 });
+      if (params.entrance === 'center' && !params.symmetric) room = union(room, { x: b.x + Math.floor(b.w / 2), y: b.y + Math.floor(b.h / 2), w: 1, h: 1 });
+      bounds = b;
+      door = { at, side };
+      break;
+    }
+    if (!door) {
+      const side = order[0] as Side;
+      const at = { n: { x: box.x + Math.floor(box.w / 2), y: box.y - 1 }, s: { x: box.x + Math.floor(box.w / 2), y: box.y + box.h },
+        w: { x: box.x - 1, y: box.y + Math.floor(box.h / 2) }, e: { x: box.x + box.w, y: box.y + Math.floor(box.h / 2) } }[side];
+      door = { at, side };
+    }
+    entranceDoor = { at: door.at, orientation: door.side === 'n' || door.side === 's' ? 'h' : 'v', outside: true };
   }
+  const shape: RoomShape = { kind: 'rect', rect: room };
+  const map = new FloorMap(dilate(bounds));
+  map.place(rectCells(room), entranceDoor.outside ? [entranceDoor.at] : []);
   return { bounds, map, rooms: [{ key: 0, shape, isEntrance: true }], connections: [], entranceDoor };
+}
+
+/**
+ * Bornes d'un bâtiment symétrique dont l'axe (perpendiculaire au côté `side`) tombe sur une case : la zone, ou
+ * réduite d'une case du côté que les zones laissent libre ; null si impossible.
+ */
+function oddAcross(area: Rect, box: Rect, side: Side): Rect | null {
+  const across = side === 'n' || side === 's';
+  if ((across ? area.w : area.h) % 2 === 1) return area;
+  if (across) {
+    if (box.x + box.w < area.x + area.w - 1) return { ...area, w: area.w - 1 };
+    if (box.x > area.x + 1) return { ...area, x: area.x + 1, w: area.w - 1 };
+  } else {
+    if (box.y + box.h < area.y + area.h - 1) return { ...area, h: area.h - 1 };
+    if (box.y > area.y + 1) return { ...area, y: area.y + 1, h: area.h - 1 };
+  }
+  return null;
 }
