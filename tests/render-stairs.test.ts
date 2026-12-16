@@ -104,6 +104,37 @@ describe('symboles', () => {
   });
 });
 
+describe('numéros déplacés', () => {
+  const end = (at: Rect): StairEnd => ({ at: [at], label: 'A', kind: 'stairs', end: 'top', target: -1 });
+
+  test('hors de la zone et de son anneau d\'une case quand la salle le permet', () => {
+    const level = levelOf([{ x: 0, y: 0, w: 7, h: 3 }], [], []);
+    const zone = { x: 2, y: 0, w: 3, h: 3 };
+    expect(rectsOverlap(zone, labelRect(level.rooms[0]!))).toBe(true);
+    const r = stairLayout(level, [end(zone)]).roomLabels.get(0)!;
+    expect(rectsOverlap({ x: 1, y: -1, w: 5, h: 5 }, r)).toBe(false);
+  });
+
+  test('hors de la zone, dans l\'anneau, faute de mieux', () => {
+    const level = levelOf([{ x: 0, y: 0, w: 4, h: 3 }], [], []);
+    const zone = { x: 0, y: 0, w: 3, h: 3 };
+    const r = stairLayout(level, [end(zone)]).roomLabels.get(0)!;
+    expect(rectsOverlap(zone, r)).toBe(false);
+    expect(r.x).toBeGreaterThanOrEqual(3);
+  });
+
+  test('salle entièrement couverte : la place qui recouvre le moins la zone, jamais rien', () => {
+    const level = levelOf([{ x: 0, y: 0, w: 3, h: 4 }], [], []);
+    const zone = { x: 0, y: 1, w: 3, h: 3 };
+    const layout = stairLayout(level, [end(zone)]);
+    const r = layout.roomLabels.get(0)!;
+    // la rangée du haut, hors de la zone, plutôt que le centre de la salle sous le symbole
+    expect(rectsOverlap(zone, r)).toBe(false);
+    const full = levelOf([{ x: 0, y: 0, w: 3, h: 3 }], [], []);
+    expect(stairLayout(full, [end({ x: 0, y: 0, w: 3, h: 3 })]).roomLabels.has(0)).toBe(true);
+  });
+});
+
 describe('piles', () => {
   const piles = STACKS.map(([name, p, theme]) => {
     const stack = three(`st-${name}`, p, theme);
@@ -111,7 +142,11 @@ describe('piles', () => {
   });
 
   test('chaque niveau dessine ses escaliers et leurs étiquettes, jamais sur un numéro', () => {
-    for (const { stack, gen } of piles) {
+    const sweep = [...piles, ...[1, 2, 3].flatMap((k) => STACKS.map(([name, p, theme]) => {
+      const stack = three(`st-${name}-${k}`, { ...p, roomCount: 8 + 4 * k }, theme);
+      return { stack, gen: generateStack(stack) };
+    }))];
+    for (const { stack, gen } of sweep) {
       for (const [floor, d] of gen.levels) {
         const level = d.levels[0]!;
         const st = ends(stack, gen, floor);
@@ -123,6 +158,10 @@ describe('piles', () => {
         }
         // un numéro déplacé ne touche aucune zone
         for (const [, r] of layout.roomLabels) expect(st.some((e) => e.at.some((z) => rectsOverlap(z, r)))).toBe(false);
+        // un numéro que recouvrait une zone est toujours déplacé
+        for (const room of level.rooms) {
+          if (!room.stairs && st.some((e) => e.at.some((z) => rectsOverlap(z, labelRect(room))))) expect(layout.roomLabels.has(room.id)).toBe(true);
+        }
         const svg = renderLevel(level, 's', normalizeRender({}), { stairs: st });
         expect((svg.match(/class="stair-label"/g) ?? []).length).toBe(st.reduce((n, e) => n + e.at.length, 0));
       }
@@ -192,6 +231,13 @@ describe('fonctions préférées près de l\'escalier descendant', () => {
           expect(th.stairFunctions).toContain(got.get(room.id));
           if (th.stairFunctions!.includes(base.get(room.id)!)) expect(got).toEqual(base);
           expect(got.size).toBe(base.size);
+          // seuls la salle d'escalier et, au plus, la salle qui lui cède sa fonction changent (échange)
+          const changed = [...base.keys()].filter((id) => got.get(id) !== base.get(id));
+          expect(changed.length).toBeLessThanOrEqual(2);
+          for (const id of changed.filter((x) => x !== room.id)) {
+            expect(got.get(id)).toBe(base.get(room.id));
+            expect(base.get(id)).toBe(got.get(room.id));
+          }
         }
       }
     }

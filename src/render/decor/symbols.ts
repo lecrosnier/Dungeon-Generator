@@ -1,4 +1,4 @@
-import type { Side } from '../../core/geometry';
+import { OPPOSITE_SIDE, type Side } from '../../core/geometry';
 import type { Rng } from '../../core/rng';
 import type { Mark } from '../../decor/marks';
 import type { PlacedProp } from '../../decor/place';
@@ -1039,7 +1039,6 @@ export interface StairDraw {
   landing?: 'near' | 'far';
 }
 
-const OPPOSITE: Readonly<Record<Side, Side>> = { n: 's', s: 'n', e: 'w', w: 'e' };
 /** Volée : écart des marches, retrait des limons, longueur du palier, flèche (bouts, pointe, halo). */
 const STEP_GAP = 0.34;
 const STRINGER = 0.08;
@@ -1175,7 +1174,7 @@ function shaft(s: Pen, end: StairDraw['end']): void {
 
 /** Dessin d'une extrémité d'escalier selon sa forme (spec multi-niveaux §7), dans les 4 styles. */
 export function stairSymbolSvg(kind: 'stairs' | 'spiral' | 'ladder' | 'shaft' | 'ramp', d: StairDraw, ink: string, paper: string, stroke: number, rng: Rng | null): string {
-  const s = penOver(d.x, d.y, d.w, d.h, OPPOSITE[d.dir], ink, paper, stroke, rng);
+  const s = penOver(d.x, d.y, d.w, d.h, OPPOSITE_SIDE[d.dir], ink, paper, stroke, rng);
   switch (kind) {
     case 'stairs': flight(s, d.end, d.landing, false); break;
     case 'ramp': flight(s, d.end, d.landing, true); break;

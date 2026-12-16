@@ -1,4 +1,4 @@
-import { pointKey, rectCells, type Point, type Rect, type Side } from '../core/geometry';
+import { OPPOSITE_SIDE, pointKey, rectCells, type Point, type Rect, type Side } from '../core/geometry';
 import type { CarvedShapeKind, EntrancePosition, GenerationParams, RoomShape } from '../core/model';
 import { makeShape, shapeCells, shapeDoorSlots, translateShape } from '../core/shapes';
 import type { Rng } from '../core/rng';
@@ -95,7 +95,6 @@ const VARIED_NO_ROUND = {
 };
 /** Part de la croissance sur laquelle les salles rondes imposées sont réparties (le reste sert au rattrapage). */
 const ROUND_SPAN = 2 / 3;
-const OPPOSITE: Record<Side, Side> = { n: 's', s: 'n', e: 'w', w: 'e' };
 
 /**
  * Choix de la forme de chaque essai (§5.2, §5.4). Tous les tirages de forme se font sur le sous-flux
@@ -210,7 +209,7 @@ function rectBeyond(rng: Rng, door: Point, dir: Point, w: number, h: number): Ro
  * toute la salle est alors au-delà de la porte, comme un rectangle, et ne peut toucher son propre couloir.
  */
 export function shapeBeyond(srng: Rng, shape: RoomShape, door: Point, side: Side): RoomShape | null {
-  const slots = outerSlots(shape, OPPOSITE[side]);
+  const slots = outerSlots(shape, OPPOSITE_SIDE[side]);
   if (slots.length === 0) return null;
   const at = slots[srng.int(0, slots.length - 1)] as Point;
   return translateShape(shape, door.x - at.x, door.y - at.y);

@@ -1,4 +1,4 @@
-import { pointKey, rectCells, rectsOverlap, sameRect, type Rect, type Side } from '../../core/geometry';
+import { OPPOSITE_SIDE, pointKey, rectCells, rectsOverlap, sameRect, type Rect, type Side } from '../../core/geometry';
 import type { Level } from '../../core/model';
 import { Rng } from '../../core/rng';
 import { shapeCells } from '../../core/shapes';
@@ -47,13 +47,14 @@ export interface StairLayout {
 }
 
 const SIDES: readonly Side[] = ['n', 'w', 's', 'e'];
-const OPPOSITE: Readonly<Record<Side, Side>> = { n: 's', s: 'n', e: 'w', w: 'e' };
 /** Étiquette « A▼ » : hauteur, largeur par caractère de la lettre, place du triangle et marges ; écart aux autres cartouches. */
 const TAG_H = 0.8;
 const TAG_CHAR = 0.42;
 const TAG_TRI = 0.42;
 const TAG_PAD = 0.3;
 const TAG_GAP = 0.05;
+/** Anneaux de places essayés autour d'une zone pour une étiquette (une case de plus à chaque anneau). */
+const TAG_RINGS = 6;
 /** Marge autour d'un numéro déplacé, laissée libre par le décor (comme `labelCells`). */
 const LABEL_MARGIN = 0.5;
 
@@ -84,10 +85,9 @@ function touched(r: Rect): { x: number; y: number }[] {
  *   d'honneur (volées symétriques vers le palier commun, côté axe), volée ou rampe de 2×3 contre le mur le plus
  *   plein de la zone ailleurs (dessinée dans la salle, sans cage), colimaçon 3×3, échelle 1×1 et puits 2×2 au
  *   centre ;
- * - le numéro d'une salle qu'une zone recouvre est déplacé sur la case de la salle la plus proche où il ne touche
- *   aucune zone ;
+ * - le numéro d'une salle qu'une zone recouvre est déplacé dans sa salle (`movedLabel`) ;
  * - chaque extrémité porte son étiquette sur chacune de ses zones, près d'elle : dans la zone hors du symbole, sinon
- *   sur le sol autour, jamais sur un numéro de salle ni sur une autre étiquette (dernier recours : sur le symbole).
+ *   sur le sol autour, de plus en plus loin, jamais sur un numéro de salle ni sur une autre étiquette.
  */
 export function stairLayout(level: Level, stairs: readonly StairEnd[]): StairLayout {
   const owners = floorOwners(level);
@@ -115,8 +115,7 @@ export function stairLayout(level: Level, stairs: readonly StairEnd[]): StairLay
     if (room.stairs) continue;
     const lr = labelRect(room);
     if (!zones.some((z) => rectsOverlap(z, lr))) continue;
-    const moved = movedLabel(shapeCells(room.shape), lr, zones);
-    if (moved) roomLabels.set(room.id, moved);
+    roomLabels.set(room.id, movedLabel(shapeCells(room.shape), lr, zones));
   }
   const numbers = level.rooms.map((r) => roomLabels.get(r.id) ?? labelRect(r));
   const labels: StairLayout['labels'] = [];
@@ -141,13 +140,13 @@ function symbolRect(g: StairSymbol, cage: boolean, owners: ReadonlyMap<string, n
     // escalier d'honneur : chaque volée monte vers le palier commun, du côté de l'axe de symétrie
     const toAxis: Side = twin.y === z.y ? (twin.x > z.x ? 'e' : 'w') : twin.y > z.y ? 's' : 'n';
     const up = first.end === 'bottom';
-    return { ...z, dir: up ? toAxis : OPPOSITE[toAxis], landing: up ? 'far' : 'near' };
+    return { ...z, dir: up ? toAxis : OPPOSITE_SIDE[toAxis], landing: up ? 'far' : 'near' };
   }
   const roomId = owners.get(pointKey({ x: z.x + 1, y: z.y + 1 }));
   if (cage) {
     // cage : on entre par sa porte et on marche vers le fond
     const door = SIDES.find((s) => outside(z, s).some((c) => owners.has(pointKey(c))));
-    return { ...z, dir: door ? OPPOSITE[door] : 's' };
+    return { ...z, dir: door ? OPPOSITE_SIDE[door] : 's' };
   }
   // volée de 2×3 contre le mur le plus plein de la zone, le long de ce mur, vers un angle s'il y en a un
   const wall = (c: { x: number; y: number }) => owners.get(pointKey(c)) !== roomId;
@@ -160,17 +159,25 @@ function symbolRect(g: StairSymbol, cage: boolean, owners: ReadonlyMap<string, n
   return { ...strip, dir };
 }
 
-/** Cartouche d'un numéro déplacé : centré sur la case de la salle la plus proche où il ne touche aucune zone. */
-function movedLabel(cells: readonly { x: number; y: number }[], lr: Rect, zones: readonly Rect[]): Rect | null {
+/** Aire commune de deux rectangles. */
+const overlapArea = (a: Rect, b: Rect) =>
+  Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+/**
+ * Cartouche d'un numéro déplacé, centré sur une case de sa salle, la plus proche de sa place : hors des zones et de
+ * leur anneau d'une case (laissé libre par le décor), sinon hors des zones, sinon celle qui les recouvre le moins.
+ */
+function movedLabel(cells: readonly { x: number; y: number }[], lr: Rect, zones: readonly Rect[]): Rect {
   const inRoom = new Set(cells.map(pointKey));
   const cx = lr.x + lr.w / 2, cy = lr.y + lr.h / 2;
   const sorted = [...cells].sort((a, b) => Math.hypot(a.x + 0.5 - cx, a.y + 0.5 - cy) - Math.hypot(b.x + 0.5 - cx, b.y + 0.5 - cy) || a.y - b.y || a.x - b.x);
-  for (const c of sorted) {
-    const r = centred(c.x + 0.5, c.y + 0.5, lr.w, lr.h);
-    if (zones.some((z) => rectsOverlap(z, r))) continue;
-    if (touched(r).every((p) => inRoom.has(pointKey(p)))) return r;
-  }
-  return null;
+  const all = sorted.map((c) => centred(c.x + 0.5, c.y + 0.5, lr.w, lr.h));
+  const fits = all.filter((r) => touched(r).every((p) => inRoom.has(pointKey(p))));
+  const pool = fits.length > 0 ? fits : all;
+  const covered = (r: Rect, m: number) => zones.reduce((n, z) => n + overlapArea(grow(z, m), r), 0);
+  return pool.find((r) => covered(r, 1) === 0)
+    ?? pool.find((r) => covered(r, 0) === 0)
+    ?? pool.reduce((best, r) => (covered(r, 0) < covered(best, 0) ? r : best));
 }
 
 /** Largeur de l'étiquette d'une extrémité. */
@@ -184,20 +191,27 @@ function tagRect(
   const z = g.zone, w = tagWidth(end), h = TAG_H;
   const cx = z.x + z.w / 2, cy = z.y + z.h / 2;
   const inside = [[cx, z.y + z.h - 0.5], [cx, z.y + 0.5], [z.x + w / 2 + 0.05, cy], [z.x + z.w - w / 2 - 0.05, cy]];
-  const around = [
-    [cx, z.y - h / 2 - 0.1], [cx, z.y + z.h + h / 2 + 0.1], [z.x - w / 2 - 0.1, cy], [z.x + z.w + w / 2 + 0.1, cy],
-    [z.x - w / 2, z.y - h / 2], [z.x + z.w + w / 2, z.y - h / 2], [z.x - w / 2, z.y + z.h + h / 2], [z.x + z.w + w / 2, z.y + z.h + h / 2],
+  // autour de la zone, à distance croissante : côtés puis coins
+  const around = (k: number) => [
+    [cx, z.y - h / 2 - 0.1 - k], [cx, z.y + z.h + h / 2 + 0.1 + k], [z.x - w / 2 - 0.1 - k, cy], [z.x + z.w + w / 2 + 0.1 + k, cy],
+    [z.x - w / 2 - k, z.y - h / 2 - k], [z.x + z.w + w / 2 + k, z.y - h / 2 - k],
+    [z.x - w / 2 - k, z.y + z.h + h / 2 + k], [z.x + z.w + w / 2 + k, z.y + z.h + h / 2 + k],
   ];
   const free = (r: Rect) => !numbers.some((n) => rectsOverlap(grow(n, TAG_GAP), r)) && !tags.some((x) => rectsOverlap(grow(x, TAG_GAP), r));
   const offSymbols = (r: Rect) => symbols.every((s) => !rectsOverlap(symbolBounds(s), r));
   const onFloor = (r: Rect) => touched(r).every((c) => owners.has(pointKey(c)));
   const rects = (pts: number[][]) => pts.map(([x, y]) => centred(x!, y!, w, h));
-  const inZone = rects(inside), out = rects(around);
-  return inZone.find((r) => free(r) && offSymbols(r))
-    ?? out.find((r) => free(r) && offSymbols(r) && onFloor(r) && symbols.every((s) => !rectsOverlap(s.zone, r)))
+  const inZone = rects(inside);
+  const rings = Array.from({ length: TAG_RINGS }, (_, k) => rects(around(k)));
+  const out = rings.flat();
+  const found = inZone.find((r) => free(r) && offSymbols(r))
+    ?? rings[0]!.find((r) => free(r) && offSymbols(r) && onFloor(r) && symbols.every((s) => !rectsOverlap(s.zone, r)))
     ?? out.find((r) => free(r) && offSymbols(r) && onFloor(r))
-    ?? [...inZone, ...out].find(free)
-    ?? centred(z.x + w / 2, z.y + h / 2, w, h);
+    ?? [...inZone, ...out].find(free);
+  if (found) return found;
+  // aucune place libre (jamais vu) : celle qui recouvre le moins les numéros et les autres étiquettes
+  const cover = (r: Rect) => [...numbers, ...tags].reduce((n, x) => n + overlapArea(grow(x, TAG_GAP), r), 0);
+  return [...inZone, ...out].reduce((best, r) => (cover(r) < cover(best) ? r : best));
 }
 
 /** Emprise dessinée d'un symbole : son rectangle, plus l'abattant d'une trappe ouverte (échelle en haut, côté nord). */

@@ -67,8 +67,9 @@ function choose(marker: Placement, fn: RoomFunction, free: readonly Info[]): Inf
  * Attribue une fonction à chaque salle (spec §5) ; les retouches `overrides` imposent la leur ensuite. Les
  * galeries et les cages d'escalier d'un plan symétrique n'en reçoivent aucune (ni retouche) : ni recette, ni eau
  * de recette, ni menu. `stairRooms` (spec multi-niveaux §6.2) : salles qui ouvrent sur un escalier descendant
- * (`stairRooms`) ; chacune reçoit en priorité une fonction préférée du lieu (`Theme.stairFunctions`) encore libre.
- * Si chacune en a déjà une par le tirage ordinaire, ou sans préférence, l'attribution est exactement celle d'avant.
+ * (`stairRooms`) ; chacune reçoit une fonction préférée du lieu (`Theme.stairFunctions`) encore libre, par échange
+ * avec le tirage ordinaire (`stairSwaps`) : toutes les autres salles gardent leur fonction, sauf celle qui cède la
+ * sienne.
  */
 export function assignFunctions(
   level: Level,
@@ -79,55 +80,9 @@ export function assignFunctions(
 ): Map<number, string> {
   const infos: Info[] = level.rooms.filter((room) => !room.gallery && !room.court && !room.stairs).map((room) => ({ room, area: shapeCells(room.shape).length }));
   const fns = pickList(theme, infos.length);
-  let result = assignWith(infos, fns, seed, new Map());
-  const prefs = theme.stairFunctions ?? [];
-  const targets = [...new Set(stairRooms)].sort((a, b) => a - b).filter((id) => infos.some((i) => i.room.id === id));
-  if (prefs.length > 0 && targets.some((id) => !prefs.includes(result.get(id)!))) {
-    result = assignWith(infos, fns, seed, stairPins(theme, fns, targets, result));
-  }
-  for (const [id, fnId] of overrides ?? []) if (result.has(id)) result.set(id, fnId);
-  return result;
-}
-
-/**
- * Fonctions imposées aux salles d'escalier (indice dans la liste retenue ⇒ salle) : une salle qui a déjà une
- * fonction préférée la garde ; sinon la première fonction préférée encore libre de la liste. Une fonction préférée
- * absente de la liste y remplace la dernière fonction non imposée et non préférée (une fonction non répétable
- * n'est donnée qu'une fois). `fns` est modifiée en conséquence.
- */
-function stairPins(theme: Theme, fns: RoomFunction[], rooms: readonly number[], drawn: ReadonlyMap<number, string>): Map<number, number> {
-  const prefs = theme.stairFunctions!;
-  const pins = new Map<number, number>();
-  const freeIndex = (id: string) => fns.findIndex((fn, i) => fn.id === id && !pins.has(i));
-  const used = (id: string) => [...pins.keys()].some((i) => fns[i]!.id === id);
-  for (const room of rooms) {
-    const own = drawn.get(room)!;
-    let i = prefs.includes(own) ? freeIndex(own) : -1;
-    for (const p of prefs) if (i < 0) i = freeIndex(p);
-    if (i < 0) {
-      const fn = prefs.map((p) => theme.functions.find((x) => x.id === p)).find((x) => x && (x.repeat || !used(x.id)));
-      let last = fns.length - 1;
-      while (last >= 0 && (pins.has(last) || prefs.includes(fns[last]!.id))) last--;
-      if (fn && last >= 0) {
-        fns[last] = fn;
-        i = last;
-      }
-    }
-    if (i >= 0) pins.set(i, room);
-  }
-  return pins;
-}
-
-/** Attribution des fonctions `fns` aux salles `infos`, les fonctions `pins` (indice ⇒ salle) étant imposées. */
-function assignWith(infos: readonly Info[], fns: readonly RoomFunction[], seed: string, pins: ReadonlyMap<number, number>): Map<number, string> {
   const result = new Map<number, string>();
   const free = new Set(infos);
   const done = new Set<number>();
-  for (const [i, roomId] of pins) {
-    free.delete(infos.find((x) => x.room.id === roomId)!);
-    done.add(i);
-    result.set(roomId, fns[i]!.id);
-  }
 
   for (const marker of PASSES) {
     fns.forEach((fn, i) => {
@@ -144,7 +99,39 @@ function assignWith(infos: readonly Info[], fns: readonly RoomFunction[], seed: 
   fns.forEach((fn, i) => {
     if (!done.has(i)) result.set(rest.shift()!.room.id, fn.id);
   });
+
+  stairSwaps(theme, result, stairRooms);
+  for (const [id, fnId] of overrides ?? []) if (result.has(id)) result.set(id, fnId);
   return result;
+}
+
+/**
+ * Fonctions préférées des salles d'escalier, sur le tirage `result` (modifié) : une salle qui a déjà une fonction
+ * préférée la garde ; sinon elle prend la première fonction préférée libre, dans l'ordre du lieu. Libre : tenue par
+ * une salle qui n'est pas une salle d'escalier (les deux salles échangent leurs fonctions), ou absente du tirage
+ * (la salle d'escalier la prend à la place de la sienne). Salles traitées par id croissant.
+ */
+function stairSwaps(theme: Theme, result: Map<number, string>, stairRooms: readonly number[]): void {
+  const prefs = theme.stairFunctions ?? [];
+  const targets = [...new Set(stairRooms)].filter((id) => result.has(id)).sort((a, b) => a - b);
+  if (prefs.length === 0) return;
+  const protectedRooms = new Set(targets);
+  for (const room of targets) {
+    const own = result.get(room)!;
+    if (prefs.includes(own)) continue;
+    for (const p of prefs) {
+      const holder = [...result].filter(([id, fn]) => fn === p && !protectedRooms.has(id)).map(([id]) => id).sort((a, b) => a - b)[0];
+      if (holder !== undefined) {
+        result.set(holder, own);
+        result.set(room, p);
+        break;
+      }
+      if (![...result.values()].includes(p) && theme.functions.some((f) => f.id === p)) {
+        result.set(room, p);
+        break;
+      }
+    }
+  }
 }
 
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;

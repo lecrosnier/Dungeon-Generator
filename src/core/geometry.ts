@@ -2,6 +2,9 @@ export type Point = { x: number; y: number };
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Side = 'n' | 's' | 'e' | 'w';
 
+/** Côté opposé. */
+export const OPPOSITE_SIDE: Readonly<Record<Side, Side>> = { n: 's', s: 'n', e: 'w', w: 'e' };
+
 /** Cases d'un rectangle, ligne par ligne (y puis x). */
 export function rectCells(r: Rect): Point[] {
   const cells: Point[] = [];
