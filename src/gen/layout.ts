@@ -6,6 +6,7 @@ import type { ConnectionKind, DraftLinkKind, KindChooser } from './connectionKin
 import { FloorMap } from './floormap';
 import { CORRIDOR_LENGTH } from './constants';
 import { BigRoomPlanner } from './big';
+import type { Band } from './building/footprint';
 
 export interface DraftRoom {
   /** Ordre de création (entrée = 0). */
@@ -50,6 +51,10 @@ export interface Draft {
   map: FloorMap;
   rooms: DraftRoom[];
   connections: DraftConnection[];
+  /**
+   * Porte extérieure ; sans `outside` (niveau d'un bâtiment hors du rez-de-chaussée), simple repère du bas de l'axe,
+   * jamais posé comme porte.
+   */
   entranceDoor: DraftDoor;
   /** Clés des grandes salles posées (présent seulement si des grandes salles sont demandées). */
   bigRooms?: number[];
@@ -60,9 +65,10 @@ export interface Draft {
    * (`side`), coordonnée de l'axe (colonne si l'entrée est au nord ou au sud, rangée sinon), rectangles bâtis de
    * l'emprise, tous les vides (dessinés ou non) et, parmi eux, les vides sans explication (`empty`,
    * ni salle ni dessin) ; `relaxed` : portes posées aux
-   * règles relâchées (dernier recours : rare, environ 1 plan sur 4000, même sans cage d'escalier imposée).
+   * règles relâchées (dernier recours : rare, environ 1 plan sur 4000, même sans cage d'escalier imposée) ;
+   * `bands` : bandes de l'emprise, dans le repère canonique (recopiées dans `Level.building`).
    */
-  building?: { axis: number; side: Side; footprint: Rect[]; voids: Rect[]; empty: Rect[]; relaxed?: true };
+  building?: { axis: number; side: Side; bands: Band[]; footprint: Rect[]; voids: Rect[]; empty: Rect[]; relaxed?: true };
 }
 
 const ROOM_SIZE = [3, 8] as const;

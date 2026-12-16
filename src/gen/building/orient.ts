@@ -27,6 +27,33 @@ function turn(side: Side, w: number, h: number): (p: Point) => Point {
   }
 }
 
+/** Rotation inverse de `turn` : d'une case du plan tourné vers `side` à sa case du repère canonique `w × h`. */
+function unturn(side: Side, w: number, h: number): (p: Point) => Point {
+  switch (side) {
+    case 's': return (p) => ({ x: p.x, y: p.y });
+    case 'n': return (p) => ({ x: w - 1 - p.x, y: h - 1 - p.y });
+    case 'e': return (p) => ({ x: w - 1 - p.y, y: p.x });
+    case 'w': return (p) => ({ x: p.y, y: h - 1 - p.x });
+  }
+}
+
+function mapRect(t: (p: Point) => Point): (r: Rect) => Rect {
+  return (r) => {
+    const p = t({ x: r.x, y: r.y }), q = t({ x: r.x + r.w - 1, y: r.y + r.h - 1 });
+    return { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(p.x - q.x) + 1, h: Math.abs(p.y - q.y) + 1 };
+  };
+}
+
+/** Rectangle du repère canonique (bornes `w × h` en (0,0)) tourné vers `side`, comme par `orientDraft`. */
+export function orientRect(side: Side, w: number, h: number): (r: Rect) => Rect {
+  return mapRect(turn(side, w, h));
+}
+
+/** Inverse de `orientRect` : rectangle du plan tourné vers `side` ramené dans le repère canonique `w × h`. */
+export function canonicalRect(side: Side, w: number, h: number): (r: Rect) => Rect {
+  return mapRect(unturn(side, w, h));
+}
+
 /**
  * Plan canonique tourné vers `side` : salles (rectangles, rotondes et octogones, toutes symétriques par quart de
  * tour), portes (orientation échangée sur un quart de tour), vides dessinés, données du bâtiment et bornes.
@@ -38,10 +65,7 @@ export function orientDraft(draft: Draft, side: Side): Draft {
   if (side === 's') return info ? { ...draft, building: { ...info, side } } : draft;
   const t = turn(side, b.w, b.h);
   const quarter = side === 'e' || side === 'w';
-  const rect = (r: Rect): Rect => {
-    const p = t({ x: r.x, y: r.y }), q = t({ x: r.x + r.w - 1, y: r.y + r.h - 1 });
-    return { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(p.x - q.x) + 1, h: Math.abs(p.y - q.y) + 1 };
-  };
+  const rect = mapRect(t);
   const shape = (s: RoomShape): RoomShape => {
     if (s.kind !== 'rect' && s.kind !== 'round' && s.kind !== 'octagon') throw new Error(`orientDraft: forme ${s.kind} non prise en charge`);
     return { ...s, rect: rect(s.rect) };
@@ -58,7 +82,7 @@ export function orientDraft(draft: Draft, side: Side): Draft {
   const entranceDoor = door(draft.entranceDoor);
   const map = new FloorMap(bounds);
   for (const r of rooms) map.place(shapeCells(r.shape), []);
-  map.place([], [entranceDoor.at, ...connections.flatMap((c) => c.doors.map((d) => d.at))]);
+  map.place([], [...(entranceDoor.outside ? [entranceDoor.at] : []), ...connections.flatMap((c) => c.doors.map((d) => d.at))]);
   const out: Draft = { ...draft, bounds, map, rooms, connections, entranceDoor };
   if (draft.features) out.features = draft.features.map((f) => ({ kind: f.kind, rect: rect(f.rect) }));
   if (info) {

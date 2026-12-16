@@ -1,4 +1,5 @@
-import type { Point, Rect } from './geometry';
+import type { Band } from '../gen/building/footprint';
+import type { Point, Rect, Side } from './geometry';
 
 export type RoomRole = 'entrance' | 'normal';
 /** Forme d'une salle, dans son rectangle englobant `rect` (en cases). */
@@ -55,7 +56,9 @@ export type GenerationWarning =
   | { code: 'corridors-off'; actual: number; target: number }
   | { code: 'round-short'; placed: number; requested: number }
   | { code: 'secret-short'; placed: number; requested: number }
-  | { code: 'big-short'; placed: number; requested: number };
+  | { code: 'big-short'; placed: number; requested: number }
+  /** Niveau d'une pile produit par la génération de secours : ses escaliers n'ont pas pu être respectés autrement. */
+  | { code: 'stair-fallback' };
 
 export interface Dungeon {
   generatorVersion: number;
@@ -77,6 +80,11 @@ export interface Level {
    * salles (`Room.stairs`).
    */
   features?: { kind: 'solid' | 'void'; rect: Rect }[];
+  /**
+   * Plan symétrique : bandes de l'emprise (repère canonique), bord d'entrée et position, dans le repère du niveau,
+   * du coin (0,0) du plan orienté ; de quoi figer son contour (`contourOf`). Absent pour les autres plans.
+   */
+  building?: { bands: Band[]; side: Side; origin: Point };
 }
 
 export interface Room {

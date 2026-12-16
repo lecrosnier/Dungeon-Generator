@@ -130,6 +130,7 @@ export const fr = {
   'warning.roundShort': '{requested} salles rondes demandées, {placed} posées',
   'warning.secretShort': '{requested} portes secrètes demandées, {placed} possibles',
   'warning.bigShort': '{requested} grandes salles demandées, {placed} posées',
+  'warning.stairFallback': 'Plan de secours : ce niveau n\'a pas pu être construit autour de ses escaliers',
   'format.percent': '{value} %',
   'error.generation': 'La génération a échoué : {message}',
   'level.ground': 'Rez-de-chaussée',

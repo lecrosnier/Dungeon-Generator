@@ -66,7 +66,7 @@ function growCaveAttempts(params: GenerationParams, root: Rng): Draft {
  * Avertissements, finalisation et types de portes. `target` : nombre de couloirs visé (null : auto, ou
  * modes de grotte, où « Nombre de couloirs » est ignoré et `corridors-off` jamais émis).
  */
-function finish(params: GenerationParams, root: Rng, draft: Draft, target: number | null): Dungeon {
+export function finish(params: GenerationParams, root: Rng, draft: Draft, target: number | null): Dungeon {
   const warnings: GenerationWarning[] = [];
   // Plan symétrique : les galeries ne comptent pas dans le nombre de salles (spec §5.1).
   const placed = params.symmetric ? countRooms(draft) : draft.rooms.length;

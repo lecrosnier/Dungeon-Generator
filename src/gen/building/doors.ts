@@ -152,7 +152,8 @@ const mirrorDoor = (d: DraftDoor, X: number): DraftDoor => ({ ...d, at: { x: 2 *
  * passe ainsi, les règles sont relâchées. Puis `loops` portes de boucle environ, en miroir, entre pièces qui ne
  * sont ni petites ni secrètes. La porte d'une pièce secrète est imposée `secret`. Sans arbre strict, null, ou
  * arbre aux règles relâchées si `relax` (`relaxed` vrai). Une petite pièce latérale n'ouvre jamais sur une pièce de
- * l'axe hors de l'axe : le reflet de cette porte ferait une boucle sur sa jumelle.
+ * l'axe hors de l'axe : le reflet de cette porte ferait une boucle sur sa jumelle. `first` : cage d'arrivée d'un
+ * niveau hors du rez-de-chaussée, ouverte la première sur la galerie d'axe (morceau 0) si une porte y passe.
  */
 export function placeDoors(
   rng: Rng,
@@ -161,6 +162,7 @@ export function placeDoors(
   entrance: Point,
   loops: number,
   relax: boolean,
+  first?: number,
 ): { links: Link[]; reached: Set<number>; relaxed: boolean } | null {
   const g = doorGraph(parts, X, entrance);
   const blocked = new Set<number>();
@@ -180,12 +182,12 @@ export function placeDoors(
   const want = new Set(parts.flatMap((p, i) => (p.kind !== 'void' && p.rect.x <= X ? [i] : [])));
   let tree: ReturnType<typeof accessTree> | null = null;
   for (let k = 0; k < TREE_TRIES && !tree; k++) {
-    const t = accessTree(rng.fork(k === 0 ? 'tree' : `tree#${k + 1}`), g, leaves, entrance, false);
+    const t = accessTree(rng.fork(k === 0 ? 'tree' : `tree#${k + 1}`), g, leaves, entrance, false, first);
     if ([...want].every((i) => t.reached.has(i))) tree = t;
   }
   if (!tree && !relax) return null;
   const relaxed = !tree;
-  tree ??= accessTree(rng.fork('relaxed'), g, leaves, entrance, true);
+  tree ??= accessTree(rng.fork('relaxed'), g, leaves, entrance, true, first);
   const { links, placed, reached } = tree;
   for (const i of [...reached]) reached.add(parts[i]!.twin);
   // cour d'un U : éventuellement une paire de portes vers les ailes, prise sur le budget de boucles
@@ -224,8 +226,9 @@ function addCourtDoors(rng: Rng, g: DoorGraph, links: Link[], placed: Point[], r
 /**
  * Arbre d'accès (parcours en largeur, galeries d'abord). Une cage d'escalier voisine d'une galerie n'est ouverte
  * que depuis une galerie ; si aucune porte n'y passe, elle est ouverte à la fin depuis une autre pièce atteinte.
+ * `first` : ouverte avant tout depuis la galerie d'axe (morceau 0), si possible.
  */
-function accessTree(rng: Rng, g: DoorGraph, leaves: ReadonlySet<number>, entrance: Point, relaxed: boolean) {
+function accessTree(rng: Rng, g: DoorGraph, leaves: ReadonlySet<number>, entrance: Point, relaxed: boolean, first?: number) {
   const { parts, X } = g;
   const onAxis = (i: number) => parts[i]!.twin === i;
   const isGallery = (i: number) => parts[i]!.kind === 'gallery';
@@ -254,6 +257,7 @@ function accessTree(rng: Rng, g: DoorGraph, leaves: ReadonlySet<number>, entranc
     return true;
   };
   const nearGallery = (j: number) => [...(g.adj.get(j) ?? [])].some(isGallery);
+  if (first !== undefined && isGallery(0)) open(0, first);
   const deferred: number[] = [];
   for (let head = 0; head < queue.length; head++) {
     const i = queue[head]!;

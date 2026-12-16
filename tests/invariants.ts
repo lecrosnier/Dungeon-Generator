@@ -265,10 +265,11 @@ function checkLevel(level: Level, p: GenerationParams, symmetric: boolean, error
   }
   for (const co of level.corridors) if (!usedCorridors.has(co.id)) errors.push(`couloir ${co.id} sans connexion`);
 
-  // Entrée : porte extérieure et bord demandé.
+  // Entrée : porte extérieure et bord demandé. Hors du rez-de-chaussée (spec multi-niveaux §5.1), aucune porte
+  // extérieure : on entre par l'escalier d'arrivée, qui joue le rôle d'entrée.
   const entrance = level.rooms[0];
   const outside = level.doors.filter((dr) => dr.outside);
-  if (outside.length !== 1) errors.push(`${outside.length} portes extérieures`);
+  if (outside.length !== (level.index === 0 ? 1 : 0)) errors.push(`${outside.length} portes extérieures au niveau ${level.index}`);
   for (const dr of level.doors) if (!dr.outside && !dr.passage && !usedDoors.has(dr.id)) errors.push(`porte ${dr.id} sans connexion`);
   const out = outside[0];
   if (entrance && out) {
