@@ -151,6 +151,57 @@ describe('relancer un niveau', () => {
     }
   });
 
+  test('relancer un niveau du milieu (étage 1 entre 2 et 0) : les autres identiques, ses escaliers respectés', () => {
+    for (let i = 0; i < 8; i++) {
+      const s = addLevel(three(i), 'up', seedFor(`m${i}`));
+      const before = hashes(s);
+      const r = rerollLevel(s, 1, `milieu${i}`);
+      const after = hashes(r);
+      for (const f of [2, 0, -1]) expect(after.get(f)).toBe(before.get(f));
+      expect(after.get(1)).not.toBe(before.get(1));
+      expect(r.stairways.filter((st) => st.upper === 2 || st.lower === 1).every((st) => !st.placed)).toBe(true);
+      const g = generateStack(r);
+      expect(g.stairways).toHaveLength(3);
+      expect(checkStackInvariants(r, g)).toEqual([]);
+    }
+  });
+
+  test('retirer un voisin ne régénère jamais le niveau restant, même relancé depuis (zones gardées)', () => {
+    for (let i = 0; i < 12; i++) {
+      // rez-de-chaussée relancé après l'ajout du sous-sol, puis sous-sol retiré : le rez-de-chaussée reste seul
+      const s1 = addLevel(ground({ ...GROUNDS[i % GROUNDS.length]![1], seed: `k${i}` }, GROUNDS[i % GROUNDS.length]![2]), 'down', seedFor(`k${i}`));
+      const r1 = rerollLevel(s1, 0, `kr${i}`);
+      const withPil = { ...r1, levels: r1.levels.map((l) => (l.floor === 0 ? { ...l, retouchesQuery: 'pil=1' } : l)) };
+      const h = hashes(withPil).get(0);
+      const alone = removeLevel(withPil, -1);
+      expect(alone.levels).toHaveLength(1);
+      expect(spec(alone, 0).kept).toEqual([r1.stairways[0]!.at]);
+      expect(spec(alone, 0).retouchesQuery).toBe('pil=1');
+      expect(hashes(alone).get(0)).toBe(h);
+      expectValid(alone);
+      // lien : zones gardées comprises
+      expect(hashes(stackFromQuery(stackToQuery(alone, DEFAULT_RENDER)).stack).get(0)).toBe(h);
+      // de nouveau un sous-sol : rien ne bouge, l'escalier évite la zone gardée
+      const again = addLevel(alone, 'down', seedFor(`k2${i}`));
+      expect(hashes(again).get(0)).toBe(h);
+      expectValid(again);
+      // relancé, il oublie ses zones gardées
+      expect(spec(rerollLevel(alone, 0, 'x'), 0).kept).toBeUndefined();
+
+      // niveau du milieu : étage 1 relancé après l'ajout de l'étage 2, puis l'étage 2 retiré
+      const s3 = addLevel(three(i), 'up', seedFor(`k${i}`));
+      const r3 = rerollLevel(s3, 1, `km${i}`);
+      const before = hashes(r3);
+      const top = r3.levels[0]!.floor;
+      expect(top).toBe(2);
+      const removed = removeLevel(r3, top);
+      const after = hashes(removed);
+      for (const [f, hf] of after) expect(hf).toBe(before.get(f));
+      expect(spec(removed, top - 1).kept).toHaveLength(1);
+      expectValid(removed);
+    }
+  });
+
   test('un niveau seul relancé retrouve un contour libre', () => {
     const s = addLevel(ground({ seed: 'seul', symmetric: true }, 'castle'), 'down', seedFor('seul'));
     const rerolled = rerollLevel(s, 0, 'seul2');

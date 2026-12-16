@@ -1,4 +1,4 @@
-import { pointKey, rectCells, type Point, type Rect } from '../core/geometry';
+import { pointKey, rectCells, rectInside, rectsOverlap, type Point, type Rect } from '../core/geometry';
 import type { Level, Room } from '../core/model';
 import type { Rng } from '../core/rng';
 import { shapeBounds, shapeCells } from '../core/shapes';
@@ -12,7 +12,7 @@ import { pillarCenters } from '../render/parts/pillars';
 import { MIN_SIDE } from './building/cut';
 import { bandRects, HALF_AREA_PER_PIECE, MIN_HALL_H, MIN_HW, sidePieces, type Band } from './building/footprint';
 import { canonicalRect, orientRect } from './building/orient';
-import { contourRect } from './fallback';
+import { contourFloors, contourRect } from './fallback';
 
 /** Côté d'une zone d'escalier (spec multi-niveaux §5.2). */
 const ZONE = 3;
@@ -180,12 +180,7 @@ export function drawUpperBands(rng: Rng, below: FrozenContour & { kind: 'bands' 
  */
 export function contourHolds(c: FrozenContour, r: Rect): boolean {
   if (c.kind === 'zone') return inside(r, { x: c.rect.x + 1, y: c.rect.y + 1, w: c.rect.w - 2, h: c.rect.h - 2 });
-  const { rects, bounds } = bandRects(c.bands);
-  const orient = orientRect(c.side, bounds.w, bounds.h);
-  return rects.some((q) => {
-    const o = orient(q);
-    return inside(r, { ...o, x: o.x + c.origin.x, y: o.y + c.origin.y });
-  });
+  return contourFloors(c).some((q) => inside(r, q));
 }
 
 /** Cases libres et zones candidates d'un niveau, par degré d'exigence. */
@@ -277,7 +272,7 @@ class Site {
    */
   private lastResort(): Rect {
     const rooms = this.reachable.filter((r) => !r.stairs);
-    for (const [inside, overlap] of [[true, false], [true, true], [false, false], [false, true]] as const) {
+    for (const [held, overlap] of [[true, false], [true, true], [false, false], [false, true]] as const) {
       for (const room of rooms) {
         const floor = new Set(shapeCells(room.shape).map(pointKey));
         const r = shapeBounds(room.shape);
@@ -285,7 +280,7 @@ class Site {
           for (let x = r.x; x + ZONE <= r.x + r.w; x++) {
             const rect = { x, y, w: ZONE, h: ZONE };
             if (!rectCells(rect).every((c) => floor.has(pointKey(c)))) continue;
-            if ((overlap || !this.existing.some((e) => overlaps(rect, e))) && (!inside || this.within(rect))) return rect;
+            if ((overlap || !this.existing.some((e) => overlaps(rect, e))) && (!held || this.within(rect))) return rect;
           }
         }
       }
@@ -311,7 +306,7 @@ class Site {
 }
 
 /** Salles atteignables depuis la salle d'entrée par les connexions (toutes les portes comptent). */
-function reachableRooms(level: Level): Set<number> {
+export function reachableRooms(level: Level): Set<number> {
   const start = level.rooms.find((r) => r.role === 'entrance') ?? level.rooms[0];
   if (!start) return new Set();
   const seen = new Set([start.id]);
@@ -432,7 +427,7 @@ function greater(a: readonly number[], b: readonly number[]): boolean {
 const centre = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const grow = (r: Rect, m: number): Rect => ({ x: r.x - m, y: r.y - m, w: r.w + 2 * m, h: r.h + 2 * m });
-const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const overlaps = rectsOverlap;
 /** Zones qui se touchent ou se chevauchent (moins d'une case entre elles). */
 const near = (a: Rect, b: Rect) => overlaps(grow(a, 1), b);
-const inside = (a: Rect, b: Rect) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+const inside = rectInside;

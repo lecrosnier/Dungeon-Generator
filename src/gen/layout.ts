@@ -342,7 +342,7 @@ export function growLayoutAround(rng: Rng, params: GenerationParams, bounds: Rec
 }
 
 function grow(rng: Rng, params: GenerationParams, bounds: Rect, kinds: KindChooser, plant: Plant | null): Draft | null {
-  const map = new FloorMap(bounds);
+  const map = new FloorMap(bounds, undefined, plant?.floorIn);
   // Sous-flux des formes : créé une fois par tentative ; `fork` ne consomme rien sur `rng`.
   const shapes = new ShapePicker(rng.fork('shapes'), params);
   // Grandes salles : sous-flux créé seulement si elles sont demandées (big=0 : aucun tirage nouveau).
@@ -534,6 +534,8 @@ export interface Plant {
   zones: Rect[];
   arrival: boolean;
   minSide?: number;
+  /** Sol posé seulement dans ces rectangles (emprise d'un bâtiment, génération de secours). */
+  floorIn?: Rect[];
 }
 
 /** Côté minimal d'une salle amorce : la zone 3×3 et au moins une case autour d'un côté. */

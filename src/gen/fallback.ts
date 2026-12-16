@@ -3,6 +3,7 @@ import type { GenerationParams, RoomShape } from '../core/model';
 import type { Rng } from '../core/rng';
 import type { FrozenContour } from '../core/stack';
 import { bandRects } from './building/footprint';
+import { orientRect } from './building/orient';
 import { KindChooser } from './connectionKind';
 import { FloorMap } from './floormap';
 import { DIRS, clusterZones, growLayoutAround, workAreaSide, type Draft, type DraftDoor, type Plant } from './layout';
@@ -35,10 +36,12 @@ export function fallbackLevel(params: GenerationParams, c: LevelConstraints, rng
   // Zone collée au bord : carte élargie d'une case (le sol peut toucher le bord du contour, jamais en sortir).
   // Au rez-de-chaussée, la porte extérieure tomberait hors du contour : salle unique.
   const grown = params.symmetric && !plant.arrival ? null : !onEdge ? area : plant.arrival ? dilate(area) : null;
+  // Contour de bâtiment : le sol reste dans celui des bandes (un étage au-dessus reste dans l'emprise du dessous).
+  const floorIn = c.contour?.kind === 'bands' ? contourFloors(c.contour) : undefined;
   for (let k = 0; grown && k < FALLBACK_TRIES; k++) {
     const r = rng.fork(k === 0 ? 'try' : `try#${k + 1}`);
     const kinds = new KindChooser(r.fork('kinds'), lp, lp.roomCount - 1, null);
-    const draft = growLayoutAround(r, lp, grown, kinds, { ...plant, minSide: 3 });
+    const draft = growLayoutAround(r, lp, grown, kinds, { ...plant, minSide: 3, ...(floorIn ? { floorIn } : {}) });
     if (draft) return { ...draft, bounds: area };
   }
   return singleRoom(params, plant, area);
@@ -54,6 +57,16 @@ export function plantOf(c: LevelConstraints, dx = 0, dy = 0): Plant {
   const arrival = c.floor !== 0 ? c.anchors.find((a) => a.arrival) : undefined;
   const rects = [...(arrival?.at ?? []), ...c.anchors.filter((a) => a !== arrival).flatMap((a) => a.at)];
   return { zones: clusterZones(rects.map((r) => ({ ...r, x: r.x + dx, y: r.y + dy }))), arrival: arrival !== undefined };
+}
+
+/** Sol des bandes d'un contour de bâtiment, dans le repère commun. */
+export function contourFloors(contour: FrozenContour & { kind: 'bands' }): Rect[] {
+  const { rects, bounds } = bandRects(contour.bands);
+  const orient = orientRect(contour.side, bounds.w, bounds.h);
+  return rects.map((q) => {
+    const o = orient(q);
+    return { ...o, x: o.x + contour.origin.x, y: o.y + contour.origin.y };
+  });
 }
 
 /** Rectangle d'un contour figé dans le repère commun (englobant des bandes pour un bâtiment). */

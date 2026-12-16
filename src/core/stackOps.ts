@@ -19,8 +19,8 @@ import { bandRects, MIN_COURT, MIN_HW, pickFootprint } from '../gen/building/foo
 import { canonicalRect, entranceSide } from '../gen/building/orient';
 import { around, contourRect } from '../gen/fallback';
 import { contourOf, generateLevel, nearestSide, workSide, type LevelConstraints } from '../gen/level';
-import { allowedZone, contourHolds, drawUpperBands, placeStairway } from '../gen/stairPlacement';
-import { pointKey, rectCells, type Point, type Rect, type Side } from './geometry';
+import { allowedZone, contourHolds, drawUpperBands, placeStairway, reachableRooms } from '../gen/stairPlacement';
+import { pointKey, rectCells, rectInside, rectsOverlap, sameRect, type Point, type Rect, type Side } from './geometry';
 import { CAVE_MODES, type Dungeon, type GenerationParams, type GenerationWarning, type Level } from './model';
 import { DEFAULT_PARAMS, normalizeParams, paramsToQuery, planKey } from './params';
 import { canHavePillars, retouchesFromQuery } from './retouches';
@@ -67,7 +67,7 @@ function cachedLevel(params: GenerationParams, c?: LevelConstraints): Dungeon {
 }
 
 /**
- * Génère tous les niveaux de la pile. Les escaliers d'un lien abîmé sont écartés sans erreur : niveaux absents ou non
+ * Génère tous les niveaux de la pile. Les donjons renvoyés sont partagés (cache) : en lecture seule. Les escaliers d'un lien abîmé sont écartés sans erreur : niveaux absents ou non
  * voisins, doublon, zones qui ne sont pas des 3×3, zone à moins d'une case du bord du contour d'un de ses niveaux
  * (ou dans la roche d'un contour de bâtiment), zones qui se chevauchent sur un niveau, extrémité posée qui n'est plus
  * sur le sol d'une salle accessible. Un contour inutilisable (trop petit, bandes invalides) est ignoré.
@@ -91,7 +91,7 @@ export function generateStack(stack: DungeonStack): StackResult {
   const order = [...stack.levels].sort((a, b) => Math.abs(a.floor) - Math.abs(b.floor));
   for (const spec of order) {
     const free = done.has(spec.floor);
-    const d = done.get(spec.floor) ?? cachedLevel(spec.params, constraints(spec.floor, contours.get(spec.floor), stairways, orientation));
+    const d = done.get(spec.floor) ?? cachedLevel(spec.params, constraints(spec.floor, contours.get(spec.floor), stairways, orientation, spec.kept));
     done.set(spec.floor, d);
     const lv = d.levels[0]!;
     stairways = stairways.filter((s) => {
@@ -115,13 +115,21 @@ export function addLevel(stack: DungeonStack, direction: 'up' | 'down', seedFor:
   return insertLevel(stack, direction, params, ambiance);
 }
 
-/** Retire le niveau le plus haut ou le plus bas (jamais le rez-de-chaussée) et son escalier ; sinon pile inchangée. */
+/**
+ * Retire le niveau le plus haut ou le plus bas (jamais le rez-de-chaussée) et son escalier ; sinon pile inchangée. Le
+ * voisin ne bouge jamais : si l'escalier était une ancre de sa génération, ses zones y restent (`LevelSpec.kept`).
+ */
 export function removeLevel(stack: DungeonStack, floor: number): DungeonStack {
   const top = stack.levels[0]?.floor;
   const bottom = stack.levels[stack.levels.length - 1]?.floor;
   if (floor === 0 || (floor !== top && floor !== bottom)) return stack;
+  const keep = (l: LevelSpec): LevelSpec => {
+    const s = stack.stairways.find((x) => (x.upper === floor && x.lower === l.floor) || (x.lower === floor && x.upper === l.floor));
+    if (!s || isFree(l) || placedOn(s, l.floor)) return l;
+    return { ...l, kept: [...(l.kept ?? []), s.at.map((r) => ({ ...r }))] };
+  };
   const out: DungeonStack = {
-    levels: stack.levels.filter((l) => l.floor !== floor),
+    levels: stack.levels.filter((l) => l.floor !== floor).map(keep),
     stairways: stack.stairways.filter((s) => s.upper !== floor && s.lower !== floor).map(copyStairway),
   };
   stairLetters(out);
@@ -129,21 +137,19 @@ export function removeLevel(stack: DungeonStack, floor: number): DungeonStack {
 }
 
 /**
- * Relance un niveau : nouvelle seed, retouches effacées (les siennes seulement). Avec des voisins, son contour est
- * enregistré tel qu'il est et ses escaliers deviennent des ancres ; seul, il retrouve un contour libre.
+ * Relance un niveau : nouvelle seed, retouches et zones gardées effacées (les siennes seulement). Avec des voisins,
+ * son contour est enregistré tel qu'il est et ses escaliers deviennent des ancres ; seul, il retrouve un contour libre.
  */
 export function rerollLevel(stack: DungeonStack, floor: number, seed: string): DungeonStack {
   const spec = stack.levels.find((l) => l.floor === floor);
   if (!spec) return stack;
   const params = { ...spec.params, seed };
-  if (stack.levels.length === 1) {
-    const { contour: _freed, ...rest } = spec;
-    return { levels: [{ ...rest, params, retouchesQuery: '' }], stairways: [] };
-  }
+  const { contour: _freed, kept: _cleared, ...rest } = spec;
+  if (stack.levels.length === 1) return { levels: [{ ...rest, params, retouchesQuery: '' }], stairways: [] };
   const gen = generateStack(stack);
   const contour = usableContour(spec.contour) ?? contourOf(gen.levels.get(floor)!);
   return {
-    levels: replace(stack, { ...spec, params, retouchesQuery: '', contour }),
+    levels: replace(stack, { ...rest, params, retouchesQuery: '', contour }),
     stairways: anchored(gen.stairways, floor),
   };
 }
@@ -166,26 +172,33 @@ export function updateLevel(stack: DungeonStack, floor: number, params: Generati
   let contour = usableContour(spec.contour) ?? contourOf(gen.levels.get(floor)!);
   const symmetric = normalizeParams(params).symmetric;
   if (contour.kind === 'bands' && !symmetric) contour = { kind: 'zone', rect: contourRect(contour) };
-  else if (contour.kind === 'zone' && symmetric) {
-    const zone = contour.rect;
-    const mine = stairways.filter((s) => s.upper === floor || s.lower === floor);
-    const arrival = mine.find((s) => isArrival(s, floor))?.at[0] ?? mine[0]?.at[0];
-    const rng = new Rng(params.seed).fork('contour');
-    const orientation = floor === 0 ? undefined : groundSideOf(stack, gen);
-    const side = floor === 0 ? entranceSide(rng.fork('orientation'), params.entrance)
-      : orientation ?? (arrival ? nearestSide(zone, arrival) : 's');
-    const zones = dedupe(mine.flatMap((s) => s.at));
-    // l'étage du dessus, qui ne bouge pas, reste dans l'emprise (§6.3) : ses bandes d'abord, s'il en a
-    const above = stack.levels.find((l) => l.floor === floor + 1);
-    const aboveLevel = above ? gen.levels.get(above.floor)!.levels[0]! : undefined;
-    const cover = aboveLevel ? floorCells(aboveLevel) : [];
-    const aboveBands = above ? usableContour(above.contour) : undefined;
-    const own = aboveBands?.kind === 'bands' && zones.every((r) => contourHolds(aboveBands, r)) && cover.every((p) => contourHolds(aboveBands, { ...p, w: 1, h: 1 }))
-      ? [aboveBands] : [];
-    const candidates = [...own, ...bandsInZone(rng, zone, params, side, zones, cover)];
-    contour = firstHolding(candidates, (c) => constraints(floor, c, stairways, orientation), params) ?? contour;
-  }
-  return { levels: replace(stack, { ...spec, params, ambiance, contour }), stairways };
+  else if (contour.kind === 'zone' && symmetric) contour = bandsFor(stack, gen, floor, contour.rect, params, stairways) ?? contour;
+  const { kept: _cleared, ...rest } = spec;
+  return { levels: replace(stack, { ...rest, params, ambiance, contour }), stairways };
+}
+
+/**
+ * Bandes d'un niveau qui devient symétrique dans sa zone `zone` (§5.3) : elles contiennent ses escaliers et le sol de
+ * l'étage du dessus, qui ne bouge pas (§6.3 ; ses bandes sont essayées d'abord, s'il en a) ; la première qui tient
+ * sans génération de secours, sinon la première ; undefined si aucune.
+ */
+function bandsFor(
+  stack: DungeonStack, gen: StackResult, floor: number, zone: Rect, params: GenerationParams, stairways: readonly Stairway[],
+): FrozenContour | undefined {
+  const mine = stairways.filter((s) => s.upper === floor || s.lower === floor);
+  const arrival = mine.find((s) => isArrival(s, floor))?.at[0] ?? mine[0]?.at[0];
+  const rng = new Rng(params.seed).fork('contour');
+  const orientation = floor === 0 ? undefined : groundSideOf(stack, gen);
+  const side = floor === 0 ? entranceSide(rng.fork('orientation'), params.entrance)
+    : orientation ?? (arrival ? nearestSide(zone, arrival) : 's');
+  const zones = dedupe(mine.flatMap((s) => s.at));
+  const above = stack.levels.find((l) => l.floor === floor + 1);
+  const cover = above ? floorCells(gen.levels.get(above.floor)!.levels[0]!) : [];
+  const aboveBands = above ? usableContour(above.contour) : undefined;
+  const holdsAll = (c: FrozenContour) => zones.every((r) => contourHolds(c, r)) && cover.every((p) => contourHolds(c, { ...p, w: 1, h: 1 }));
+  const own = aboveBands?.kind === 'bands' && holdsAll(aboveBands) ? [aboveBands] : [];
+  const candidates = [...own, ...bandsInZone(rng, zone, params, side, zones, cover)];
+  return firstHolding(candidates, (c) => constraints(floor, c, stairways, orientation), params);
 }
 
 /**
@@ -240,7 +253,7 @@ function insertLevel(stack: DungeonStack, direction: 'up' | 'down', asked: Gener
     theme,
     direction,
     functions: theme === 'none' ? new Map() : assignFunctions(nLevel, getTheme(theme), n.params.seed, retouches.functions),
-    existing: gen.stairways.filter((s) => s.upper === n.floor || s.lower === n.floor).flatMap((s) => s.at),
+    existing: [...gen.stairways.filter((s) => s.upper === n.floor || s.lower === n.floor).flatMap((s) => s.at), ...(n.kept ?? []).flat()],
     pillarRooms: retouches.pillars,
     contour: nContour,
   });
@@ -309,8 +322,8 @@ function bandsInZone(
     for (let y = zone.y; y + h <= zone.y + zone.h; y++) {
       for (let x = zone.x; x + w <= zone.x + zone.w; x++) {
         const local = mustContain.map((r) => toCanonical({ ...r, x: r.x - x, y: r.y - y }));
-        if (!local.every((r) => rects.some((q) => inside(r, q)))) continue;
-        if (!cover.every((p) => { const c = toCanonical({ x: p.x - x, y: p.y - y, w: 1, h: 1 }); return rects.some((q) => inside(c, q)); })) continue;
+        if (!local.every((r) => rects.some((q) => rectInside(r, q)))) continue;
+        if (!cover.every((p) => { const c = toCanonical({ x: p.x - x, y: p.y - y, w: 1, h: 1 }); return rects.some((q) => rectInside(c, q)); })) continue;
         const onAxis = local.some((r) => r.x <= axis && r.x + r.w > axis) ? 1 : 0;
         const score = onAxis * 1e6 + Math.hypot(x + w / 2 - (zone.x + zone.w / 2), y + h / 2 - (zone.y + zone.h / 2));
         if (!best || score < best.score) best = { x, y, score };
@@ -321,18 +334,31 @@ function bandsInZone(
   return out;
 }
 
-/** Contraintes de génération d'un niveau : ses escaliers sauf ceux posés dans son plan, l'arrivée en tête. */
-function constraints(floor: number, contour: FrozenContour | undefined, stairways: readonly Stairway[], orientation: Side | undefined): LevelConstraints {
-  const mine = stairways
-    .filter((s) => (s.upper === floor || s.lower === floor) && !placedOn(s, floor))
-    .sort((a, b) => Number(isArrival(b, floor)) - Number(isArrival(a, floor)));
+/**
+ * Contraintes de génération d'un niveau : ses escaliers sauf ceux posés dans son plan, et ses zones gardées
+ * d'escaliers retirés (dans le contour, sans chevaucher autrement une autre zone). L'arrivée en tête, puis par
+ * position : l'ordre ne dépend pas de la provenance d'une zone, si bien que garder la zone d'un escalier retiré
+ * redonne exactement les mêmes contraintes.
+ */
+function constraints(
+  floor: number, contour: FrozenContour | undefined, stairways: readonly Stairway[], orientation: Side | undefined, kept: readonly Rect[][] = [],
+): LevelConstraints {
+  const mine = stairways.filter((s) => (s.upper === floor || s.lower === floor) && !placedOn(s, floor));
+  const busy = stairways.filter((s) => s.upper === floor || s.lower === floor).flatMap((s) => s.at);
+  const keptOk = kept.filter((g) => g.every((r) => r.w === ZONE && r.h === ZONE && (!contour || contourHolds(contour, r))
+    && !busy.some((b) => !sameRect(b, r) && rectsOverlap(b, r))));
+  const groups = [
+    ...mine.map((s) => ({ at: s.at, arrival: isArrival(s, floor) })),
+    ...keptOk.map((at) => ({ at, arrival: false })),
+  ].sort((a, b) => Number(b.arrival) - Number(a.arrival) || a.at[0]!.y - b.at[0]!.y || a.at[0]!.x - b.at[0]!.x);
   const anchors: LevelConstraints['anchors'] = [];
   const taken: Rect[] = [];
-  for (const s of mine) {
+  for (const g of groups) {
+    if (g.at.some((r) => taken.some((t) => !sameRect(t, r) && rectsOverlap(t, r)))) continue;
     // colimaçon d'une tour : la même zone porte les deux escaliers d'un niveau du milieu
-    const at = s.at.filter((r) => !taken.some((t) => same(t, r))).map((r) => ({ ...r }));
+    const at = g.at.filter((r) => !taken.some((t) => sameRect(t, r))).map((r) => ({ ...r }));
     taken.push(...at);
-    if (at.length > 0) anchors.push({ at, arrival: isArrival(s, floor) });
+    if (at.length > 0) anchors.push({ at, arrival: g.arrival });
   }
   return {
     floor,
@@ -351,10 +377,10 @@ function validStairways(stack: DungeonStack, contours: ReadonlyMap<number, Froze
   for (const s of stack.stairways) {
     if (!contours.has(s.upper) || !contours.has(s.lower) || s.lower !== s.upper - 1 || pairs.has(s.upper)) continue;
     if (s.at.length < 1 || s.at.length > 2 || s.at.some((r) => r.w !== ZONE || r.h !== ZONE)) continue;
-    if (s.at.length === 2 && overlaps(s.at[0]!, s.at[1]!)) continue;
+    if (s.at.length === 2 && rectsOverlap(s.at[0]!, s.at[1]!)) continue;
     const ends = [s.upper, s.lower];
     if (ends.some((f) => { const c = contours.get(f); return c !== undefined && !s.at.every((r) => contourHolds(c, r)); })) continue;
-    if (ends.some((f) => (zonesOn.get(f) ?? []).some((z) => s.at.some((r) => !same(z, r) && overlaps(z, r))))) continue;
+    if (ends.some((f) => (zonesOn.get(f) ?? []).some((z) => s.at.some((r) => !sameRect(z, r) && rectsOverlap(z, r))))) continue;
     pairs.add(s.upper);
     for (const f of ends) zonesOn.set(f, [...(zonesOn.get(f) ?? []), ...s.at]);
     out.push(copyStairway(s));
@@ -391,18 +417,7 @@ function onAccessibleFloor(lv: Level, r: Rect): boolean {
     const own = new Set(shapeCells(x.shape).map(pointKey));
     return cells.every((k) => own.has(k));
   });
-  if (!room) return false;
-  const start = lv.rooms.find((x) => x.role === 'entrance') ?? lv.rooms[0]!;
-  const seen = new Set([start.id]);
-  const todo = [start.id];
-  while (todo.length > 0) {
-    const id = todo.pop()!;
-    for (const k of lv.connections) {
-      const o = k.a === id ? k.b : k.b === id ? k.a : null;
-      if (o !== null && !seen.has(o)) { seen.add(o); todo.push(o); }
-    }
-  }
-  return seen.has(room.id);
+  return room !== undefined && reachableRooms(lv).has(room.id);
 }
 
 /** Rez-de-chaussée généré seul (sans contour utilisable enregistré). */
@@ -449,7 +464,7 @@ function replace(stack: DungeonStack, spec: LevelSpec): LevelSpec[] {
 }
 
 function dedupe(rects: readonly Rect[]): Rect[] {
-  return rects.filter((r, i) => rects.findIndex((q) => same(q, r)) === i);
+  return rects.filter((r, i) => rects.findIndex((q) => sameRect(q, r)) === i);
 }
 
 function clip(r: Rect, to: Rect): Rect {
@@ -457,6 +472,3 @@ function clip(r: Rect, to: Rect): Rect {
   return { x, y, w: Math.min(r.x + r.w, to.x + to.w) - x, h: Math.min(r.y + r.h, to.y + to.h) - y };
 }
 
-const same = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
-const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-const inside = (a: Rect, b: Rect) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;

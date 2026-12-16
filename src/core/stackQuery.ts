@@ -8,6 +8,7 @@
  *                                  une valeur égale à la valeur par défaut est omise
  *   e1.ct=b:s:0,0:5x4,6x6          contour de bandes : b:<côté>:<x>,<y>:<h>x<hw>[x<court>],… (origine du plan orienté)
  *   e1.ct=z:-4,-3,30,28            contour de zone : z:<x>,<y>,<w>,<h>
+ *   e1.kz=12,7,3,3/20,7,3,3;4,4,3,3  zones gardées d'escaliers retirés (`LevelSpec.kept`), un groupe par escalier
  *   st=A:0:-1:12,7,3,3/20,7,3,3;B:… escaliers : <lettre>:<haut>:<bas>:<zone>/<zone>[:p] (zone = x,y,w,h ; `p` :
  *                                  extrémité du niveau intérieur posée dans son plan existant, `Stairway.placed`)
  * Les réglages communs (dessin, grille, roche, limites de zone) ne sont jamais préfixés. Seed absente d'un niveau :
@@ -64,20 +65,34 @@ function contourFromString(s: string | null): FrozenContour | undefined {
   return undefined;
 }
 
+const rectsToString = (rs: readonly Rect[]): string => rs.map((r) => `${r.x},${r.y},${r.w},${r.h}`).join('/');
+
+/** Zones `x,y,w,h` séparées par `/` ; null si l'une est mal écrite ou de taille nulle. */
+function rectsFromString(s: string): Rect[] | null {
+  const rects: Rect[] = [];
+  for (const part of s.split('/')) {
+    const v = intList(part, 4);
+    if (!v || v[2]! <= 0 || v[3]! <= 0) return null;
+    rects.push({ x: v[0]!, y: v[1]!, w: v[2]!, h: v[3]! });
+  }
+  return rects;
+}
+
+function keptFromString(s: string | null): Rect[][] | undefined {
+  const groups = (s ?? '').split(';').filter((g) => g !== '').map(rectsFromString).filter((g): g is Rect[] => g !== null);
+  return groups.length > 0 ? groups : undefined;
+}
+
 const stairwayToString = (s: Stairway): string =>
-  `${s.id}:${s.upper}:${s.lower}:${s.at.map((r) => `${r.x},${r.y},${r.w},${r.h}`).join('/')}${s.placed ? ':p' : ''}`;
+  `${s.id}:${s.upper}:${s.lower}:${rectsToString(s.at)}${s.placed ? ':p' : ''}`;
 
 function stairwayFromString(s: string): Stairway | null {
   const [id, up, low, at, flag] = s.split(':');
   const upper = int(up ?? '');
   const lower = int(low ?? '');
   if (!id || !/^\w+$/.test(id) || upper === null || lower === null || lower !== upper - 1 || !at) return null;
-  const rects: Rect[] = [];
-  for (const part of at.split('/')) {
-    const v = intList(part, 4);
-    if (!v || v[2]! <= 0 || v[3]! <= 0) return null;
-    rects.push({ x: v[0]!, y: v[1]!, w: v[2]!, h: v[3]! });
-  }
+  const rects = rectsFromString(at);
+  if (!rects) return null;
   return flag === 'p' ? { id, upper, lower, at: rects, placed: true } : { id, upper, lower, at: rects };
 }
 
@@ -106,6 +121,7 @@ export function stackToQuery(stack: DungeonStack, common: RenderOptions): string
   const parts: string[] = [paramsToQuery(ground.params), renderToQuery({ ...common, ...ground.ambiance })];
   if (ground.retouchesQuery) parts.push(ground.retouchesQuery);
   if (ground.contour) parts.push(`ct=${contourToString(ground.contour)}`);
+  if (ground.kept) parts.push(`kz=${ground.kept.map(rectsToString).join(';')}`);
   if (stack.levels.length > 1) {
     parts.push(`nv=${stack.levels.map((l) => l.floor).join(',')}`);
     for (const level of stack.levels) {
@@ -122,6 +138,7 @@ export function stackToQuery(stack: DungeonStack, common: RenderOptions): string
       // retouches et contour : valeurs en clair (`,` et `:` non encodés)
       for (const frag of level.retouchesQuery.split('&')) if (frag) parts.push(pre + frag);
       if (level.contour) parts.push(`${pre}ct=${contourToString(level.contour)}`);
+      if (level.kept) parts.push(`${pre}kz=${level.kept.map(rectsToString).join(';')}`);
     }
     if (stack.stairways.length > 0) parts.push(`st=${stack.stairways.map(stairwayToString).join(';')}`);
   }
@@ -149,6 +166,7 @@ export function stackFromQuery(q: string): { stack: DungeonStack; common: Render
       if (v !== null && v !== '') retouches.push(`${k}=${v}`);
     }
     const contour = contourFromString(sp.get(`${pre}ct`));
+    const kept = keptFromString(sp.get(`${pre}kz`));
     if (floor === 0) {
       return {
         floor,
@@ -156,6 +174,7 @@ export function stackFromQuery(q: string): { stack: DungeonStack; common: Render
         ambiance: { theme: common.theme, state: common.state, decor: common.decor, environment: common.environment },
         retouchesQuery: retouches.join('&'),
         ...(contour ? { contour } : {}),
+        ...(kept ? { kept } : {}),
       };
     }
     own.set('seed', own.get('seed') ?? derivedSeed(ground.seed, floor));
@@ -166,6 +185,7 @@ export function stackFromQuery(q: string): { stack: DungeonStack; common: Render
       ambiance: { theme: r.theme, state: r.state, decor: r.decor, environment: r.environment },
       retouchesQuery: retouches.join('&'),
       ...(contour ? { contour } : {}),
+      ...(kept ? { kept } : {}),
     };
   });
   const stairways: Stairway[] = [];

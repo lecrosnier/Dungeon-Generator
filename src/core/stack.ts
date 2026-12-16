@@ -44,6 +44,12 @@ export interface LevelSpec {
   /** Retouches (`pil`, `dk`, `fn`) du niveau, en fragment de requête opaque : leur lecture demande le niveau généré. */
   retouchesQuery: string;
   contour?: FrozenContour;
+  /**
+   * Zones d'escaliers retirés qui étaient des ancres de sa génération : gardées comme ancres pour que son plan ne
+   * bouge pas quand on retire un voisin (une zone ou deux par escalier) ; effacées à sa prochaine relance ou au
+   * prochain changement de son tracé.
+   */
+  kept?: Rect[][];
 }
 
 /** Nombre maximal de niveaux d'une pile. */
