@@ -4,7 +4,7 @@ import type { GenerationParams } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { shapeCells } from '../src/core/shapes';
 import type { DungeonStack } from '../src/core/stack';
-import { addLevel, generateStack, stairKind, type StackResult } from '../src/core/stackOps';
+import { addLevel, generateStack, type StackResult } from '../src/core/stackOps';
 import { assignFunctions } from '../src/decor/assign';
 import { STATE_IDS, type StateId, type ThemeId } from '../src/decor/ids';
 import { getTheme } from '../src/decor/themes';
@@ -13,7 +13,7 @@ import { buildGeometry } from '../src/render/geometry';
 import { normalizeRender, STYLE_IDS, type RenderOptions } from '../src/render/options';
 import { decorLayout } from '../src/render/parts/decor';
 import { labelRect } from '../src/render/parts/labels';
-import { stairLayout, type StairEnd } from '../src/render/parts/stairs';
+import { stairEnds, stairLayout, type StairEnd } from '../src/render/parts/stairs';
 import { renderLevel } from '../src/render/svg';
 import { levelOf } from './helpers';
 
@@ -38,14 +38,7 @@ function three(name: string, p: Partial<GenerationParams>, theme: ThemeId | 'non
 }
 
 /** Extrémités des escaliers respectés sur le niveau `floor`. */
-function ends(stack: DungeonStack, gen: StackResult, floor: number): StairEnd[] {
-  const spec = (f: number) => stack.levels.find((l) => l.floor === f)!;
-  return gen.stairways.flatMap((s): StairEnd[] => {
-    if (s.upper === floor) return [{ at: s.at, label: s.id, kind: stairKind(spec(s.upper)), end: 'top', target: s.lower }];
-    if (s.lower === floor) return [{ at: s.at, label: s.id, kind: stairKind(spec(s.upper)), end: 'bottom', target: s.upper }];
-    return [];
-  });
-}
+const ends = (stack: DungeonStack, gen: StackResult, floor: number): StairEnd[] => stairEnds(stack, gen.stairways, floor);
 
 const STACKS: [string, Partial<GenerationParams>, ThemeId | 'none'][] = [
   ['castle', { symmetric: true }, 'castle'],

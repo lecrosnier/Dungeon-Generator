@@ -1,4 +1,4 @@
-/** Historique des tirages (requêtes de lien), le plus récent à la fin. */
+/** Historique des états du donjon entier (liens de la pile, niveau affiché compris), le plus récent à la fin. */
 export type DrawHistory = readonly string[];
 
 const MAX_DRAWS = 20;

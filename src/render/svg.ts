@@ -17,7 +17,7 @@ import { gridSvg } from './parts/grid';
 import { labelZonesSvg, roomZonesSvg } from './parts/hits';
 import { labelsSvg } from './parts/labels';
 import { pillarsSvg } from './parts/pillars';
-import { stairLabelsSvg, stairLayout, stairsSvg, stairZonesSvg, type StairEnd } from './parts/stairs';
+import { stairLabelsSvg, stairLayout, stairsSvg, stairZoneRooms, stairZonesSvg, type StairEnd } from './parts/stairs';
 import { wallsPath } from './parts/walls';
 import { zoneBoundariesSvg } from './parts/zoneBounds';
 import { getStyle, type StyleContext } from './styles';
@@ -110,7 +110,7 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     // planches des passages sous les murs, qui en cachent les bouts (3b §7.2)
     barricadesSvg(level, palette, req.floorFilter, style.wall),
     wallsPath(geom, base.fork('walls'), { ...style.wall, color: palette.ink }),
-    req.interactive ? roomZonesSvg(level, req.retouches?.pillars ?? [], names) : '',
+    req.interactive ? roomZonesSvg(level, req.retouches?.pillars ?? [], names, stairs ? stairZoneRooms(level, req.stairs!) : undefined) : '',
     doorsSvg(level, palette, req.floorFilter, style.wall, req.interactive),
     labelsSvg(level, palette, req.floorFilter, stairs?.roomLabels),
     stairs ? stairLabelsSvg(stairs, palette, req.floorFilter) : '',

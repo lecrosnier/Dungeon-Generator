@@ -2,8 +2,8 @@ import { OPPOSITE_SIDE, pointKey, rectCells, rectInside, rectsOverlap, sameRect,
 import type { Level } from '../../core/model';
 import { Rng } from '../../core/rng';
 import { shapeCells } from '../../core/shapes';
-import { levelName } from '../../core/stack';
-import type { StairKind } from '../../core/stackOps';
+import { levelName, type DungeonStack, type Stairway } from '../../core/stack';
+import { stairKind, type StairKind } from '../../core/stackOps';
 import { stairRooms } from '../../decor/assign';
 import { floorOwners } from '../../decor/openings';
 import { t } from '../../i18n';
@@ -25,6 +25,33 @@ export interface StairEnd {
   kind: StairKind;
   end: 'top' | 'bottom';
   target: number;
+}
+
+/**
+ * Extrémités sur le niveau `floor` des escaliers `stairways` de la pile (ceux que `generateStack` a respectés) :
+ * `top` si `floor` est leur niveau du haut, `bottom` s'il est leur niveau du bas ; forme d'après le niveau du haut.
+ */
+export function stairEnds(stack: DungeonStack, stairways: readonly Stairway[], floor: number): StairEnd[] {
+  const spec = (f: number) => stack.levels.find((l) => l.floor === f)!;
+  return stairways.flatMap((s): StairEnd[] => {
+    if (s.upper === floor) return [{ at: s.at, label: s.id, kind: stairKind(spec(s.upper)), end: 'top', target: s.lower }];
+    if (s.lower === floor) return [{ at: s.at, label: s.id, kind: stairKind(spec(s.upper)), end: 'bottom', target: s.upper }];
+    return [];
+  });
+}
+
+/** Salles dont le sol touche une zone d'escalier (des piliers pourraient la couvrir). */
+export function stairZoneRooms(level: Level, stairs: readonly StairEnd[]): Set<number> {
+  const owners = floorOwners(level);
+  const ids = new Set(level.rooms.map((r) => r.id));
+  const out = new Set<number>();
+  for (const z of stairs.flatMap((s) => s.at)) {
+    for (const c of rectCells(z)) {
+      const id = owners.get(pointKey(c));
+      if (id !== undefined && ids.has(id)) out.add(id);
+    }
+  }
+  return out;
 }
 
 /** Symbole dessiné dans une zone : toutes les extrémités qui la partagent (colimaçon d'un niveau du milieu de tour). */

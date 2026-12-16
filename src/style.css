@@ -71,3 +71,18 @@ select { width: 100%; }
   .help-btn { position: fixed; right: 16px; bottom: 16px; }
   .help-bubble { position: fixed; right: 16px; bottom: 56px; max-width: min(320px, calc(100vw - 32px)); }
 }
+/* Barre des niveaux (spec multi-niveaux §10) : onglets du plus haut au plus bas, croix sur les extrêmes, boutons d'ajout. */
+.level-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.level-tabs-list { display: flex; flex-wrap: wrap; gap: 4px; margin-right: 6px; }
+.level-tab { display: inline-flex; align-items: center; border: 1px solid #c9c4ba; border-radius: 4px; background: #fff; }
+.level-tab.selected { border-color: #2f5d9e; background: #2f5d9e; }
+.level-tab button { border: 0; background: none; cursor: pointer; padding: 4px 8px; }
+.level-tab.selected button { color: #fff; font-weight: 600; }
+.level-tab .level-tab-close { padding: 4px 6px 4px 0; color: #777; }
+.level-tab.selected .level-tab-close { color: #dfe7f3; }
+.level-add { border: 1px dashed #8a99b0; border-radius: 4px; background: none; color: #2f5d9e; cursor: pointer; padding: 4px 8px; }
+.level-add:disabled { color: #aaa; border-color: #ccc; cursor: default; }
+#preview [data-target-floor] { pointer-events: auto; cursor: pointer; }
+#preview [data-target-floor]:hover { fill: rgba(70, 130, 220, 0.25); }
+.seed-line .new-dungeon { margin-left: 0; }
+.top .seed-line + .seed-line { margin-top: 6px; }
