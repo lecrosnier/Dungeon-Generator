@@ -8,19 +8,20 @@
  *                                  une valeur égale à la valeur par défaut est omise
  *   e1.ct=b:s:0,0:5x4,6x6          contour de bandes : b:<côté>:<x>,<y>:<h>x<hw>[x<court>],… (origine du plan orienté)
  *   e1.ct=z:-4,-3,30,28            contour de zone : z:<x>,<y>,<w>,<h>
- *   st=A:0:-1:12,7,3,3/20,7,3,3;B:… escaliers : <lettre>:<haut>:<bas>:<zone>/<zone> (zone = x,y,w,h)
+ *   st=A:0:-1:12,7,3,3/20,7,3,3;B:… escaliers : <lettre>:<haut>:<bas>:<zone>/<zone>[:p] (zone = x,y,w,h ; `p` :
+ *                                  extrémité du niveau intérieur posée dans son plan existant, `Stairway.placed`)
  * Les réglages communs (dessin, grille, roche, limites de zone) ne sont jamais préfixés. Seed absente d'un niveau :
  * `<seed du rez-de-chaussée>-<marque>`. Le contour s'écrit aussi sans préfixe (`ct`) pour le rez-de-chaussée.
- * Un lien abîmé est normalisé sans erreur (rez-de-chaussée ajouté, 5 niveaux au plus, pas de trou).
+ * Un lien abîmé est normalisé sans erreur (rez-de-chaussée ajouté, 5 niveaux au plus, pas de trou ; contours et zones
+ * de taille nulle ignorés). Les escaliers hors des contours sont écartés ensuite par `generateStack`.
  */
 import type { StateId, ThemeId } from '../decor/ids';
 import type { Band } from '../gen/building/footprint';
 import { DEFAULT_RENDER, renderFromQuery, renderToQuery, type RenderOptions } from '../render/options';
 import type { Rect, Side } from './geometry';
 import { DEFAULT_PARAMS, paramsFromQuery, paramsToQuery } from './params';
-import { floorKey, type DungeonStack, type FrozenContour, type LevelSpec, type Stairway } from './stack';
+import { floorKey, MAX_LEVELS, type DungeonStack, type FrozenContour, type LevelSpec, type Stairway } from './stack';
 
-const MAX_LEVELS = 5;
 const AMBIANCE_KEYS = ['th', 'et', 'dec', 'env'] as const;
 const RETOUCHE_KEYS = ['pil', 'dk', 'fn'] as const;
 const SIDES: readonly Side[] = ['n', 's', 'e', 'w'];
@@ -47,7 +48,7 @@ function contourFromString(s: string | null): FrozenContour | undefined {
   const [kind, ...rest] = s.split(':');
   if (kind === 'z' && rest.length === 1) {
     const v = intList(rest[0]!, 4);
-    return v ? { kind: 'zone', rect: { x: v[0]!, y: v[1]!, w: v[2]!, h: v[3]! } } : undefined;
+    return v && v[2]! > 0 && v[3]! > 0 ? { kind: 'zone', rect: { x: v[0]!, y: v[1]!, w: v[2]!, h: v[3]! } } : undefined;
   }
   if (kind === 'b' && rest.length === 3) {
     const side = SIDES.find((x) => x === rest[0]);
@@ -55,7 +56,7 @@ function contourFromString(s: string | null): FrozenContour | undefined {
     const bands: Band[] = [];
     for (const part of rest[2]!.split(',')) {
       const m = /^(\d+)x(\d+)(?:x(\d+))?$/.exec(part);
-      if (!m) return undefined;
+      if (!m || Number(m[1]) === 0 || Number(m[2]) === 0 || m[3] === '0') return undefined;
       bands.push(m[3] === undefined ? { h: Number(m[1]), hw: Number(m[2]) } : { h: Number(m[1]), hw: Number(m[2]), court: Number(m[3]) });
     }
     return side && o ? { kind: 'bands', bands, side, origin: { x: o[0]!, y: o[1]! } } : undefined;
@@ -64,20 +65,20 @@ function contourFromString(s: string | null): FrozenContour | undefined {
 }
 
 const stairwayToString = (s: Stairway): string =>
-  `${s.id}:${s.upper}:${s.lower}:${s.at.map((r) => `${r.x},${r.y},${r.w},${r.h}`).join('/')}`;
+  `${s.id}:${s.upper}:${s.lower}:${s.at.map((r) => `${r.x},${r.y},${r.w},${r.h}`).join('/')}${s.placed ? ':p' : ''}`;
 
 function stairwayFromString(s: string): Stairway | null {
-  const [id, up, low, at] = s.split(':');
+  const [id, up, low, at, flag] = s.split(':');
   const upper = int(up ?? '');
   const lower = int(low ?? '');
   if (!id || !/^\w+$/.test(id) || upper === null || lower === null || lower !== upper - 1 || !at) return null;
   const rects: Rect[] = [];
   for (const part of at.split('/')) {
     const v = intList(part, 4);
-    if (!v) return null;
+    if (!v || v[2]! <= 0 || v[3]! <= 0) return null;
     rects.push({ x: v[0]!, y: v[1]!, w: v[2]!, h: v[3]! });
   }
-  return { id, upper, lower, at: rects };
+  return flag === 'p' ? { id, upper, lower, at: rects, placed: true } : { id, upper, lower, at: rects };
 }
 
 /** Marques de niveaux d'un lien : rez-de-chaussée ajouté, sans trou, 5 au plus, du haut vers le bas. */

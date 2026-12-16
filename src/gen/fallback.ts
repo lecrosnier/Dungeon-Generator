@@ -85,7 +85,9 @@ function union(a: Rect, b: Rect): Rect {
  * la porte reste à une case hors des bornes : seul cas où le contour est dépassé.
  */
 function singleRoom(params: GenerationParams, plant: Plant, area: Rect): Draft {
-  const box = plant.zones.reduce(union);
+  // sans zone imposée (rez-de-chaussée resté figé sans voisin) : salle de 3×3 au centre
+  const box = plant.zones.length > 0 ? plant.zones.reduce(union)
+    : { x: area.x + Math.floor(area.w / 2) - 1, y: area.y + Math.floor(area.h / 2) - 1, w: 3, h: 3 };
   let bounds = area;
   let room = box;
   let entranceDoor: DraftDoor = { at: { x: box.x, y: box.y }, orientation: 'h' };

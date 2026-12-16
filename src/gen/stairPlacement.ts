@@ -31,6 +31,8 @@ export interface StairContext {
   existing?: readonly Rect[];
   /** Salles qui ont des piliers (retouche `pil`) : la zone évite leurs piliers. */
   pillarRooms?: readonly number[];
+  /** Contour figé du niveau : la zone y tient (`contourHolds`) si possible. */
+  contour?: FrozenContour;
 }
 
 /**
@@ -38,7 +40,7 @@ export interface StairContext {
  * 0 strict (salle ordinaire, hors abords des portes, numéro sans marge, piliers, cases partielles, à une case au
  * moins des cages existantes) ; 1 le numéro (déplacé au rendu) et les piliers sont acceptés ; 2 les voisines des
  * ouvertures aussi ; 3 galeries et cour aussi, cages existantes seulement sans chevauchement ; 4 tout le sol plein
- * d'une salle accessible, ouvertures comprises.
+ * d'une salle accessible, ouvertures comprises. Les cages d'escalier (`stairs`) sont exclues à tous les degrés.
  */
 const PASSES = 5;
 
@@ -56,13 +58,15 @@ interface Candidate {
  * bas, escalier de service dans une aile, contre le mur extérieur, loin de l'entrée. Autres niveaux : vers le bas,
  * salle d'une fonction préférée du lieu puis la plus loin de l'entrée ; vers le haut, la plus grande salle ; Tour de
  * sorcier : salle ronde de préférence, colimaçon `existing` repris tel quel. Sans zone libre, les exigences sont
- * relâchées pas à pas (`PASSES`) ; jamais dans la roche ni dans une salle inaccessible (sauf niveau sans aucune
- * salle de 3×3 : la zone couvre au mieux le sol de la plus grande salle accessible).
+ * relâchées pas à pas (`PASSES`, puis `lastResort`) ; jamais dans la roche ni dans une salle inaccessible (sauf
+ * niveau dont aucune salle ordinaire accessible n'a 3×3 cases de sol : la zone couvre au mieux le sol de la plus
+ * grande).
  */
 export function placeStairway(level: Level, ctx: StairContext): Rect[] {
   const existing = ctx.existing ?? [];
   if (!level.building && ctx.theme === 'wizard' && existing.length > 0) return existing.map((r) => ({ ...r }));
-  const site = new Site(level, existing, ctx.pillarRooms ?? []);
+  const contour = ctx.contour;
+  const site = new Site(level, existing, ctx.pillarRooms ?? [], contour ? (r) => contourHolds(contour, r) : () => true);
   const frame = level.building ? buildingFrame(level, level.building) : null;
   const prefs = ctx.theme === 'none' ? [] : getTheme(ctx.theme).stairFunctions ?? [];
   const preferred = (c: Candidate) => (prefs.includes(ctx.functions.get(c.room.id) ?? '') ? 1 : 0);
@@ -76,16 +80,17 @@ export function placeStairway(level: Level, ctx: StairContext): Rect[] {
     const strict = site.candidates(0);
     const byCorner = new Map(strict.map((c) => [pointKey(c.rect), c]));
     const pairs = strict.filter((c) => {
+      if (!frame.cageFits(c.rect)) return false;
       const m = frame.mirror(c.rect);
       const twin = byCorner.get(pointKey(m));
       return twin !== undefined && twin.room.id !== c.room.id && !near(c.rect, m);
     });
     const best = pick(pairs, honour);
     if (best) return [best.rect, frame.mirror(best.rect)];
-    return [site.choose(honour)];
+    return [site.choose(honour, frame.cageFits)];
   }
   if (frame) {
-    return [site.choose((c) => [frame.inWing(c.room) ? 1 : 0, frame.exterior(c.rect) ? 1 : 0, preferred(c), fromEntrance(c)])];
+    return [site.choose((c) => [frame.inWing(c.room) ? 1 : 0, frame.exterior(c.rect) ? 1 : 0, preferred(c), fromEntrance(c)], frame.cageFits)];
   }
   const round = (c: Candidate) => (ctx.theme === 'wizard' && c.room.shape.kind === 'round' ? 1 : 0);
   if (ctx.direction === 'down') return [site.choose((c) => [round(c), preferred(c), fromEntrance(c)])];
@@ -111,7 +116,8 @@ export function allowedZone(neighbour: FrozenContour, direction: 'up' | 'down'):
  * Bandes d'un étage au-dessus du bâtiment `below` (spec §6.3, tirage au choix du constructeur, §13) : une suite
  * d'au moins deux bandes consécutives du dessous, la première rognée par le fond, la dernière par l'entrée, chaque
  * demi-largeur réduite ou gardée (U : largeurs et cour gardées), même côté, même axe. Chaque bande d'étage est
- * contenue dans une bande du dessous et chaque zone de `mustContain` dans une bande d'étage. Parmi les bandes du
+ * contenue dans une bande du dessous et chaque zone de `mustContain` dans une bande d'étage (précondition : les zones
+ * sont dans le sol des bandes du dessous ; sinon, bandes du dessous telles quelles). Parmi les bandes du
  * dessous telles quelles et `UPPER_SAMPLES` tirages valides, l'aire la plus proche de celle visée pour `roomCount`
  * l'emporte.
  */
@@ -136,7 +142,11 @@ export function drawUpperBands(rng: Rng, below: FrozenContour & { kind: 'bands' 
     return zones.every((z) => fr.some((r) => inside(z, r)));
   };
   const area = (u: Upper) => u.bands.reduce((s, b) => s + b.h * b.hw, 0);
-  let best: Upper = { bands: below.bands.map((b) => ({ ...b })), top: rects[0]!.y };
+  // Tout tirage est contenu dans les bandes du dessous : si elles ne tiennent pas les zones, aucun ne les tient
+  // (précondition non tenue, zones hors du sol du dessous) et les bandes du dessous sont renvoyées telles quelles.
+  const whole: Upper = { bands: below.bands.map((b) => ({ ...b })), top: rects[0]!.y };
+  if (!holds(whole)) return { kind: 'bands', bands: whole.bands, side: below.side, origin: { ...below.origin } };
+  let best = whole;
   let gap = Math.abs(area(best) - target);
   for (let k = 0; k < UPPER_SAMPLES && n >= 2; k++) {
     const i = rng.int(0, n - 2);
@@ -164,6 +174,20 @@ export function drawUpperBands(rng: Rng, below: FrozenContour & { kind: 'bands' 
   return { kind: 'bands', bands: best.bands, side: below.side, origin: { x: o.x + below.origin.x, y: o.y + below.origin.y } };
 }
 
+/**
+ * Zone d'escalier tenue par un contour figé : à une case au moins du bord d'un contour de zone, dans le sol d'une bande
+ * d'un contour de bâtiment.
+ */
+export function contourHolds(c: FrozenContour, r: Rect): boolean {
+  if (c.kind === 'zone') return inside(r, { x: c.rect.x + 1, y: c.rect.y + 1, w: c.rect.w - 2, h: c.rect.h - 2 });
+  const { rects, bounds } = bandRects(c.bands);
+  const orient = orientRect(c.side, bounds.w, bounds.h);
+  return rects.some((q) => {
+    const o = orient(q);
+    return inside(r, { ...o, x: o.x + c.origin.x, y: o.y + c.origin.y });
+  });
+}
+
 /** Cases libres et zones candidates d'un niveau, par degré d'exigence. */
 class Site {
   readonly entrance: Point;
@@ -172,7 +196,12 @@ class Site {
   private readonly partial: Set<string>;
   private readonly cache = new Map<number, Candidate[]>();
 
-  constructor(private readonly level: Level, private readonly existing: readonly Rect[], private readonly pillarRooms: readonly number[]) {
+  constructor(
+    private readonly level: Level,
+    private readonly existing: readonly Rect[],
+    private readonly pillarRooms: readonly number[],
+    private readonly within: (r: Rect) => boolean,
+  ) {
     const ids = reachableRooms(level);
     this.reachable = level.rooms.filter((r) => ids.has(r.id));
     this.owners = floorOwners(level);
@@ -194,13 +223,13 @@ class Site {
     const b = this.level.bounds;
     const avoid = pass < 3 ? this.existing.map((e) => grow(e, 1)) : this.existing;
     for (const room of this.reachable) {
-      if (pass < 3 && (room.gallery || room.court || room.stairs)) continue;
+      if (room.stairs || (pass < 3 && (room.gallery || room.court))) continue;
       const free = this.freeCells(room, pass);
       const r = shapeBounds(room.shape);
       for (let y = Math.max(r.y, b.y + 1); y + ZONE <= Math.min(r.y + r.h, b.y + b.h - 1); y++) {
         for (let x = Math.max(r.x, b.x + 1); x + ZONE <= Math.min(r.x + r.w, b.x + b.w - 1); x++) {
           const rect = { x, y, w: ZONE, h: ZONE };
-          if (rectCells(rect).every((c) => free.has(pointKey(c))) && !avoid.some((e) => overlaps(rect, e))) out.push({ rect, room });
+          if (rectCells(rect).every((c) => free.has(pointKey(c))) && !avoid.some((e) => overlaps(rect, e)) && this.within(rect)) out.push({ rect, room });
         }
       }
     }
@@ -210,12 +239,15 @@ class Site {
 
   /**
    * Meilleure zone selon `score` (comparaison lexicographique, la plus grande l'emporte ; égalité : la première
-   * trouvée) au premier degré d'exigence qui en offre une ; dernier recours : `lastResort`.
+   * trouvée) au premier degré d'exigence qui en offre une, parmi celles qui satisfont `fits` d'abord (à tous les
+   * degrés), puis parmi toutes ; dernier recours : `lastResort`.
    */
-  choose(score: (c: Candidate) => number[]): Rect {
-    for (let pass = 0; pass < PASSES; pass++) {
-      const best = pick(this.candidates(pass), score);
-      if (best) return best.rect;
+  choose(score: (c: Candidate) => number[], fits?: (r: Rect) => boolean): Rect {
+    for (const keep of fits ? [fits, null] : [null]) {
+      for (let pass = 0; pass < PASSES; pass++) {
+        const best = pick(keep ? this.candidates(pass).filter((c) => keep(c.rect)) : this.candidates(pass), score);
+        if (best) return best.rect;
+      }
     }
     return this.lastResort();
   }
@@ -238,11 +270,28 @@ class Site {
   }
 
   /**
-   * Aucune salle accessible n'a de sol plein de 3×3 : la zone (dans les bornes, à une case du bord) qui couvre le
-   * plus de sol de la plus grande salle accessible.
+   * Aucun degré n'offre de zone. D'abord 3×3 cases de sol d'une salle ordinaire accessible (hors cages), cases
+   * partielles comprises, dans le contour et sans chevaucher les zones `existing` ; puis en les chevauchant ; puis
+   * hors du contour. À défaut (aucune salle ordinaire accessible n'a 3×3 cases de sol), la zone (dans les bornes, à
+   * une case du bord) qui couvre le plus de sol de la plus grande d'entre elles.
    */
   private lastResort(): Rect {
-    const room = this.reachable.reduce((a, r) => (this.area(r) > this.area(a) ? r : a), this.reachable[0] ?? this.level.rooms[0]!);
+    const rooms = this.reachable.filter((r) => !r.stairs);
+    for (const [inside, overlap] of [[true, false], [true, true], [false, false], [false, true]] as const) {
+      for (const room of rooms) {
+        const floor = new Set(shapeCells(room.shape).map(pointKey));
+        const r = shapeBounds(room.shape);
+        for (let y = r.y; y + ZONE <= r.y + r.h; y++) {
+          for (let x = r.x; x + ZONE <= r.x + r.w; x++) {
+            const rect = { x, y, w: ZONE, h: ZONE };
+            if (!rectCells(rect).every((c) => floor.has(pointKey(c)))) continue;
+            if ((overlap || !this.existing.some((e) => overlaps(rect, e))) && (!inside || this.within(rect))) return rect;
+          }
+        }
+      }
+    }
+    const pool = rooms.length > 0 ? rooms : this.reachable;
+    const room = pool.reduce((a, r) => (this.area(r) > this.area(a) ? r : a), pool[0] ?? this.level.rooms[0]!);
     const floor = new Set(shapeCells(room.shape).map(pointKey));
     const b = this.level.bounds;
     const r = shapeBounds(room.shape);
@@ -317,6 +366,15 @@ function buildingFrame(level: Level, b: NonNullable<Level['building']>) {
     band(r: Rect): number {
       const c = toCanonical(r);
       return rects.findIndex((q) => c.y >= q.y && c.y < q.y + q.h);
+    },
+    /**
+     * La zone pourra devenir une cage quand le niveau sera régénéré autour d'elle (`growBuilding`) : hors de la bande
+     * de la grande salle, et à deux cases au moins de la colonne d'axe (une galerie d'une case et son mur).
+     */
+    cageFits(r: Rect): boolean {
+      const c = toCanonical(r);
+      const band = rects.findIndex((q) => c.y >= q.y && c.y < q.y + q.h);
+      return band >= 1 && (c.x + c.w - 1 <= axis - 2 || c.x >= axis + 2);
     },
     /** Cases entre la zone et la colonne d'axe. */
     axisGap(r: Rect): number {

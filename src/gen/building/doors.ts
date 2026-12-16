@@ -243,7 +243,7 @@ function accessTree(rng: Rng, g: DoorGraph, leaves: ReadonlySet<number>, entranc
     const strict = cands.filter((c) => c.good && !tooClose(c.door.at, placed, X));
     const pool = strict.length || !relaxed
       ? strict
-      : [cands.filter((c) => !tooClose(c.door.at, placed, X)), cands.filter((c) => c.good), cands].find((p) => p.length)!;
+      : [cands.filter((c) => !tooClose(c.door.at, placed, X)), cands.filter((c) => c.good), cands].find((p) => p.length) ?? [];
     if (pool.length === 0) return false;
     const door: DraftDoor = { ...rng.pick(pool).door };
     if (parts[j]!.secret) door.forced = 'secret';

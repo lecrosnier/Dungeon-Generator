@@ -15,6 +15,16 @@ export interface Stairway {
   upper: number;
   lower: number;
   at: Rect[];
+  /**
+   * L'extrémité du niveau intérieur (le plus proche du rez-de-chaussée, `innerFloor`) a été posée dans son plan
+   * existant, qui n'a pas été régénéré depuis : elle n'est pas une ancre de sa génération (spec §5.3, §5.5).
+   */
+  placed?: true;
+}
+
+/** Niveau intérieur d'un escalier : celui qui existait quand l'escalier a été créé en ajoutant l'autre. */
+export function innerFloor(s: Stairway): number {
+  return s.upper <= 0 ? s.upper : s.lower;
 }
 
 /**
@@ -35,6 +45,9 @@ export interface LevelSpec {
   retouchesQuery: string;
   contour?: FrozenContour;
 }
+
+/** Nombre maximal de niveaux d'une pile. */
+export const MAX_LEVELS = 5;
 
 /** Niveaux triés du plus haut au plus bas. */
 export interface DungeonStack {

@@ -15,7 +15,7 @@ import { canonicalRect, orientRect } from '../src/gen/building/orient';
 import { contourRect } from '../src/gen/fallback';
 import { generate } from '../src/gen/generate';
 import { contourOf, generateLevel } from '../src/gen/level';
-import { allowedZone, drawUpperBands, placeStairway } from '../src/gen/stairPlacement';
+import { allowedZone, contourHolds, drawUpperBands, placeStairway } from '../src/gen/stairPlacement';
 import { buildGeometry } from '../src/render/geometry';
 import { pillarCenters } from '../src/render/parts/pillars';
 
@@ -126,12 +126,20 @@ function freeZones(lv: Level, existing: readonly Rect[] = [], pillarRooms: reado
   return out;
 }
 
-/** La zone est libre si le niveau en offre une, sinon au moins dans le sol d'une salle accessible. */
+/**
+ * La zone est libre si le niveau en offre une, sinon au moins dans le sol d'une salle accessible. Bâtiment
+ * symétrique : les zones qui pourront devenir des cages (`canon(lv).fits`) passent d'abord, à tout degré
+ * d'exigence ; une zone libre de ce genre est donc choisie s'il en existe, et une zone qui n'en est pas une n'est
+ * choisie qu'à défaut de toute autre, libre si possible.
+ */
 function expectPlaced(lv: Level, z: Rect, existing: readonly Rect[], label: string, pillarRooms: readonly number[] = []): Room {
   const room = hostRoom(lv, z);
   expect(room, label).toBeDefined();
   expect(accessible(lv).has(room!.id), label).toBe(true);
-  if (freeZones(lv, existing, pillarRooms).length > 0) expect(freeFault(lv, z, existing, pillarRooms), label).toBeNull();
+  const free = freeZones(lv, existing, pillarRooms);
+  const fits = lv.building ? canon(lv).fits : () => true;
+  if (free.some((f) => fits(f.rect))) expect(fits(z), `${label} cage possible`).toBe(true);
+  if (free.some((f) => fits(f.rect)) || (!fits(z) && free.length > 0)) expect(freeFault(lv, z, existing, pillarRooms), label).toBeNull();
   for (const e of existing) expect(overlaps(z, e), label).toBe(false);
   return room!;
 }
@@ -161,7 +169,9 @@ function canon(lv: Level) {
     const out: [number, number][] = [[0, -1], [0, 1], [-1, 0], [1, 0]];
     return sides.some((cells, k) => cells.every(([x, y]) => !inF(x, y) && !inF(x + out[k]![0], y + out[k]![1])));
   };
-  return { mirror, band, wing, bordersAxis, exterior };
+  /** Zone qui pourra devenir une cage : hors de la bande de la grande salle, à deux cases au moins de l'axe. */
+  const fits = (r: Rect) => { const c = toC(r); return band(r) >= 1 && (c.x + c.w - 1 <= axis - 2 || c.x >= axis + 2); };
+  return { mirror, band, wing, bordersAxis, exterior, fits };
 }
 
 const same = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
@@ -211,7 +221,7 @@ describe('placeStairway : château symétrique', () => {
       const zones = placeStairway(lv, { theme: 'castle', direction: 'up', functions: fnsOf(lv, 'castle', p.seed) });
       for (const z of zones) expectPlaced(lv, z, [], `${i}`);
       const free = freeZones(lv);
-      const mirrored = free.filter((f) => free.some((g) => same(g.rect, c.mirror(f.rect)) && g.room.id !== f.room.id));
+      const mirrored = free.filter((f) => c.fits(f.rect) && free.some((g) => same(g.rect, c.mirror(f.rect)) && g.room.id !== f.room.id));
       const best = mirrored.filter((f) => c.band(f.rect) === 1 && c.bordersAxis(f.room));
       expect(zones.length, `${i}`).toBe(mirrored.length > 0 ? 2 : 1);
       if (zones.length !== 2) continue;
@@ -239,7 +249,7 @@ describe('placeStairway : château symétrique', () => {
       const zones = placeStairway(lv, { theme: 'castle', direction: 'down', functions });
       expect(zones.length, `${i}`).toBe(1);
       const room = expectPlaced(lv, zones[0]!, [], `${i}`);
-      const good = freeZones(lv).filter((f) => c.wing(f.room) && c.exterior(f.rect));
+      const good = freeZones(lv).filter((f) => c.fits(f.rect) && c.wing(f.room) && c.exterior(f.rect));
       if (good.length === 0) continue;
       expect(c.wing(room), `${i} aile`).toBe(true);
       expect(c.exterior(zones[0]!), `${i} mur extérieur`).toBe(true);
@@ -325,6 +335,59 @@ describe('placeStairway : repli', () => {
       expect(room?.id).toBe(1);
     }
   });
+
+  // entrée : boyau 2×12 (la plus grande, sans 3×3) ; salle 3×3 accessible, déjà occupée par un escalier ; cage
+  // d'escalier 3×3 accessible
+  const thin = (stairs: boolean): Level => ({
+    index: 0,
+    bounds: { x: 0, y: 0, w: 30, h: 20 },
+    rooms: [
+      { id: 1, shape: { kind: 'rect', rect: { x: 1, y: 1, w: 2, h: 12 } }, role: 'entrance', depth: 0 },
+      { id: 2, shape: { kind: 'rect', rect: { x: 6, y: 2, w: 3, h: 3 } }, role: 'normal', depth: 1 },
+      { id: 3, shape: { kind: 'rect', rect: { x: 12, y: 2, w: 3, h: 3 } }, role: 'normal', depth: 1, ...(stairs ? { stairs: true as const } : {}) },
+    ],
+    corridors: [],
+    doors: [{ id: 0, at: { x: 1, y: 13 }, orientation: 'h', kind: 'normal', outside: true }],
+    connections: [
+      { id: 0, a: 1, b: 2, via: { kind: 'open' }, isLoop: false },
+      { id: 1, a: 2, b: 3, via: { kind: 'open' }, isLoop: false },
+    ],
+  });
+
+  test('dernier recours : jamais en partie dans la roche s\'il existe 3×3 cases de sol accessibles', () => {
+    const lv = thin(true);
+    const taken = { x: 6, y: 2, w: 3, h: 3 };
+    for (const direction of ['up', 'down'] as const) {
+      // la salle 2 (zone existante) plutôt que la plus grande salle, sans 3×3 de sol
+      expect(placeStairway(lv, { theme: 'none', direction, functions: new Map(), existing: [taken] })).toEqual([taken]);
+    }
+  });
+
+  test('les cages d\'escalier ne reçoivent jamais d\'escalier, à aucun degré', () => {
+    for (const direction of ['up', 'down'] as const) {
+      // sans cage : la salle 3 est libre ; cage : la salle 2, même chevauchant l'escalier existant
+      expect(placeStairway(thin(false), { theme: 'none', direction, functions: new Map(), existing: [{ x: 6, y: 2, w: 3, h: 3 }] }))
+        .toEqual([{ x: 12, y: 2, w: 3, h: 3 }]);
+      expect(placeStairway(thin(true), { theme: 'none', direction, functions: new Map() })).toEqual([{ x: 6, y: 2, w: 3, h: 3 }]);
+    }
+  });
+
+  test('contour figé : la zone tient dans le sol des bandes (niveau de secours dans un contour de bâtiment)', () => {
+    for (let i = 0; i < 20; i++) {
+      const lv = levelOf(symParams(i));
+      const c = contourOf(generate(symParams(i))) as Bands;
+      for (const direction of ['up', 'down'] as const) {
+        for (const z of placeStairway(lv, { theme: 'castle', direction, functions: new Map(), contour: c })) {
+          expect(contourHolds(c, z), `${i}`).toBe(true);
+        }
+      }
+      // contour de zone plus petit que le niveau : zones à une case au moins de son bord
+      const r = lv.bounds;
+      const zone: FrozenContour = { kind: 'zone', rect: { x: r.x, y: r.y, w: Math.ceil(r.w / 2), h: r.h } };
+      const [z] = placeStairway(lv, { theme: 'castle', direction: 'down', functions: new Map(), contour: zone });
+      if (freeZones(lv).some((f) => contourHolds(zone, f.rect))) expect(contourHolds(zone, z!), `${i} zone`).toBe(true);
+    }
+  });
 });
 
 describe('zones permises', () => {
@@ -341,6 +404,14 @@ describe('zones permises', () => {
       const r = contourRect(down);
       const dx = Math.round(box.w / 3), dy = Math.round(box.h / 3);
       expect(r).toEqual({ x: box.x - dx, y: box.y - dy, w: box.w + 2 * dx, h: box.h + 2 * dy });
+    }
+  });
+
+  test('drawUpperBands : zones hors du sol du dessous (précondition non tenue) → bandes du dessous telles quelles', () => {
+    for (let i = 0; i < 10; i++) {
+      const below = contourOf(generate(symParams(i))) as Bands;
+      const outside = { x: below.origin.x - 10, y: below.origin.y - 10, w: 3, h: 3 };
+      expect(drawUpperBands(new Rng('pre' + i), below, 6, [outside])).toEqual(below);
     }
   });
 

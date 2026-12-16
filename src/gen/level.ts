@@ -173,10 +173,14 @@ function caveAttempts(p: GenerationParams, c: LevelConstraints, root: Rng): Buil
  */
 function workArea(p: GenerationParams, c: LevelConstraints, k: number): Rect {
   if (c.contour) return contourRect(c.contour);
-  const base = p.roomShapes === 'cavern' ? caveWorkAreaSide(p.roomCount, p.bigRooms, p.bigRoomSize) * CAVERN_AREA
+  return around(c.anchors.flatMap((a) => a.at), Math.round(workSide(p) * GROWTH_FACTOR ** k));
+}
+
+/** Côté de la zone de travail habituelle d'un niveau non symétrique, selon son mode. */
+export function workSide(p: GenerationParams): number {
+  return p.roomShapes === 'cavern' ? caveWorkAreaSide(p.roomCount, p.bigRooms, p.bigRoomSize) * CAVERN_AREA
     : CAVE_MODES.has(p.roomShapes) ? caveWorkAreaSide(p.roomCount, p.bigRooms, p.bigRoomSize)
     : workAreaSide(p.roomCount, p.bigRooms, p.bigRoomSize);
-  return around(c.anchors.flatMap((a) => a.at), Math.round(base * GROWTH_FACTOR ** k));
 }
 
 /**
@@ -199,7 +203,7 @@ function frameOf(rng: Rng, p: GenerationParams, c: LevelConstraints, arrival: Re
 }
 
 /** Bord de `zone` le plus proche de `r` (sud, nord, est, ouest à égalité). */
-function nearestSide(zone: Rect, r: Rect): Side {
+export function nearestSide(zone: Rect, r: Rect): Side {
   const gaps: [Side, number][] = [
     ['s', zone.y + zone.h - (r.y + r.h)],
     ['n', r.y - zone.y],
