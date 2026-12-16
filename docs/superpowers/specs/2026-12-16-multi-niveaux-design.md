@@ -74,8 +74,8 @@ Passage {
   upper: number           // étage relatif du niveau du haut
   lower: number           // = upper − 1
   at: Rect[]              // une ou deux zones de 3×3, dans le repère commun
-  kind: 'stairs' | 'spiral' | 'ladder' | 'shaft' | 'ramp'
 }
+// forme (stairs | spiral | ladder | shaft | ramp) déduite au rendu, §7
 ```
 
 - **Exactement un passage entre deux niveaux voisins.**
@@ -95,17 +95,23 @@ Chaque niveau porte :
 - sa **seed** (intérieur) ;
 - ses réglages et ses retouches ;
 - son **contour**, figé dès qu'il a un voisin :
-  - pour un bâtiment symétrique : une **seed de contour**, dont sont tirées les bandes de l'emprise. Elle vaut la seed du niveau tant que le niveau est seul, ce qui garde à l'identique le donjon à un niveau ;
+  - pour un bâtiment symétrique : ses **bandes** (l'emprise réelle, avec son axe), enregistrées telles quelles. Tant que le niveau est seul, rien n'est enregistré et les bandes sont tirées comme aujourd'hui ;
   - pour les autres niveaux : une **zone** rectangulaire du repère commun, dans laquelle le niveau doit tenir.
 
-Les passages sont enregistrés avec leurs zones, leur forme et leur lettre.
+*Choix de Claude, après relecture :*
+- Le contour enregistré ne dépend plus du nombre de salles ni de l'emprise choisie. Une fois le contour figé, le menu Emprise est masqué pour ce niveau.
+- **Passer de symétrique à non symétrique** : la zone devient le rectangle englobant des bandes. **Passer de non symétrique à symétrique** : les bandes sont tirées dans la zone et doivent contenir les zones de passage ; sinon, génération de secours (§5.4).
+- Les règles entre voisins (§6.3) ne sont vérifiées qu'à la **création** d'un passage. Un changement ultérieur d'un niveau ne touche jamais ses voisins. Les contours étant figés et contenus les uns dans les autres à la création, un étage ne déborde jamais du contour figé du dessous. La case Symétrique d'un étage n'est verrouillée que tant que le niveau du dessous est symétrique.
+- Les zones de passage sont toujours à l'intérieur du contour figé, puisque ni l'un ni l'autre ne bougent.
+
+Les passages sont enregistrés avec leurs zones et leur lettre.
 
 En conséquence :
 - **Ajouter un niveau** (§5.5) place la nouvelle extrémité dans une salle existante du voisin, sans changer son plan. Le voisin garde son plan et ses retouches. Seul le décor de la salle qui reçoit l'escalier se réarrange pour laisser la zone libre.
 - **Relancer un niveau** change seulement sa seed. Son contour et ses passages ne bougent pas, et les autres niveaux restent identiques.
 - **Changer un réglage d'un niveau** (lieu, nombre de salles, formes…) ne régénère que ce niveau, dans son contour et autour de ses passages. Les voisins ne bougent pas.
-- **Retirer un niveau** (le plus haut ou le plus bas) retire aussi son passage. L'extrémité restante disparaît du voisin, et la salle retrouve son décor.
-- **Un niveau seul** se comporte exactement comme aujourd'hui : relancer change aussi son contour.
+- **Retirer un niveau** (le plus haut ou le plus bas) retire aussi son passage. L'extrémité restante disparaît du voisin, et la salle retrouve son décor. Le contour du voisin reste figé, pour ne pas le redessiner. *(Choix de Claude.)*
+- **Un niveau seul** se comporte exactement comme aujourd'hui : relancer change aussi son contour. Si son contour était resté figé après le retrait d'un voisin, cette relance le libère.
 - **« Nouveau donjon »** tire de nouvelles seeds pour tous les niveaux, puis reconstruit les passages et les contours en ajoutant les niveaux un par un : le rez-de-chaussée d'abord, puis les étages en montant, puis les sous-sols en descendant.
 
 ### 5.4 Génération d'un niveau
@@ -144,12 +150,17 @@ Les passages sont placés selon le rôle du niveau voisin. Quand le niveau exist
 - **Vers un sous-sol : escalier de service.**
   - Il est placé dans une aile, contre le mur extérieur, loin de l'entrée.
   - Son reflet n'est **pas** une cage : la règle « une cage et son reflet » est levée pour les passages vers le bas, et le reflet devient une pièce ordinaire.
-- **Tour de sorcier : colimaçon.** *(Choix de Claude.)*
-  - Un seul colimaçon traverse tous les niveaux de la tour, à la même position. Un niveau du milieu a donc une seule cage, qui porte les deux étiquettes « A▲ » et « B▼ ».
-  - Il est placé de préférence dans une salle ronde, contre la grande salle. La tour n'est pas symétrique, donc il n'y a pas d'axe à éviter.
 - **Aucune cage d'escalier ne mène nulle part.** Les vides tirés au hasard ne sont plus des cages d'escalier dès que le donjon a plus d'un niveau : ils deviennent un autre type de vide (pièce secrète, massif, vide sans explication). Avec un seul niveau, rien ne change. Un niveau seul qui reçoit son premier voisin garde ses cages existantes, puisqu'il ne bouge pas ; elles disparaissent à sa prochaine relance.
 
-**Niveaux symétriques sans porte extérieure** *(choix de Claude)* : hors du rez-de-chaussée, la galerie d'axe part de l'escalier d'arrivée au lieu de la porte d'entrée. Tous les niveaux gardent l'orientation du rez-de-chaussée.
+**Niveaux symétriques sans porte extérieure** *(choix de Claude)* : hors du rez-de-chaussée, la galerie d'axe part de l'escalier d'arrivée au lieu de la porte d'entrée. Si le rez-de-chaussée est symétrique, tous les niveaux symétriques gardent son orientation. Sinon, l'axe part du côté du contour le plus proche de la zone d'arrivée.
+
+**Escalier d'honneur posé dans un niveau existant** *(choix de Claude)* : on cherche deux zones 3×3 libres en miroir, d'abord dans les salles qui bordent la galerie d'axe après la grande salle, puis dans n'importe quelle paire de salles en miroir. À défaut, une seule zone. La même règle vaut entre deux étages symétriques.
+
+### 6.1 bis Tour de sorcier et autres niveaux non symétriques *(choix de Claude)*
+
+- L'extrémité d'un passage est une zone 3×3 **dans une salle ordinaire**, jamais une salle `stairs` : elle compte dans le nombre de salles et reçoit une fonction.
+- **Tour de sorcier : colimaçon.** Un seul colimaçon traverse tous les niveaux de la tour, à la même position. Sur un niveau du milieu, la même zone porte les deux passages et les deux étiquettes « A▲ » et « B▼ ». Il est placé de préférence dans une salle ronde.
+- Les autres lieux suivent §6.2 pour le choix de la salle.
 
 ### 6.2 Fonctions des salles autour d'un passage
 
@@ -180,7 +191,9 @@ La zone permise d'un nouveau niveau dépend du **contour figé** de son voisin, 
 
 ## 7. Formes des passages
 
-La forme d'un passage est choisie d'après le niveau du **haut**, au moment où le passage est créé, puis enregistrée. Ses deux extrémités occupent les mêmes zones de 3×3 ; le symbole y est dessiné à sa taille.
+La forme d'un passage est **déduite au moment du rendu** d'après le niveau du **haut** : elle suit donc un changement de lieu ou d'état. Ses deux extrémités occupent les mêmes zones de 3×3 ; le symbole y est dessiné à sa taille. *(Choix de Claude.)*
+
+Le lieu et l'état ne servent à la génération qu'au moment de **créer** un passage, pour choisir sa place (§6). Changer ensuite le lieu ou l'état d'un niveau ne déplace jamais ses passages. Le générateur d'un niveau reste une fonction de ses réglages de génération et des zones imposées, comme aujourd'hui.
 
 | Niveau du haut | Forme | Taille du symbole | Dessin en haut / en bas |
 |---|---|---|---|
@@ -210,8 +223,8 @@ Avec plusieurs niveaux :
 - **Les clés actuelles, sans préfixe**, décrivent le rez-de-chaussée, ainsi que les réglages communs de dessin et de grille.
 - **`nv`** : la liste des niveaux présents, par exemple `nv=1,0,-1`.
 - **Clés préfixées** par la marque du niveau, `e1.` pour l'étage 1 et `s1.` pour le sous-sol 1 : chaque autre niveau a ses clés de génération, d'ambiance et de retouches, par exemple `s1.seed`, `s1.rooms`, `s1.shapes`, `s1.th`, `s1.et`, `s1.pil`, `s1.dk`, `s1.fn`.
-- **Contour** de chaque niveau qui en a un figé : la seed de contour d'un bâtiment symétrique quand elle diffère de sa seed, ou la zone d'un autre niveau.
-- **Passages** : pour chacun, sa lettre, ses deux niveaux, sa forme et la position de ses zones.
+- **Passages** : pour chacun, sa lettre, ses deux niveaux et la position de ses zones.
+- **Contours figés** : les bandes d'un niveau symétrique, ou la zone d'un autre niveau.
 - Une clé préfixée absente prend la valeur par défaut, comme aujourd'hui.
 - La syntaxe exacte des clés de contour et de passage est laissée au constructeur ; elle doit rester lisible et compacte.
 
@@ -290,5 +303,10 @@ Tous les exports couvrent **tous les niveaux**, dans l'ordre du plus haut au plu
 4. La tour de sorcier a un seul colimaçon commun à tous ses niveaux (§6.1).
 5. L'escalier d'honneur occupe deux zones en miroir, sous une seule lettre (§5.2, §6.1).
 6. Si un niveau ne parvient pas à respecter ses passages, une génération de secours le produit avec un avertissement, jamais une erreur (§5.4).
-7. Un niveau seul qui reçoit un voisin garde ses éventuelles cages d'escalier sans passage jusqu'à sa prochaine relance, puisqu'il ne doit pas bouger (§6.1).
-8. Quand l'escalier est posé dans une salle existante d'un bâtiment symétrique, il est dessiné dans la salle, sans cage (§7).
+7. Contours figés : bandes ou zone enregistrées ; menu Emprise masqué une fois figé ; règles entre voisins vérifiées seulement à la création d'un passage (§5.3).
+8. Retirer un niveau laisse le contour du voisin figé, jusqu'à sa prochaine relance s'il est redevenu seul (§5.3).
+9. Une extrémité de passage dans un niveau non symétrique est une zone dans une salle ordinaire ; la tour partage un même colimaçon (§6.1 bis).
+10. La forme d'un passage est déduite au rendu ; le lieu et l'état ne servent qu'à placer un nouveau passage (§7).
+11. Escalier d'honneur dans un niveau existant : deux zones en miroir si possible, sinon une (§6.1). Orientation d'un niveau symétrique quand le rez-de-chaussée ne l'est pas (§6.1).
+12. Un niveau seul qui reçoit un voisin garde ses éventuelles cages d'escalier sans passage jusqu'à sa prochaine relance, puisqu'il ne doit pas bouger (§6.1).
+13. Quand l'escalier est posé dans une salle existante d'un bâtiment symétrique, il est dessiné dans la salle, sans cage (§7).
