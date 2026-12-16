@@ -54,9 +54,11 @@ function rockDistance(f: Frame, solid: Uint8Array): Float32Array {
  * de la plus éloignée de la roche à la moins éloignée, chacune à au moins `minSpacing` cases (centre à centre)
  * des graines déjà prises ; au plus `maxZones` graines (les premières). Les cases sont partagées par croissance
  * simultanée (4-voisinage) depuis les graines : chaque zone est 4-connexe. Chaque zone commence par sa graine.
- * Le sol est supposé 4-connexe (une case non atteinte serait omise).
+ * Le sol est supposé 4-connexe (une case non atteinte serait omise). `fixed` (multi-niveaux) : groupes de cases
+ * de sol imposés comme premières zones (entiers, d'un seul tenant) ; les graines restent à `minSpacing` de leur
+ * case centrale.
  */
-export function splitZones(floor: ReadonlySet<string>, minSpacing: number, maxZones = Infinity): Point[][] {
+export function splitZones(floor: ReadonlySet<string>, minSpacing: number, maxZones = Infinity, fixed: readonly (readonly Point[])[] = []): Point[][] {
   if (floor.size === 0) return [];
   const cells = [...floor].map(keyPoint);
   const f = frameOf(cells);
@@ -72,18 +74,22 @@ export function splitZones(floor: ReadonlySet<string>, minSpacing: number, maxZo
     if (N8.every((n) => (dist[at(c.x + n.x, c.y + n.y)] as number) <= d)) peaks.push({ p: c, d });
   }
   peaks.sort((a, b) => b.d - a.d || a.p.y - b.p.y || a.p.x - b.p.x);
+  const taken = new Set(fixed.flat().map(pointKey));
+  const centres = fixed.map((g) => g[Math.floor(g.length / 2)] as Point);
   const seeds: Point[] = [];
   const min2 = minSpacing * minSpacing;
   for (const { p } of peaks) {
-    if (seeds.length >= maxZones) break;
-    if (seeds.every((s) => (s.x - p.x) ** 2 + (s.y - p.y) ** 2 >= min2)) seeds.push(p);
+    if (centres.length + seeds.length >= maxZones) break;
+    if (taken.has(pointKey(p))) continue;
+    if ([...centres, ...seeds].every((s) => (s.x - p.x) ** 2 + (s.y - p.y) ** 2 >= min2)) seeds.push(p);
   }
 
-  // Croissance simultanée : parcours en largeur multi-sources, graines dans l'ordre.
+  // Croissance simultanée : parcours en largeur multi-sources, groupes imposés puis graines dans l'ordre.
   const label = new Int32Array(f.w * f.h).fill(-1);
-  const zones: Point[][] = seeds.map((s) => [s]);
+  const zones: Point[][] = [...fixed.map((g) => [...g]), ...seeds.map((s) => [s])];
   const queue: Point[] = [];
-  seeds.forEach((s, i) => { label[at(s.x, s.y)] = i; queue.push(s); });
+  fixed.forEach((g, i) => { for (const c of g) { label[at(c.x, c.y)] = i; queue.push(c); } });
+  seeds.forEach((s, i) => { label[at(s.x, s.y)] = fixed.length + i; queue.push(s); });
   for (let head = 0; head < queue.length; head++) {
     const c = queue[head] as Point;
     const z = label[at(c.x, c.y)] as number;

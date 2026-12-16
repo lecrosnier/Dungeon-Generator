@@ -1,4 +1,4 @@
-import { pointKey, type Point, type Rect, type Side } from '../../core/geometry';
+import { pointKey, rectCells, type Point, type Rect, type Side } from '../../core/geometry';
 import type { EntrancePosition, GenerationParams, RoomShape } from '../../core/model';
 import type { Rng } from '../../core/rng';
 import { caveShape, makeShape, shapeCells, shapeDoorSlots } from '../../core/shapes';
@@ -8,7 +8,7 @@ import { FloorMap } from '../floormap';
 import { adjacency, bfsDistances } from '../graph';
 import {
   BEND_PROBABILITY, DIRS, SIDES, ShapePicker, orientationOf, shapeBeyond, sideOf, step, wallCell,
-  type Draft, type DraftConnection, type DraftDoor, type DraftRoom,
+  type Draft, type DraftConnection, type DraftDoor, type DraftRoom, type Plant,
 } from '../layout';
 import { CAVE_RADIUS, caveBlob, fillHoles, largestComponent } from './blob';
 import { tunnelCells } from './tunnel';
@@ -80,31 +80,34 @@ interface Attachment { child: Omit<Cave, 'key'>; link: Link }
 
 /** Grille d'occupation des grottes : propriétaire de chaque case et cases réservées (abords du boyau d'entrée). */
 export class CaveGrid {
-  readonly side: number;
+  /** Largeur et hauteur de la zone de travail (carrée hors multi-niveaux). */
+  readonly w: number;
+  readonly h: number;
   private readonly owner: Int32Array;
   private readonly reserved: Uint8Array;
 
-  constructor(side: number) {
-    this.side = side;
-    this.owner = new Int32Array(side * side).fill(EMPTY);
-    this.reserved = new Uint8Array(side * side);
+  constructor(w: number, h = w) {
+    this.w = w;
+    this.h = h;
+    this.owner = new Int32Array(w * h).fill(EMPTY);
+    this.reserved = new Uint8Array(w * h);
   }
 
   private inside(p: Point): boolean {
-    return p.x >= 0 && p.y >= 0 && p.x < this.side && p.y < this.side;
+    return p.x >= 0 && p.y >= 0 && p.x < this.w && p.y < this.h;
   }
 
   /** Case de la zone hors marge. */
   interior(p: Point): boolean {
-    return p.x >= 1 && p.y >= 1 && p.x <= this.side - 2 && p.y <= this.side - 2;
+    return p.x >= 1 && p.y >= 1 && p.x <= this.w - 2 && p.y <= this.h - 2;
   }
 
   ownerAt(p: Point): number {
-    return this.inside(p) ? (this.owner[p.y * this.side + p.x] as number) : EMPTY;
+    return this.inside(p) ? (this.owner[p.y * this.w + p.x] as number) : EMPTY;
   }
 
   isReserved(p: Point): boolean {
-    return this.inside(p) && this.reserved[p.y * this.side + p.x] === 1;
+    return this.inside(p) && this.reserved[p.y * this.w + p.x] === 1;
   }
 
   /** Case utilisable par un nouvel espace : hors marge, vide, non réservée. */
@@ -130,7 +133,7 @@ export class CaveGrid {
   }
 
   put(cells: readonly Point[], owner: number): void {
-    for (const c of cells) this.owner[c.y * this.side + c.x] = owner;
+    for (const c of cells) this.owner[c.y * this.w + c.x] = owner;
   }
 
   /** Réserve les cases à moins d'une case (8-voisinage) de `cells` : aucun autre espace n'y viendra. */
@@ -139,7 +142,7 @@ export class CaveGrid {
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
           const q = { x: c.x + dx, y: c.y + dy };
-          if (this.inside(q) && this.ownerAt(q) === EMPTY) this.reserved[q.y * this.side + q.x] = 1;
+          if (this.inside(q) && this.ownerAt(q) === EMPTY) this.reserved[q.y * this.w + q.x] = 1;
         }
       }
     }
@@ -171,19 +174,39 @@ export function caveWorkAreaSide(roomCount: number, bigRooms = 0, bigRoomSize: '
  * à défaut de place, une grande grotte.
  */
 export function growCaves(rng: Rng, params: GenerationParams, side: number, opts: { carvedRatio: number }): Draft {
-  const bounds: Rect = { x: 0, y: 0, w: side, h: side };
-  const grid = new CaveGrid(side);
+  const draft = growCavesIn(rng, params, side, side, opts, null);
+  if (!draft) throw new Error('unreachable');
+  return draft;
+}
+
+/**
+ * Grottes en chapelet dans une zone de travail w×h autour de zones imposées (multi-niveaux §5.4) : une grotte
+ * amorce sur chaque zone (sur l'arrivée, c'est l'entrée), reliée au reste par des grottes qui grandissent l'une
+ * vers l'autre puis un boyau, avant la croissance habituelle. Null si une amorce ne se loge pas ou ne se relie pas.
+ */
+export function growCavesAround(rng: Rng, params: GenerationParams, w: number, h: number, opts: { carvedRatio: number }, plant: Plant): Draft | null {
+  return growCavesIn(rng, params, w, h, opts, plant);
+}
+
+function growCavesIn(rng: Rng, params: GenerationParams, w: number, h: number, opts: { carvedRatio: number }, plant: Plant | null): Draft | null {
+  const bounds: Rect = { x: 0, y: 0, w, h };
+  const grid = new CaveGrid(w, h);
   const mixed = opts.carvedRatio > 0;
   // Grandes grottes : sous-flux créé seulement si elles sont demandées.
   const big = params.bigRooms > 0 ? new BigRoomPlanner(rng.fork('big'), params) : null;
-  const entrance = placeEntrance(rng, grid, params.entrance);
+  const arrival = plant?.arrival ? plant.zones[0] : undefined;
+  const entrance = arrival ? null : placeEntrance(rng, grid, params.entrance);
   // Mixte : formes des salles taillées sur leur propre sous-flux (absent en Grottes).
   const shapes = mixed ? new ShapePicker(rng.fork('shapes'), params) : null;
-  const caves: Cave[] = [entrance.cave];
+  const caves: Cave[] = entrance ? [entrance.cave] : [];
+  // Arrivée par l'escalier : repère sans porte extérieure.
+  const entranceDoor: DraftDoor = entrance?.door ?? { at: { x: arrival?.x ?? 0, y: arrival?.y ?? 0 }, orientation: 'h' };
   const connections: DraftConnection[] = [];
-  const degree: number[] = [0];
-  const exhausted: boolean[] = [false];
-  const depth: number[] = [0];
+  const degree: number[] = entrance ? [0] : [];
+  const exhausted: boolean[] = entrance ? [false] : [];
+  const depth: number[] = entrance ? [0] : [];
+  /** Composante de chaque salle (clé de sa grotte amorce ; 0 : celle de l'entrée). */
+  const comp: number[] = entrance ? [0] : [];
   const bigKeys: number[] = [];
   let tunnels = 0;
   let carvedCount = 0;
@@ -198,6 +221,7 @@ export function growCaves(rng: Rng, params: GenerationParams, side: number, opts
     degree[key] = 1;
     exhausted[key] = false;
     depth[key] = (depth[parent.key] ?? 0) + 1;
+    comp[key] = comp[parent.key] ?? 0;
     if (child.carved) {
       carvedCount++;
       if (shapes && child.carved.kind === 'round') shapes.rounds++;
@@ -269,6 +293,23 @@ export function growCaves(rng: Rng, params: GenerationParams, side: number, opts
     return quota || sp.roundDue(index);
   };
 
+  if (plant) {
+    // Amorces : une grotte sur chaque zone que rien ne couvre encore (entrée comprise).
+    for (const z of plant.zones) {
+      if (caves.some((c) => coversCells(c.cells, z))) continue;
+      const child = seedCave(rng, grid, z);
+      if (!child) return null;
+      const key = caves.length;
+      caves.push({ key, ...child });
+      grid.put(child.cells, key);
+      degree[key] = 0;
+      exhausted[key] = false;
+      depth[key] = 0;
+      comp[key] = key;
+    }
+    for (const c of caves) if (c.key !== 0 && comp[c.key] === c.key && !bridge(c.key)) return null;
+  }
+
   while (caves.length < params.roomCount && budget > 0) {
     if (big && big.wantsBig(caves.length) && ((mixed && placeBigCarved(big)) || placeBig(big))) continue;
     // Comme la croissance des salles taillées : les grottes peu reliées sont favorisées.
@@ -330,11 +371,96 @@ export function growCaves(rng: Rng, params: GenerationParams, side: number, opts
   const map = new FloorMap(bounds);
   for (const c of caves) map.place(c.cells, []);
   for (const c of connections) if (c.corridor) map.place(c.corridor, []);
-  map.place([], [entrance.door.at, ...connections.flatMap((c) => c.doors.map((d) => d.at))]);
+  map.place([], [...(entranceDoor.outside ? [entranceDoor.at] : []), ...connections.flatMap((c) => c.doors.map((d) => d.at))]);
   const rooms: DraftRoom[] = caves.map(asDraftRoom);
-  const draft: Draft = { bounds, map, rooms, connections, entranceDoor: entrance.door };
+  const draft: Draft = { bounds, map, rooms, connections, entranceDoor };
   if (big) draft.bigRooms = bigKeys;
   return draft;
+
+  /**
+   * Relie la composante de l'amorce `seed` à celle de l'entrée : boyau entre deux de leurs grottes assez proches,
+   * sinon une grotte de plus, posée depuis la salle (d'un côté ou de l'autre) la plus proche de l'autre
+   * composante, là où elle s'en approche le plus. Faux si plus rien ne rapproche les deux composantes.
+   */
+  function bridge(seed: number): boolean {
+    const members = (c: number) => caves.filter((x) => comp[x.key] === c);
+    const gap = (x: { cx: number; cy: number }, others: readonly Cave[]) => Math.min(...others.map((o) => Math.hypot(o.cx - x.cx, o.cy - x.cy)));
+    const dead = new Set<number>();
+    let fresh: number | null = null;
+    for (let n = 0; ; n++) {
+      const main = members(0), other = members(seed);
+      const pairs: { a: Cave; b: Cave; d: number }[] = [];
+      for (const a of main) {
+        for (const b of other) {
+          if (a.carved || b.carved || (fresh !== null && a.key !== fresh && b.key !== fresh)) continue;
+          const d = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+          if (d - a.r - b.r <= JOIN_REACH) pairs.push({ a, b, d });
+        }
+      }
+      pairs.sort((p, q) => p.d - q.d || p.a.key - q.a.key || p.b.key - q.b.key);
+      for (const { a, b } of pairs.slice(0, JOIN_TRIES)) {
+        const tunnel = connect(rng, grid, a, b, { x: b.cx, y: b.cy }, false);
+        if (!tunnel) continue;
+        grid.put(tunnel, nextOwner());
+        connections.push({ a: a.key, b: b.key, kind: 'tunnel', doors: [], corridor: tunnel, corridorStyle: 'cave', isLoop: false });
+        degree[a.key] = (degree[a.key] ?? 0) + 1;
+        degree[b.key] = (degree[b.key] ?? 0) + 1;
+        for (const x of other) comp[x.key] = 0;
+        return true;
+      }
+      if (n >= BRIDGE_CAVES) return false;
+      const far = (x: Cave) => gap(x, comp[x.key] === 0 ? other : main);
+      const candidates = [...main, ...other].filter((x) => !dead.has(x.key)).sort((p, q) => far(p) - far(q) || p.key - q.key);
+      fresh = null;
+      for (const parent of candidates) {
+        const targets = comp[parent.key] === 0 ? other : main;
+        let best: { at: Attachment; d: number } | null = null;
+        for (let i = 0; i < TRIES_PER_PARENT; i++) {
+          const at = caveChild(rng, parent, between(rng, CAVE_RADIUS[0], CAVE_RADIUS[1]), 1);
+          if (!at) continue;
+          const d = gap(at.child, targets);
+          if (d < far(parent) && (!best || d < best.d)) best = { at, d };
+        }
+        if (best) {
+          fresh = commit(parent, best.at);
+          break;
+        }
+        dead.add(parent.key);
+      }
+      if (fresh === null) return false;
+    }
+  }
+}
+
+/** Grottes posées au plus pour relier une amorce ; écart entre parois (cases) et paires essayées pour un boyau. */
+const BRIDGE_CAVES = 40;
+const JOIN_REACH = TUNNEL_LENGTH[1] + 4;
+const JOIN_TRIES = 6;
+const SEED_TRIES = 20;
+
+/** Les cases couvrent-elles tout le rectangle ? */
+export function coversCells(cells: readonly Point[], z: Rect): boolean {
+  const set = new Set(cells.map(pointKey));
+  return rectCells(z).every((c) => set.has(pointKey(c)));
+}
+
+/**
+ * Grotte amorce sur la zone `z` : grotte centrée sur la zone (rayon au moins la demi-diagonale de la zone, réduit
+ * au fil des essais), à laquelle la zone est ajoutée. Null si elle ne se loge pas.
+ */
+function seedCave(rng: Rng, grid: CaveGrid, z: Rect): Omit<Cave, 'key'> | null {
+  const cx = z.x + z.w / 2, cy = z.y + z.h / 2;
+  const need = Math.hypot(z.w, z.h) / 2;
+  const zone = rectCells(z);
+  for (let i = 0; i < SEED_TRIES; i++) {
+    const radius = Math.max(need, between(rng, need + 1, need + 3) - i * 0.15);
+    const blob = caveBlob(rng, cx, cy, radius);
+    if (blob.kind !== 'cave') continue;
+    const own = new Set(blob.cells.map(pointKey));
+    const cells = fillHoles(largestComponent([...blob.cells, ...zone.filter((c) => !own.has(pointKey(c)))]));
+    if (coversCells(cells, z) && grid.canHold(cells)) return { cells, cx, cy, r: radius };
+  }
+  return null;
 }
 
 function asDraftRoom(c: Cave): DraftRoom {
@@ -351,25 +477,24 @@ export const depthToward = (p: Point, side: Side): number => p.x * DIRS[side].x 
  * la porte sont réservés : aucun autre espace ne les touche, la porte bouche donc tout le passage.
  */
 function placeEntrance(rng: Rng, grid: CaveGrid, entrance: EntrancePosition): { cave: Cave; door: DraftDoor } {
-  const n = grid.side;
+  const { w, h } = grid;
   const radius = between(rng, ENTRANCE_RADIUS[0], ENTRANCE_RADIUS[1]);
   const tail = rng.int(ENTRANCE_TAIL[0], ENTRANCE_TAIL[1]);
   const center = entrance === 'center';
   const side: Side = center || entrance === 'edge-any' ? rng.pick(SIDES) : (({ 'edge-n': 'n', 'edge-s': 's', 'edge-e': 'e', 'edge-w': 'w' } as const)[entrance]);
-  const half = n / 2;
-  // Au bord, la position le long du bord est tirée (axe x pour n/s, axe y pour e/w) ; l'autre axe est recalé.
-  const along = 1 + between(rng, radius * 1.6, n - 2 - radius * 1.6);
   const vertical = side === 'n' || side === 's';
-  const cx = center ? half + rng.int(-CENTER_JITTER, CENTER_JITTER) : vertical ? along : half;
-  const cy = center ? half + rng.int(-CENTER_JITTER, CENTER_JITTER) : vertical ? half : along;
+  // Au bord, la position le long du bord est tirée (axe x pour n/s, axe y pour e/w) ; l'autre axe est recalé.
+  const along = 1 + between(rng, radius * 1.6, (vertical ? w : h) - 2 - radius * 1.6);
+  const cx = center ? w / 2 + rng.int(-CENTER_JITTER, CENTER_JITTER) : vertical ? along : w / 2;
+  const cy = center ? h / 2 + rng.int(-CENTER_JITTER, CENTER_JITTER) : vertical ? h / 2 : along;
   const shape = caveBlob(rng, cx, cy, radius);
   const cells = shape.kind === 'cave' ? shape.cells : [];
   // Recalage : dans la zone, et au bord, la grotte s'arrête à `tail` cases de la ligne intérieure.
   const xs = cells.map((c) => c.x), ys = cells.map((c) => c.y);
-  let dx = Math.max(0, 1 - Math.min(...xs)) - Math.max(0, Math.max(...xs) - (n - 2));
-  let dy = Math.max(0, 1 - Math.min(...ys)) - Math.max(0, Math.max(...ys) - (n - 2));
+  let dx = Math.max(0, 1 - Math.min(...xs)) - Math.max(0, Math.max(...xs) - (w - 2));
+  let dy = Math.max(0, 1 - Math.min(...ys)) - Math.max(0, Math.max(...ys) - (h - 2));
   if (!center) {
-    const inner = side === 'n' || side === 'w' ? -1 : n - 2;
+    const inner = side === 'n' || side === 'w' ? -1 : side === 's' ? h - 2 : w - 2;
     const extreme = Math.max(...cells.map((c) => depthToward(c, side)));
     const shift = inner - tail - extreme; // le long de la direction sortante
     if (vertical) dy = shift * DIRS[side].y;

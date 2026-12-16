@@ -1,5 +1,5 @@
 import type { Point, Rect, Side } from '../core/geometry';
-import type { Dungeon, GenerationParams, Level } from '../core/model';
+import { CAVE_MODES, type Dungeon, type GenerationParams, type Level } from '../core/model';
 import { normalizeParams } from '../core/params';
 import { Rng } from '../core/rng';
 import { translateShape } from '../core/shapes';
@@ -8,9 +8,13 @@ import { countRooms, growBuilding } from './building/build';
 import { ImposedError } from './building/cut';
 import { bandRects, pickFootprint, type Band } from './building/footprint';
 import { canonicalRect, entranceSide } from './building/orient';
-import { fallbackLevel } from './fallback';
-import { finish, generate } from './generate';
-import type { Draft } from './layout';
+import { growCavernAround } from './caves/cavern';
+import { caveWorkAreaSide, growCavesAround } from './caves/chain';
+import { KindChooser } from './connectionKind';
+import { around, contourRect, fallbackLevel, plantOf } from './fallback';
+import { finish, generate, MIXED_CARVED_RATIO } from './generate';
+import { coversRect, growLayoutAround, workAreaSide, type Draft } from './layout';
+import { addLoops } from './loops';
 
 /**
  * Contraintes d'un niveau d'une pile (spec multi-niveaux §5.4). `anchors` : zones d'escalier imposées, dans le
@@ -29,9 +33,21 @@ export interface LevelConstraints {
   orientation?: Side;
 }
 
-/** Tentatives sur sous-seeds `level`, `level#2`… ; sans contour, l'emprise tirée grandit de 25 % à chacune. */
+/**
+ * Tentatives sur sous-seeds `level`, `level#2`… ; sans contour, l'emprise tirée (ou la zone de travail) grandit de
+ * 25 % à chacune.
+ */
 const ATTEMPTS = 4;
 const GROWTH_FACTOR = 1.25;
+/** Caverne sans contour : zone de travail plus large que celle des grottes (les cercles débordent des zones). */
+const CAVERN_AREA = 1.5;
+
+/** Plan réussi d'un niveau : coin de son repère dans le repère commun, nombre de couloirs visé (classique). */
+interface Built {
+  draft: Draft;
+  origin: Point;
+  target: number | null;
+}
 
 /** Emprise d'un bâtiment dans le repère commun : bandes canoniques, bord d'entrée, coin (0,0) du plan orienté. */
 interface Frame {
@@ -43,17 +59,17 @@ interface Frame {
 /**
  * Génère un niveau d'une pile. Sans contraintes : exactement `generate(params)`. Sinon, plan dans le repère commun
  * (`bounds`, salles, portes… translatés), `level.index = c.floor` ; chaque zone imposée est une cage d'escalier
- * accessible, ou le niveau vient de la génération de secours (avertissement `stair-fallback`).
+ * accessible (bâtiment symétrique) ou est couverte par une salle (ou une grotte) ordinaire accessible (autres
+ * modes), ou le niveau vient de la génération de secours (avertissement `stair-fallback`).
  */
 export function generateLevel(params: GenerationParams, c?: LevelConstraints): Dungeon {
   if (!c) return generate(params);
   if (params.seed === '') throw new Error('generateLevel: seed vide');
   const p = normalizeParams(params);
-  if (!p.symmetric) throw new Error('generateLevel: plan non symétrique sous contraintes non pris en charge');
   const root = new Rng(p.seed);
-  const built = buildingAttempts(p, c, root);
+  const built = p.symmetric ? buildingAttempts(p, c, root) : CAVE_MODES.has(p.roomShapes) ? caveAttempts(p, c, root) : classicAttempts(p, c, root);
   const draft = built?.draft ?? fallbackLevel(p, c, root.fork('fallback'));
-  const dungeon = finish(p, root, draft, null);
+  const dungeon = finish(p, root, draft, built?.target ?? null);
   const origin = built?.origin ?? { x: 0, y: 0 };
   const arrivals = c.floor === 0 ? [] : c.anchors.filter((a) => a.arrival).flatMap((a) => a.at);
   dungeon.levels = dungeon.levels.map((lv) => openArrival({ ...translateLevel(lv, origin), index: c.floor }, arrivals));
@@ -79,7 +95,7 @@ export function contourOf(d: Dungeon): FrozenContour {
  * (`stairwells`, sans reflet imposé) ; hors du rez-de-chaussée, pas de porte extérieure et la cage d'arrivée est
  * l'entrée. Le meilleur essai (le plus de salles) est gardé ; null si aucun ne tient les cages.
  */
-function buildingAttempts(p: GenerationParams, c: LevelConstraints, root: Rng): { draft: Draft; origin: Point } | null {
+function buildingAttempts(p: GenerationParams, c: LevelConstraints, root: Rng): Built | null {
   const stairwells = c.anchors.flatMap((a) => a.at);
   const arrival = c.anchors.find((a) => a.arrival)?.at[0];
   let best: { draft: Draft; origin: Point; n: number } | null = null;
@@ -109,7 +125,58 @@ function buildingAttempts(p: GenerationParams, c: LevelConstraints, root: Rng): 
     if (!best || n > best.n) best = { draft, origin: frame.origin, n };
     if (n >= p.roomCount) break;
   }
-  return best && { draft: best.draft, origin: best.origin };
+  return best && { draft: best.draft, origin: best.origin, target: null };
+}
+
+/**
+ * Donjon classique sous contraintes : croissance autour des zones imposées (`growLayoutAround`) dans la zone de
+ * travail, dans le repère commun ; le meilleur essai (le plus de salles) reçoit les boucles. Null si aucun essai
+ * ne couvre et ne relie les zones.
+ */
+function classicAttempts(p: GenerationParams, c: LevelConstraints, root: Rng): Built | null {
+  const planned = Math.round(p.loopRate * p.roomCount);
+  const target = p.corridorCount === 'auto' ? null : p.corridorCount;
+  let best: { draft: Draft; kinds: KindChooser } | null = null;
+  for (let k = 0; k < ATTEMPTS; k++) {
+    const rng = root.fork(k === 0 ? 'level' : `level#${k + 1}`);
+    const kinds = new KindChooser(rng.fork('kinds'), p, p.roomCount - 1 + planned, target, planned);
+    const draft = growLayoutAround(rng, p, workArea(p, c, k), kinds, plantOf(c));
+    if (!draft) continue;
+    if (!best || draft.rooms.length > best.draft.rooms.length) best = { draft, kinds };
+    if (draft.rooms.length >= p.roomCount) break;
+  }
+  if (!best) return null;
+  addLoops(root.fork('loops'), best.draft, planned, best.kinds);
+  return { draft: best.draft, origin: { x: 0, y: 0 }, target };
+}
+
+/** Grottes, Mixte et Caverne sous contraintes : grottes amorces dans la zone de travail, plan translaté ensuite. */
+function caveAttempts(p: GenerationParams, c: LevelConstraints, root: Rng): Built | null {
+  let best: { draft: Draft; origin: Point } | null = null;
+  for (let k = 0; k < ATTEMPTS; k++) {
+    const rng = root.fork(k === 0 ? 'level' : `level#${k + 1}`);
+    const area = workArea(p, c, k);
+    const plant = plantOf(c, -area.x, -area.y);
+    const draft = p.roomShapes === 'cavern'
+      ? growCavernAround(rng, p, area.w, area.h, plant)
+      : growCavesAround(rng, p, area.w, area.h, { carvedRatio: p.roomShapes === 'mixed' ? MIXED_CARVED_RATIO : 0 }, plant);
+    if (!draft) continue;
+    if (!best || draft.rooms.length > best.draft.rooms.length) best = { draft, origin: { x: area.x, y: area.y } };
+    if (draft.rooms.length >= p.roomCount) break;
+  }
+  return best && { ...best, target: null };
+}
+
+/**
+ * Zone de travail d'un niveau non symétrique, dans le repère commun : le rectangle du contour ; sans contour, la
+ * zone habituelle du mode (agrandie de 25 % à chaque essai), centrée sur les zones imposées.
+ */
+function workArea(p: GenerationParams, c: LevelConstraints, k: number): Rect {
+  if (c.contour) return contourRect(c.contour);
+  const base = p.roomShapes === 'cavern' ? caveWorkAreaSide(p.roomCount, p.bigRooms, p.bigRoomSize) * CAVERN_AREA
+    : CAVE_MODES.has(p.roomShapes) ? caveWorkAreaSide(p.roomCount, p.bigRooms, p.bigRoomSize)
+    : workAreaSide(p.roomCount, p.bigRooms, p.bigRoomSize);
+  return around(c.anchors.flatMap((a) => a.at), Math.round(base * GROWTH_FACTOR ** k));
 }
 
 /**
@@ -144,13 +211,13 @@ function nearestSide(zone: Rect, r: Rect): Side {
 
 /**
  * Hors du rez-de-chaussée, on entre par l'escalier d'arrivée sans fouiller : une porte secrète d'une salle qui couvre
- * une zone d'arrivée devient normale (les verrouillées restent). En pratique jamais le cas (une cage n'a qu'une porte,
- * d'arbre, et les secrètes sont tirées parmi les portes de boucle) : garde-fou.
+ * une zone d'arrivée devient normale (les verrouillées restent). Dans un bâtiment symétrique, garde-fou (une cage n'a
+ * qu'une porte, d'arbre, et les secrètes sont tirées parmi les portes de boucle) ; ailleurs, la salle d'arrivée peut
+ * avoir des portes de boucle.
  */
 function openArrival(lv: Level, arrivals: readonly Rect[]): Level {
   if (arrivals.length === 0) return lv;
-  const covers = (r: Rect, z: Rect) => z.x >= r.x && z.y >= r.y && z.x + z.w <= r.x + r.w && z.y + z.h <= r.y + r.h;
-  const rooms = new Set(lv.rooms.filter((r) => arrivals.some((z) => covers(r.shape.rect, z))).map((r) => r.id));
+  const rooms = new Set(lv.rooms.filter((r) => arrivals.some((z) => coversRect(r.shape, z))).map((r) => r.id));
   const doors = new Set(lv.connections.filter((k) => rooms.has(k.a) || rooms.has(k.b)).flatMap((k) =>
     k.via.kind === 'direct' || k.via.kind === 'gallery' ? [k.via.door] : k.via.kind === 'corridor' ? [...k.via.doors] : []));
   if (!lv.doors.some((d) => doors.has(d.id) && d.kind === 'secret')) return lv;

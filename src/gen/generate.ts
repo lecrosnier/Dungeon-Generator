@@ -15,7 +15,7 @@ import { countRooms, growBuildingAttempts } from './building/build';
 const ATTEMPTS = 4;
 const GROWTH_FACTOR = 1.25;
 /** Mixte : part des salles taillées (3b §5.3, valeur fixe en 3b). */
-const MIXED_CARVED_RATIO = 0.35;
+export const MIXED_CARVED_RATIO = 0.35;
 
 /** Génère un donjon ; fonction pure de `params` (normalisés ici : sans effet s'ils le sont déjà). */
 export function generate(input: GenerationParams): Dungeon {
