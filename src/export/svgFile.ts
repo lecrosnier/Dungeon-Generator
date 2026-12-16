@@ -1,4 +1,4 @@
-import { commonFrame, levelImageSvg, type LevelFile } from './png';
+import { commonFrame, levelImageSvg, type LevelFile } from './levels';
 import type { ExportContext } from './pdf';
 
 /** Un SVG par niveau, du plus haut au plus bas, 100 px par case, police embarquée, tous sur le cadre commun. */

@@ -212,22 +212,20 @@ export function functionMenuAt(view: View, roomId: number): FunctionMenu | null 
 
 /**
  * Donjon à exporter (spec multi-niveaux §11) : tous les niveaux de la vue, du plus haut au plus bas, avec leurs
- * réglages, leur rendu, leurs retouches et leurs escaliers ; un niveau sans plan (aucune salle générée) est omis.
+ * réglages, leur rendu, leurs retouches et leurs escaliers. Chaque niveau généré a un plan (`finish` en produit
+ * toujours un) : aucun n'est omis, même sans salle.
  */
-export function exportContext(view: View): ExportContext | null {
-  const levels = view.stack.levels.flatMap((spec) => {
-    const level = view.levels.get(spec.floor)?.levels[0];
-    if (!level) return [];
-    return [{
+export function exportContext(view: View): ExportContext {
+  return {
+    levels: view.stack.levels.map((spec) => ({
       floor: spec.floor,
-      level,
+      level: view.levels.get(spec.floor)!.levels[0]!,
       params: spec.params,
       render: { ...view.common, ...spec.ambiance },
       retouches: view.levelRetouches.get(spec.floor)!,
       stairs: stairEnds(view.stack, view.stairways, spec.floor),
-    }];
-  });
-  return levels.length > 0 ? { levels, common: view.common } : null;
+    })),
+  };
 }
 
 /** Seed vide (après trim) ⇒ une seed aléatoire ; sinon la valeur saisie telle quelle. */

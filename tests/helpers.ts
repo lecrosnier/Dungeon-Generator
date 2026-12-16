@@ -38,5 +38,5 @@ export function levelOf(rooms: Rect[], corridors: Point[][], doors: Point[]): Le
 
 /** Contexte d'export d'un donjon à un seul niveau (rez-de-chaussée, sans escalier). */
 export function singleExport(level: Level, params: GenerationParams, render: RenderOptions, retouches: Retouches): ExportContext {
-  return { levels: [{ floor: 0, level, params, render, retouches, stairs: [] }], common: render };
+  return { levels: [{ floor: 0, level, params, render, retouches, stairs: [] }] };
 }

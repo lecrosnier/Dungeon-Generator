@@ -40,6 +40,11 @@ export interface RenderRequest {
    * niveau seul, inchangé. Une zone partagée (colimaçon d'un niveau du milieu de tour) est dessinée une fois.
    */
   stairs?: readonly StairEnd[];
+  /**
+   * Cadre dessiné imposé, qui contient celui du niveau (cadre commun des images d'un donjon à plusieurs niveaux) :
+   * papier, roche, grille et sol extérieur le couvrent en entier ; absent, le cadre du niveau, comme avant.
+   */
+  frame?: Rect;
 }
 
 const DEFAULT_PX_PER_CELL = 26;
@@ -59,7 +64,7 @@ const DEFAULT_PX_PER_CELL = 26;
  */
 export function renderLevel(source: Level, seed: string, options: RenderOptions, req: RenderRequest = {}): string {
   const level = req.retouches ? applyDoorRetouches(source, req.retouches) : source;
-  const geom = buildGeometry(level, req.floorFilter, req.floorFilter ? undefined : frameMargin(level, options));
+  const geom = buildGeometry(level, req.floorFilter, req.floorFilter ? undefined : frameMargin(level, options), req.frame);
   const style = getStyle(options.style);
   const base = new Rng(seed).fork('render');
   const ctx: StyleContext = { level, geom, options, seed, rng: base.fork('layers') };

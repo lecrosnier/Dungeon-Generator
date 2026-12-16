@@ -34,12 +34,11 @@ export interface ExportLevel {
 }
 
 /**
- * Donjon à exporter (spec multi-niveaux §11) : tous ses niveaux, du plus haut au plus bas, et les options de rendu
- * communes. Avec un seul niveau, chaque export est celui d'avant les multi-niveaux.
+ * Donjon à exporter (spec multi-niveaux §11) : tous ses niveaux, du plus haut au plus bas (le rendu de chacun porte
+ * les options communes). Avec un seul niveau, chaque export est celui d'avant les multi-niveaux.
  */
 export interface ExportContext {
   levels: ExportLevel[];
-  common: RenderOptions;
 }
 
 export type PdfKind = 'plan-mj' | 'grand-format' | 'salles';
@@ -57,7 +56,7 @@ export interface PdfPage {
   /** Niveau dessiné (ou décrit, pour une légende) sur la page. */
   src: ExportLevel;
   spec: PageSpec;
-  /** Nom du niveau dans le pied de page (plusieurs niveaux, sauf quand le titre de la page le porte déjà). */
+  /** Nom du niveau dans le pied de page (plusieurs niveaux seulement). */
   footerLevel?: string;
   /** Calque SVG (unités = cases) ajouté avant `</svg>`. */
   overlay?: string;
@@ -103,10 +102,8 @@ function levelPages(
       return { pages: [page({ spec: r.assembly, overlay }), ...r.tiles.map((spec) => page({ spec }))] };
     }
     case 'salles':
-      // le titre de chaque page porte déjà le niveau (« Sous-sol 1 — 3. Caserne ») : pas de nom dans le pied
-      return {
-        pages: roomPages(level, o.paper, o.cellMm, o.maskRooms, names, multi ? name : undefined).map((spec) => ({ src: e, spec })),
-      };
+      // titre « Sous-sol 1 — 3. Caserne » ; le pied porte le niveau comme sur toutes les pages
+      return { pages: roomPages(level, o.paper, o.cellMm, o.maskRooms, names, multi ? name : undefined).map((spec) => page({ spec })) };
   }
 }
 

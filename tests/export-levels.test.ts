@@ -16,7 +16,8 @@ import { DOWNLOAD_GAP_MS, downloadBlobs } from '../src/export/download';
 import { legendLines } from '../src/export/legend';
 import { levelFileNames } from '../src/export/pages';
 import { exportPdf, pdfPages } from '../src/export/pdf';
-import { commonFrame, exportPng } from '../src/export/png';
+import { commonFrame } from '../src/export/levels';
+import { exportPng } from '../src/export/png';
 import { exportSvg } from '../src/export/svgFile';
 import { generate } from '../src/gen/generate';
 import { DEFAULT_RENDER, normalizeRender } from '../src/render/options';
@@ -158,7 +159,7 @@ describe('plusieurs niveaux', () => {
     expect(new Set(floors)).toEqual(new Set([0, -1]));
     const basement = pages.filter((p) => p.src.floor === -1);
     expect(basement[0]!.spec.label).toMatch(/^Sous-sol 1 — 1\. \S/);
-    expect(basement.every((p) => p.spec.label.startsWith('Sous-sol 1 — ') && p.footerLevel === undefined)).toBe(true);
+    expect(basement.every((p) => p.spec.label.startsWith('Sous-sol 1 — ') && p.footerLevel === 'Sous-sol 1')).toBe(true);
     expect(pages.find((p) => p.src.floor === 0)!.spec.label).toMatch(/^Rez-de-chaussée — 1\. /);
   });
 
@@ -189,9 +190,34 @@ describe('plusieurs niveaux', () => {
     expect(svgs.every((s) => s.includes('class="stairways"'))).toBe(true);
     blobs.length = 0;
     // le cadre englobe celui de chaque niveau, et pas plus
-    const own = ctx.levels.map((e) => commonFrame({ levels: [e], common: ctx.common }));
+    const own = ctx.levels.map((e) => commonFrame({ levels: [e] }));
     expect(Math.min(...own.map((r) => r.x))).toBe(frame.x);
+    expect(Math.min(...own.map((r) => r.y))).toBe(frame.y);
+    expect(Math.max(...own.map((r) => r.x + r.w))).toBe(frame.x + frame.w);
     expect(Math.max(...own.map((r) => r.y + r.h))).toBe(frame.y + frame.h);
+  });
+
+  test('cadre commun couvert en entier sur chaque niveau : papier, roche du Plan bleu, sol extérieur', async () => {
+    const rect = (svg: string, cls: string) => new RegExp(`<rect class="${cls}" x="([-\\d.]+)" y="([-\\d.]+)" width="([-\\d.]+)" height="([-\\d.]+)"`).exec(svg)?.slice(1).map(Number);
+    for (const render of [{ style: 'blueprint' as const }, { style: 'ink-woven' as const, rockTone: true }, { style: 'plain' as const, rockTone: true }]) {
+      const stack = addLevel(ground('expf', { symmetric: true }, 'castle'), 'up', seedFor('expf'));
+      stack.levels = stack.levels.map((l) => ({ ...l, ambiance: { ...l.ambiance, environment: 'grass' } }));
+      const view = computeView(stackToQuery(stack, normalizeRender(render)), () => 'x', { fresh: true });
+      const ctx = exportContext(view);
+      const frame = commonFrame(ctx);
+      const own = ctx.levels.map((e) => commonFrame({ levels: [e] }));
+      // niveaux de tailles différentes : au moins un cadre plus petit que le cadre commun
+      expect(own.some((r) => r.w * r.h < frame.w * frame.h)).toBe(true);
+      const box = [frame.x, frame.y, frame.w, frame.h];
+      for (const f of exportSvg(ctx)) {
+        const svg = await f.blob.text();
+        expect(rect(svg, 'paper')).toEqual(box);
+        if (render.style === 'blueprint') expect(rect(svg, 'rock')).toEqual(box);
+        // sol extérieur jusqu'aux bords du cadre commun : première rangée entière (pas en Plan bleu, qui garde son fond)
+        if (render.style !== 'blueprint') expect(svg).toContain(`<path class="ground" d="M${frame.x} ${frame.y}h${frame.w}v1h-${frame.w}z`);
+        else expect(svg).toContain('class="exterior grass"');
+      }
+    }
   });
 
   test('SVG : un fichier par niveau, même cadre commun', async () => {
