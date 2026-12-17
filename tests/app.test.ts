@@ -340,6 +340,30 @@ describe('retouches conservées sans état global (améliorations de fond §1)',
     expect(c.levelRetouches.get(-1)).toEqual(opened.retouches);
   });
 
+  // orientation ignorée par la génération : étage symétrique dans ses bandes (elles portent leur bord), sous-sol non
+  // symétrique (seul un bâtiment symétrique se tourne)
+  test.each([
+    { dir: 'up' as const, floor: 1, symmetric: true, contour: 'bands' },
+    { dir: 'down' as const, floor: -1, symmetric: false, contour: 'zone' },
+  ])('rez-de-chaussée devenu bâtiment : le voisin ($contour, symétrique $symmetric) garde ses retouches', ({ dir, floor, symmetric, contour }) => {
+    const g = at('seed=qq&rooms=8&th=castle');
+    const d = at(addLevelQuery(g, dir), g);
+    const n = d.params.symmetric === symmetric ? d : at(levelChangeQuery(d, { ...d.params, symmetric }, d.render), d);
+    const before = n.stack.levels.find((l) => l.floor === floor)!;
+    expect(before.params.symmetric).toBe(symmetric);
+    expect(before.contour?.kind).toBe(contour);
+    const mine = retouch(n);
+    expect(full(mine.retouches)).toBe(true);
+    const g0 = at(selectFloorQuery(mine, 0), mine);
+    expect(g0.params.symmetric).toBe(false);
+    const c = at(levelChangeQuery(g0, { ...g0.params, symmetric: true }, g0.render), g0);
+    // le rez-de-chaussée est un bâtiment : son bord devient l'orientation du voisin, qui ne la lit pas
+    expect(c.stack.levels.find((l) => l.floor === 0)!.contour?.kind).toBe('bands');
+    expect(c.stack.levels.find((l) => l.floor === floor)!.contour).toEqual(before.contour);
+    expect(c.levels.get(floor)).toEqual(mine.levels.get(floor));
+    expect(c.levelRetouches.get(floor)).toEqual(mine.retouches);
+  });
+
   test('retrait d\'un niveau dont l\'escalier était une ancre du voisin : le voisin garde ses retouches', () => {
     const g = at(G);
     const d1 = at(addLevelQuery(g, 'down'), g);

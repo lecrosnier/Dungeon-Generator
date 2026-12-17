@@ -202,7 +202,7 @@ function frameOf(rng: Rng, p: GenerationParams, c: LevelConstraints, k: number):
   if (contour?.kind === 'bands') return { bands: contour.bands, side: contour.side, origin: contour.origin };
   const zone = contour?.kind === 'zone' ? contour.rect : undefined;
   const bands = pickFootprint(rng.fork('footprint'), p.footprint, p.roomCount, zone ? 1 : GROWTH_FACTOR ** k);
-  const side = effectiveOrientation(c) ?? entranceSide(rng.fork('orientation'), p.entrance);
+  const side = generationOrientation(p, c) ?? entranceSide(rng.fork('orientation'), p.entrance);
   if (!zone) return { bands, side, origin: { x: 0, y: 0 } };
   const { bounds } = bandRects(bands);
   const [w, h] = side === 'e' || side === 'w' ? [bounds.h, bounds.w] : [bounds.w, bounds.h];
@@ -211,10 +211,13 @@ function frameOf(rng: Rng, p: GenerationParams, c: LevelConstraints, k: number):
 }
 
 /**
- * Bord vers lequel `frameOf` tourne un plan symétrique sans le tirer au hasard : `c.orientation`, sinon (hors du
- * rez-de-chaussée, dans une zone) le bord de la zone le plus proche de l'arrivée ; undefined s'il est tiré.
+ * Orientation que la génération lit vraiment : seul `frameOf` la lit, pour un plan symétrique (`buildingAttempts`)
+ * qui n'a pas de contour de bandes (elles portent leur propre bord). C'est alors `c.orientation`, sinon (hors du
+ * rez-de-chaussée, dans une zone) le bord de la zone le plus proche de l'arrivée ; undefined si elle n'est pas lue
+ * ou si le bord est tiré au hasard.
  */
-export function effectiveOrientation(c: LevelConstraints): Side | undefined {
+export function generationOrientation(params: GenerationParams, c: LevelConstraints): Side | undefined {
+  if (!normalizeParams(params).symmetric || c.contour?.kind === 'bands') return undefined;
   if (c.orientation) return c.orientation;
   const zone = c.contour?.kind === 'zone' ? c.contour.rect : undefined;
   const arrival = c.anchors.find((a) => a.arrival)?.at[0];

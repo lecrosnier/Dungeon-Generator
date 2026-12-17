@@ -18,7 +18,7 @@ import { MIN_SIDE } from '../gen/building/cut';
 import { bandRects, MIN_COURT, MIN_HW, pickFootprint } from '../gen/building/footprint';
 import { canonicalRect, entranceSide } from '../gen/building/orient';
 import { around, contourRect } from '../gen/fallback';
-import { contourOf, effectiveOrientation, generateLevel, nearestSide, workSide, type LevelConstraints } from '../gen/level';
+import { contourOf, generateLevel, generationOrientation, nearestSide, workSide, type LevelConstraints } from '../gen/level';
 import { allowedZone, contourHolds, drawUpperBands, placeStairway, reachableRooms } from '../gen/stairPlacement';
 import { pointKey, rectCells, rectInside, rectsOverlap, sameRect, type Point, type Rect, type Side } from './geometry';
 import { CAVE_MODES, type Dungeon, type GenerationParams, type GenerationWarning, type Level } from './model';
@@ -103,7 +103,7 @@ export function generateStack(stack: DungeonStack): StackResult {
   for (const spec of order) {
     const free = done.has(spec.floor);
     const c = free ? undefined : constraints(spec.floor, contours.get(spec.floor), stairways, orientation, spec.kept);
-    planIdentities.set(spec.floor, JSON.stringify([planKey(spec.params), c ? identityConstraints(c) : null]));
+    planIdentities.set(spec.floor, JSON.stringify([planKey(spec.params), c ? identityConstraints(spec.params, c) : null]));
     const d = done.get(spec.floor) ?? cachedLevel(spec.params, c);
     done.set(spec.floor, d);
     const lv = d.levels[0]!;
@@ -436,17 +436,17 @@ function constraints(
 }
 
 /**
- * Contraintes vues par l'identité d'un plan : le bord d'une zone n'agit sur la génération qu'à travers `orientation`
- * (déjà dans les contraintes) ; il est retiré pour qu'un bord seulement écrit (`withSide`, lien d'avant) ne change pas
- * l'identité. L'orientation est celle que la génération suit vraiment (`effectiveOrientation`) : une zone sans bord
- * (rez-de-chaussée sans bord à suivre) se tourne déjà vers le bord le plus proche de son arrivée, celui que `withSide`
- * écrit ensuite.
+ * Contraintes vues par l'identité d'un plan : `orientation` n'y figure que telle que la génération la lit
+ * (`generationOrientation`) : absente pour un niveau non symétrique ou un contour de bandes, qui l'ignorent ; pour une
+ * zone sans bord, le bord le plus proche de l'arrivée qu'elle suit déjà et que `withSide` écrit ensuite. Le bord
+ * d'une zone n'agit qu'à travers cette orientation : il est retiré, si bien qu'un bord seulement écrit (lien d'avant)
+ * ou une orientation ignorée qui change (rez-de-chaussée devenu bâtiment) ne change pas l'identité.
  */
-function identityConstraints(c: LevelConstraints): LevelConstraints {
-  if (c.contour?.kind !== 'zone') return c;
-  const { side: _side, ...zone } = c.contour;
-  const orientation = effectiveOrientation(c);
-  return { ...c, contour: zone, ...(orientation ? { orientation } : {}) };
+function identityConstraints(params: GenerationParams, c: LevelConstraints): LevelConstraints {
+  const { orientation: _read, ...rest } = c;
+  const orientation = generationOrientation(params, c);
+  const contour = c.contour?.kind === 'zone' ? (({ side: _side, ...zone }) => zone)(c.contour) : c.contour;
+  return { ...rest, ...(contour ? { contour } : {}), ...(orientation ? { orientation } : {}) };
 }
 
 /** Escaliers retenus d'une pile, avant génération (voir `generateStack`). */
