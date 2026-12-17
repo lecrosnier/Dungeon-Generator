@@ -161,6 +161,27 @@ describe('piles', () => {
     }
   });
 
+  test('une étiquette ne se pose jamais sur une porte (cage à une porte comprise)', () => {
+    let cages = 0;
+    for (const k of [0, 1, 2, 3, 4, 5]) {
+      for (const [name, p, theme] of STACKS) {
+        const stack = three(`door-${name}-${k}`, { ...p, roomCount: 8 + 2 * k }, theme);
+        const gen = generateStack(stack);
+        for (const [floor, d] of gen.levels) {
+          const level = d.levels[0]!;
+          const layout = stairLayout(level, ends(stack, gen, floor));
+          cages += layout.cages.size;
+          const doors = level.doors.map((x) => {
+            const span = x.passage?.width ?? 1;
+            return x.orientation === 'h' ? { x: x.at.x, y: x.at.y, w: span, h: 1 } : { x: x.at.x, y: x.at.y, w: 1, h: span };
+          });
+          for (const l of layout.labels) expect(doors.some((r) => rectsOverlap(r, l.rect)), `${name}-${k} ${floor} ${l.end.label}`).toBe(false);
+        }
+      }
+    }
+    expect(cages).toBeGreaterThan(0);
+  });
+
   test('le décor laisse libres les zones et leurs abords, dans tous les états', () => {
     for (const { stack, gen, theme } of piles) {
       for (const [floor, d] of gen.levels) {

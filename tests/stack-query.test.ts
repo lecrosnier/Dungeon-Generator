@@ -96,3 +96,11 @@ test('lettres des escaliers de haut en bas', () => {
   stairLetters(stack);
   expect(stack.stairways.map((s) => [s.upper, s.id])).toEqual([[0, 'B'], [1, 'A']]);
 });
+
+test('contour de zone : bord figé d\'un niveau symétrique, lien d\'avant sans bord, bord abîmé', () => {
+  const q = stackToQuery({ levels: [level(0), level(-1, { params: { symmetric: true }, contour: { kind: 'zone', rect: { x: -4, y: -3, w: 30, h: 28 }, side: 'e' } })], stairways: [] }, normalizeRender({}));
+  expect(q).toContain('s1.ct=z:-4,-3,30,28:e');
+  expect(stackFromQuery(q).stack.levels[1]!.contour).toEqual({ kind: 'zone', rect: { x: -4, y: -3, w: 30, h: 28 }, side: 'e' });
+  expect(stackFromQuery('seed=a&nv=0,-1&s1.ct=z:1,2,30,28').stack.levels[1]!.contour).toEqual({ kind: 'zone', rect: { x: 1, y: 2, w: 30, h: 28 } });
+  expect(stackFromQuery('seed=a&nv=0,-1&s1.ct=z:1,2,30,28:q').stack.levels[1]!.contour).toBeUndefined();
+});

@@ -4,7 +4,7 @@ import type { Dungeon, GenerationParams, Level } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { shapeCells } from '../src/core/shapes';
 import { Rng } from '../src/core/rng';
-import { fallbackLevel } from '../src/gen/fallback';
+import { contourFloors, fallbackLevel } from '../src/gen/fallback';
 import { finish, generate, hashDungeon } from '../src/gen/generate';
 import { generateLevel, type LevelConstraints } from '../src/gen/level';
 import { checkInvariants } from './invariants';
@@ -222,6 +222,33 @@ describe('generateLevel : donjons classiques et grottes sous contraintes', () =>
           expect(lv.rooms.length, label).toBeGreaterThan(2);
         }
       }
+    });
+
+    test('contour de bandes (§6.3) : le sol de la croissance de secours reste dans les bandes, pas seulement dans leur rectangle', () => {
+      const bands = [{ h: 6, hw: 4 }, { h: 10, hw: 11 }];
+      let grown = 0;
+      for (const side of ['s', 'n', 'e', 'w'] as const) {
+        const contour = { kind: 'bands' as const, bands, side, origin: { x: -5, y: 3 } };
+        const [narrow, wide] = contourFloors(contour);
+        const inWide: Rect = { x: wide!.x + 2, y: wide!.y + 2, w: 3, h: 3 };
+        const inNarrow: Rect = { x: narrow!.x + Math.floor(narrow!.w / 2) - 1, y: narrow!.y + Math.floor(narrow!.h / 2) - 1, w: 3, h: 3 };
+        const floors = new Set(contourFloors(contour).flatMap((r) => rectCells(r).map(pointKey)));
+        for (let i = 0; i < 8; i++) {
+          const p = params(i % 2 ? 'varied' : 'rect', i, { roomCount: 8, symmetric: true });
+          const out = viaFallback(p, { floor: i % 2 ? 1 : -1, contour, multi: true,
+            anchors: [{ at: [inWide], arrival: true }, { at: [inNarrow], arrival: false }] });
+          const lv = out.levels[0]!;
+          const label = `bandes ${side} #${i}`;
+          expectCovered(lv, [inWide, inNarrow], label);
+          // dernier recours, une salle unique couvrant les deux zones : elle peut franchir le mur entre deux bandes
+          if (lv.rooms.length === 1) continue;
+          grown++;
+          const cells = [...lv.rooms.flatMap((r) => shapeCells(r.shape)), ...lv.corridors.flatMap((c) => c.cells)];
+          expect(cells.filter((c) => !floors.has(pointKey(c))), label).toEqual([]);
+        }
+      }
+      // la croissance de secours est bien exercée
+      expect(grown).toBeGreaterThan(24);
     });
 
     test('zones collées au bord : sol et bornes dans le contour, seule la marge est entamée', () => {

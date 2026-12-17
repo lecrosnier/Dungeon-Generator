@@ -154,7 +154,7 @@ export function rerollLevel(stack: DungeonStack, floor: number, seed: string): D
   const { contour: _freed, kept: _cleared, ...rest } = spec;
   if (stack.levels.length === 1) return { levels: [{ ...rest, params, retouchesQuery: '' }], stairways: [] };
   const gen = generateStack(stack);
-  const contour = usableContour(spec.contour) ?? contourOf(gen.levels.get(floor)!);
+  const contour = withSide(stack, gen, floor, usableContour(spec.contour) ?? contourOf(gen.levels.get(floor)!), params);
   return {
     levels: replace(stack, { ...rest, params, retouchesQuery: '', contour }),
     stairways: anchored(gen.stairways, floor),
@@ -180,8 +180,29 @@ export function updateLevel(stack: DungeonStack, floor: number, params: Generati
   const symmetric = normalizeParams(params).symmetric;
   if (contour.kind === 'bands' && !symmetric) contour = { kind: 'zone', rect: contourRect(contour) };
   else if (contour.kind === 'zone' && symmetric) contour = bandsFor(stack, gen, floor, contour.rect, params, stairways) ?? contour;
+  contour = withSide(stack, gen, floor, contour, params);
   const { kept: _cleared, ...rest } = spec;
-  return { levels: replace(stack, { ...rest, params, ambiance, contour }), stairways };
+  // le rez-de-chaussée change : les zones symétriques des autres niveaux gardent le bord qu'elles suivaient (§6.1)
+  const others = floor !== 0 ? stack : {
+    ...stack,
+    levels: stack.levels.map((l) => (l.floor !== 0 && l.contour ? { ...l, contour: withSide(stack, gen, l.floor, l.contour, l.params) } : l)),
+  };
+  return { levels: replace(others, { ...rest, params, ambiance, contour }), stairways };
+}
+
+/**
+ * Contour à enregistrer pour un niveau : la zone d'un niveau symétrique hors du rez-de-chaussée garde son bord
+ * d'entrée (§6.1), celui que suit sa génération à cet instant : le sien s'il en a un, sinon celui du rez-de-chaussée
+ * symétrique ou le bord de la zone le plus proche de son arrivée (`frameOf`) ; les autres zones n'en ont pas.
+ */
+function withSide(stack: DungeonStack, gen: StackResult, floor: number, contour: FrozenContour, params: GenerationParams): FrozenContour {
+  if (contour.kind !== 'zone') return contour;
+  const { side: own, ...zone } = contour;
+  if (floor === 0 || !normalizeParams(params).symmetric) return zone;
+  if (own) return contour;
+  const arrival = gen.stairways.find((s) => isArrival(s, floor))?.at[0];
+  const side = groundSideOf(stack, gen) ?? (arrival ? nearestSide(zone.rect, arrival) : undefined);
+  return side ? { ...zone, side } : zone;
 }
 
 /**
@@ -306,7 +327,9 @@ function newContour(
   }
   // pièce ronde d'un colimaçon : hors du nombre de salles, elle prend la place d'autres salles (§6.1 bis)
   const sized = stair.spiral ? { ...params, roomCount: params.roomCount + SPIRAL_ROOMS } : params;
-  return { kind: 'zone', rect: clip(around(stair.at, Math.round(workSide(sized))), allowed) };
+  const rect = clip(around(stair.at, Math.round(workSide(sized))), allowed);
+  if (!params.symmetric) return { kind: 'zone', rect };
+  return { kind: 'zone', rect, side: groundSideOf(stack, gen) ?? nearestSide(rect, stair.at[0]!) };
 }
 
 /** Premier contour dont la génération ne passe pas en secours ; à défaut le premier ; undefined sans contour. */
@@ -353,11 +376,13 @@ function bandsInZone(
  * d'escaliers retirés (dans le contour, sans chevaucher autrement une autre zone). L'arrivée en tête, puis par
  * position : l'ordre ne dépend pas de la provenance d'une zone, si bien que garder la zone d'un escalier retiré
  * redonne exactement les mêmes contraintes. Ancres en colimaçon (§6.1 bis) : d'après la marque `spiral` de
- * l'escalier ou de la zone gardée, jamais d'après le lieu actuel (§7).
+ * l'escalier ou de la zone gardée, jamais d'après le lieu actuel (§7). Orientation d'un plan symétrique tiré dans une
+ * zone : le bord figé de la zone (`withSide`) ; à défaut (lien d'avant), `groundOrientation`, celle du rez-de-chaussée.
  */
 function constraints(
-  floor: number, contour: FrozenContour | undefined, stairways: readonly Stairway[], orientation: Side | undefined, kept: readonly KeptZones[] = [],
+  floor: number, contour: FrozenContour | undefined, stairways: readonly Stairway[], groundOrientation: Side | undefined, kept: readonly KeptZones[] = [],
 ): LevelConstraints {
+  const orientation = contour?.kind === 'zone' && contour.side ? contour.side : groundOrientation;
   const mine = stairways.filter((s) => (s.upper === floor || s.lower === floor) && !placedOn(s, floor));
   const busy = stairways.filter((s) => s.upper === floor || s.lower === floor).flatMap((s) => s.at);
   const keptOk = kept.filter((g) => g.at.every((r) => r.w === ZONE && r.h === ZONE && (!contour || contourHolds(contour, r))

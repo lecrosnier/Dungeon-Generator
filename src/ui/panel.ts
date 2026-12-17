@@ -498,7 +498,7 @@ export function mountPanel(
   drawRow.append(reroll, back);
   const seedLine = el('div', { className: 'seed-line' });
   seedLine.append(el('span', { textContent: t('label.seedLine') }), seedValue, editSeed);
-  const newDungeonLine = el('div', { className: 'seed-line' });
+  const newDungeonLine = el('div', { className: 'seed-line new-dungeon-line' });
   newDungeonLine.append(newDungeon);
   const top = el('div', { className: 'top' });
   top.append(

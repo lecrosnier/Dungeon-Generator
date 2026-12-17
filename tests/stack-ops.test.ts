@@ -267,6 +267,57 @@ describe('changer un réglage', () => {
   });
 });
 
+/**
+ * Rez-de-chaussée symétrique, « + sous-sol », sous-sol passé en classique puis de nouveau symétrique avec 1,4 × ses
+ * salles : ses bandes sont introuvables, sa zone reste. Undefined si les bandes ont été trouvées.
+ */
+function zoneBasement(i: number): DungeonStack | undefined {
+  const seed = `w${i}`;
+  const amb: Ambiance = { theme: 'none', state: 'active', decor: true, environment: 'underground' };
+  let s: DungeonStack = { levels: [{ floor: 0, params: normalizeParams({ seed, symmetric: true }), ambiance: amb, retouchesQuery: '' }], stairways: [] };
+  s = addLevel(s, 'down', (f) => `${seed}-${f}`);
+  const p = spec(s, -1).params;
+  s = updateLevel(s, -1, { ...p, symmetric: false }, amb);
+  s = updateLevel(s, -1, { ...p, symmetric: true, roomCount: Math.round(p.roomCount * 1.4) }, amb);
+  s = { ...s, levels: s.levels.map((l) => (l.floor === -1 ? { ...l, retouchesQuery: 'pil=1' } : l)) };
+  return spec(s, -1).contour?.kind === 'zone' ? s : undefined;
+}
+
+const groundSymmetric = (s: DungeonStack, symmetric: boolean): DungeonStack =>
+  updateLevel(s, 0, { ...spec(s, 0).params, symmetric }, spec(s, 0).ambiance);
+
+describe('orientation figée avec le niveau (§5.3, §6.1)', () => {
+  test('le rez-de-chaussée passe de symétrique à classique et retour : un sous-sol symétrique dans une zone ne bouge pas', () => {
+    let built = 0;
+    for (let i = 0; i < 60; i++) {
+      const s = zoneBasement(i);
+      if (!s) continue;
+      const g = generateStack(s);
+      if (!g.warnings.some((w) => w.floor === -1 && w.warning.code === 'stair-fallback')) built++;
+      const before = hashDungeon(g.levels.get(-1)!);
+      const classic = groundSymmetric(s, false);
+      expect(hashes(classic).get(-1)).toBe(before);
+      expect(spec(classic, -1).retouchesQuery).toBe('pil=1');
+      expect(hashes(stackFromQuery(stackToQuery(classic, DEFAULT_RENDER)).stack).get(-1)).toBe(before);
+      const back = groundSymmetric(classic, true);
+      expect(hashes(back).get(-1)).toBe(before);
+      expect(spec(back, -1).retouchesQuery).toBe('pil=1');
+    }
+    expect(built).toBeGreaterThan(0);
+  }, 120_000);
+
+  test('lien d\'avant (zone sans bord) : le bord suivi est figé quand le rez-de-chaussée change', () => {
+    for (let i = 0; i < 20; i++) {
+      const s = zoneBasement(i);
+      if (!s) continue;
+      const old: DungeonStack = { ...s, levels: s.levels.map((l) => (l.floor === -1 && l.contour?.kind === 'zone' ? { ...l, contour: { kind: 'zone', rect: l.contour.rect } } : l)) };
+      const before = hashes(old).get(-1);
+      expect(before).toBe(hashes(s).get(-1));
+      expect(hashes(groundSymmetric(old, false)).get(-1)).toBe(before);
+    }
+  }, 60_000);
+});
+
 describe('limites et réglages par défaut', () => {
   test('5 niveaux au plus ; le rez-de-chaussée et les niveaux du milieu ne se retirent pas', () => {
     let s = ground({ seed: 'cinq' }, 'dwarf');

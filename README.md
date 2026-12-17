@@ -112,7 +112,7 @@ Un donjon peut compter jusqu'à cinq niveaux : le rez-de-chaussée, des étages 
 
 **⟲ Autre tirage ou Nouveau donjon.** **⟲ Autre tirage** relance seulement le niveau affiché, avec une nouvelle seed, et n'efface que ses retouches. **Nouveau donjon**, sous la seed, relance tout : chaque niveau, les contours et les escaliers. Le bouton **◀** revient sur l'un comme sur l'autre, ainsi que sur l'ajout ou le retrait d'un niveau (20 états en mémoire).
 
-**Escaliers.** Deux niveaux voisins sont reliés par un escalier, à la même place sur les deux plans. Chaque escalier porte une lettre, de haut en bas : **A▼** sur le niveau du haut, **A▲** sur celui du bas. Un clic sur l'escalier affiche le niveau où il mène. Sa forme suit le niveau du haut : escalier droit dans un bâtiment taillé, escalier d'honneur dans un plan symétrique, colimaçon dans une tour de sorcier, échelle dans un repaire gobelin ou un lieu à l'abandon, puits dans les grottes, rampe dans une mine.
+**Escaliers.** Deux niveaux voisins sont reliés par un escalier, à la même place sur les deux plans. Chaque escalier porte une lettre, de haut en bas : **A▼** sur le niveau du haut, **A▲** sur celui du bas. Un clic sur l'escalier affiche le niveau où il mène. Sa forme suit le niveau du haut : escalier droit dans une cage dans un plan symétrique (vers un étage, de préférence un escalier d'honneur : deux cages en miroir), escalier droit dans une salle d'un plan taillé non symétrique, colimaçon dans une tour de sorcier, échelle dans un repaire gobelin ou un lieu à l'abandon, puits dans les grottes et la caverne, rampe dans une mine.
 
 **Exports.** Tous les exports couvrent tous les niveaux, du plus haut au plus bas, et le pied de chaque page porte le nom du niveau :
 

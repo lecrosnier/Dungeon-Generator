@@ -40,11 +40,13 @@ export function innerFloor(s: Stairway): number {
 
 /**
  * Contour figé d'un niveau contraint par son voisin : bandes d'un bâtiment (`origin` : position, dans le repère
- * commun, du coin (0,0) du plan orienté) ou rectangle de zone d'une grotte.
+ * commun, du coin (0,0) du plan orienté) ou rectangle de zone d'une grotte. `side` d'une zone : bord d'entrée d'un
+ * niveau symétrique tiré dans la zone (hors du rez-de-chaussée), figé quand le contour est écrit (§6.1) ; absent
+ * (lien d'avant), il suit le rez-de-chaussée actuel.
  */
 export type FrozenContour =
   | { kind: 'bands'; bands: Band[]; side: Side; origin: Point }
-  | { kind: 'zone'; rect: Rect };
+  | { kind: 'zone'; rect: Rect; side?: Side };
 
 export interface LevelSpec {
   /** 0 : rez-de-chaussée ; > 0 : étages ; < 0 : sous-sols. */

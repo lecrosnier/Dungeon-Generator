@@ -1,5 +1,5 @@
 import { OPPOSITE_SIDE, pointKey, rectCells, rectInside, rectsOverlap, sameRect, type Rect, type Side } from '../../core/geometry';
-import type { Level } from '../../core/model';
+import type { Door, Level } from '../../core/model';
 import { Rng } from '../../core/rng';
 import { shapeCells } from '../../core/shapes';
 import { levelName, type DungeonStack, type Stairway } from '../../core/stack';
@@ -123,7 +123,7 @@ function touched(r: Rect): { x: number; y: number }[] {
  * - le numéro d'une salle qu'une zone recouvre est déplacé dans sa salle (`movedLabel`), celui de la pièce ronde d'un
  *   colimaçon compris (sur son bord) ;
  * - chaque extrémité porte son étiquette sur chacune de ses zones, près d'elle : dans la zone hors du symbole, sinon
- *   sur le sol autour, de plus en plus loin, jamais sur un numéro de salle ni sur une autre étiquette.
+ *   sur le sol autour, de plus en plus loin, jamais sur un numéro de salle, une porte ni une autre étiquette.
  */
 export function stairLayout(level: Level, stairs: readonly StairEnd[]): StairLayout {
   const owners = floorOwners(level);
@@ -156,10 +156,11 @@ export function stairLayout(level: Level, stairs: readonly StairEnd[]): StairLay
     roomLabels.set(room.id, movedLabel(shapeCells(room.shape), lr, zones));
   }
   const numbers = level.rooms.map((r) => roomLabels.get(r.id) ?? labelRect(r));
+  const doors = level.doors.map(doorRect);
   const labels: StairLayout['labels'] = [];
   for (const g of symbols) {
     for (const end of g.ends) {
-      const rect = tagRect(g, end, owners, numbers, labels.map((l) => l.rect), symbols);
+      const rect = tagRect(g, end, owners, numbers, labels.map((l) => l.rect), symbols, doors);
       labels.push({ end, rect, zone: g.zone });
     }
   }
@@ -221,10 +222,16 @@ function movedLabel(cells: readonly { x: number; y: number }[], lr: Rect, zones:
 /** Largeur de l'étiquette d'une extrémité. */
 const tagWidth = (end: StairEnd) => TAG_PAD + TAG_CHAR * end.label.length + TAG_TRI;
 
+/** Cases dessinées d'une porte : sa case, ou toutes celles d'un emplacement de passage (comme `doorsSvg`). */
+function doorRect(d: Door): Rect {
+  const span = d.passage?.width ?? 1;
+  return d.orientation === 'h' ? { x: d.at.x, y: d.at.y, w: span, h: 1 } : { x: d.at.x, y: d.at.y, w: 1, h: span };
+}
+
 /** Place de l'étiquette d'une extrémité près de la zone de `g` (voir `stairLayout`). */
 function tagRect(
   g: StairSymbol, end: StairEnd, owners: ReadonlyMap<string, number>, numbers: readonly Rect[], tags: readonly Rect[],
-  symbols: readonly StairSymbol[],
+  symbols: readonly StairSymbol[], doors: readonly Rect[],
 ): Rect {
   const z = g.zone, w = tagWidth(end), h = TAG_H;
   const cx = z.x + z.w / 2, cy = z.y + z.h / 2;
@@ -235,7 +242,8 @@ function tagRect(
     [z.x - w / 2 - k, z.y - h / 2 - k], [z.x + z.w + w / 2 + k, z.y - h / 2 - k],
     [z.x - w / 2 - k, z.y + z.h + h / 2 + k], [z.x + z.w + w / 2 + k, z.y + z.h + h / 2 + k],
   ];
-  const free = (r: Rect) => !numbers.some((n) => rectsOverlap(grow(n, TAG_GAP), r)) && !tags.some((x) => rectsOverlap(grow(x, TAG_GAP), r));
+  const free = (r: Rect) => !numbers.some((n) => rectsOverlap(grow(n, TAG_GAP), r)) && !tags.some((x) => rectsOverlap(grow(x, TAG_GAP), r))
+    && !doors.some((d) => rectsOverlap(d, r));
   const offSymbols = (r: Rect) => symbols.every((s) => !rectsOverlap(symbolBounds(s), r));
   const onFloor = (r: Rect) => touched(r).every((c) => owners.has(pointKey(c)));
   const rects = (pts: number[][]) => pts.map(([x, y]) => centred(x!, y!, w, h));

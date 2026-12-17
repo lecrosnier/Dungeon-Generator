@@ -7,7 +7,9 @@
  *   e1.<clé>=… / s1.<clé>=…        réglages d'un autre niveau (clés de params, th, et, dec, env, pil, dk, fn) ;
  *                                  une valeur égale à la valeur par défaut est omise
  *   e1.ct=b:s:0,0:5x4,6x6          contour de bandes : b:<côté>:<x>,<y>:<h>x<hw>[x<court>],… (origine du plan orienté)
- *   e1.ct=z:-4,-3,30,28            contour de zone : z:<x>,<y>,<w>,<h>
+ *   e1.ct=z:-4,-3,30,28[:s]        contour de zone : z:<x>,<y>,<w>,<h>[:<côté>] ; côté : bord d'entrée figé d'un
+ *                                  niveau symétrique tiré dans la zone (`FrozenContour` zone `side`), absent des
+ *                                  liens d'avant (il suit alors le rez-de-chaussée)
  *   e1.kz=12,7,3,3/20,7,3,3;4,4,3,3:s  zones gardées d'escaliers retirés (`LevelSpec.kept`), un groupe par escalier,
  *                                  `:s` : l'escalier retiré était un colimaçon (`KeptZones.spiral`)
  *   st=A:0:-1:12,7,3,3/20,7,3,3;B:… escaliers : <lettre>:<haut>:<bas>:<zone>/<zone>[:<marques>] (zone = x,y,w,h) ;
@@ -34,7 +36,7 @@ const derivedSeed = (rootSeed: string, floor: number): string => `${rootSeed}-${
 const entries = (q: string): [string, string][] => [...new URLSearchParams(q).entries()];
 
 function contourToString(c: FrozenContour): string {
-  if (c.kind === 'zone') return `z:${c.rect.x},${c.rect.y},${c.rect.w},${c.rect.h}`;
+  if (c.kind === 'zone') return `z:${c.rect.x},${c.rect.y},${c.rect.w},${c.rect.h}${c.side ? `:${c.side}` : ''}`;
   const bands = c.bands.map((b) => `${b.h}x${b.hw}${b.court === undefined ? '' : `x${b.court}`}`).join(',');
   return `b:${c.side}:${c.origin.x},${c.origin.y}:${bands}`;
 }
@@ -49,9 +51,12 @@ function intList(s: string, n: number): number[] | null {
 function contourFromString(s: string | null): FrozenContour | undefined {
   if (!s) return undefined;
   const [kind, ...rest] = s.split(':');
-  if (kind === 'z' && rest.length === 1) {
+  if (kind === 'z' && (rest.length === 1 || rest.length === 2)) {
     const v = intList(rest[0]!, 4);
-    return v && v[2]! > 0 && v[3]! > 0 ? { kind: 'zone', rect: { x: v[0]!, y: v[1]!, w: v[2]!, h: v[3]! } } : undefined;
+    const side = rest.length === 2 ? SIDES.find((x) => x === rest[1]) : undefined;
+    if (!v || v[2]! <= 0 || v[3]! <= 0 || (rest.length === 2 && !side)) return undefined;
+    const rect = { x: v[0]!, y: v[1]!, w: v[2]!, h: v[3]! };
+    return side ? { kind: 'zone', rect, side } : { kind: 'zone', rect };
   }
   if (kind === 'b' && rest.length === 3) {
     const side = SIDES.find((x) => x === rest[0]);
