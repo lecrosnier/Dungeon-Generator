@@ -1,6 +1,6 @@
 import { pointKey, rectCells, type Point } from '../../core/geometry';
 import type { Level } from '../../core/model';
-import type { Rng } from '../../core/rng';
+import { Rng } from '../../core/rng';
 import { shapeCells } from '../../core/shapes';
 import { SYMBOLS } from '../decor/symbols';
 import { f } from '../fmt';
@@ -144,6 +144,20 @@ export function exteriorLayout(level: Level, geom: RenderGeometry, environment: 
     trees.sort((a, b) => a.y - b.y || a.x - b.x);
   }
   return { cells, paving, trees };
+}
+
+/**
+ * Cases (`"x,y"`) du décor extérieur dessiné : parvis dallé et cases des arbres, d'après la même mise en place que
+ * `exteriorSvg` (mêmes tirages sur `fork('render').fork('exterior')`). Vide hors des plans symétriques et en souterrain.
+ */
+export function exteriorDecorCells(level: Level, geom: RenderGeometry, options: RenderOptions, seed: string): Set<string> {
+  const cells = new Set<string>();
+  if (!hasExterior(level, options) || geom.floorCells.length === 0) return cells;
+  const rng = new Rng(seed).fork('render').fork('exterior');
+  const lay = exteriorLayout(level, geom, options.environment as Exclude<Environment, 'underground'>, rng);
+  for (const c of lay.paving) cells.add(pointKey(c));
+  for (const t of lay.trees) for (const c of rectCells({ x: t.x, y: t.y, w: t.size, h: t.size })) cells.add(pointKey(c));
+  return cells;
 }
 
 /**
