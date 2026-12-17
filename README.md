@@ -22,7 +22,7 @@
 
 ## Installation rapide
 
-Il faut [Node.js](https://nodejs.org/) 22.12 ou plus récent, et Git. Si ce n'est pas encore le cas, voir « Installer Node.js et Git sous Linux » plus bas.
+Il faut [Node.js](https://nodejs.org/) 22.12 ou plus récent (version paire : 22, 24, 26… ; les versions 23 et 25 ne sont pas prises en charge), et Git. Si ce n'est pas encore le cas, voir « Installer Node.js et Git sous Linux » plus bas.
 
 ```bash
 git clone https://github.com/lecrosnier/Dungeon-Generator.git
@@ -41,7 +41,7 @@ Ouvrez ensuite l'adresse affichée dans le terminal (par défaut http://localhos
 Vérifiez d'abord ce qui est déjà installé :
 
 ```bash
-node --version   # doit afficher v22.12 ou plus récent
+node --version   # doit afficher v22.12 ou plus récent (22, 24, 26…)
 npm --version
 git --version
 ```
@@ -74,7 +74,7 @@ Sous Windows et macOS, installez simplement Node.js depuis [nodejs.org](https://
 
 </details>
 
-Pour une version statique, à héberger n'importe où :
+Pour une version statique, à servir à la racine d'un site :
 
 ```bash
 npm run build     # produit le dossier dist/

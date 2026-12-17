@@ -149,6 +149,8 @@ panel = mountPanel(
     // Le panneau n'est pas resynchronisé : les règles du niveau affiché ne dépendent pas de ses propres réglages.
     const result = levelChangeView(current, p, r, randomSeed);
     if (result) show(result);
+    // Réglages revenus à ceux de l'aperçu affiché : on efface l'erreur d'un calcul précédent resté à l'écran.
+    else showMessages(current.messages);
   },
   {
     onReroll() {
