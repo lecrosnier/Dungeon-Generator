@@ -101,7 +101,7 @@ Chaque niveau porte :
 *Choix de Claude, après relecture :*
 - Le contour enregistré ne dépend plus du nombre de salles ni de l'emprise choisie. Une fois le contour figé, le menu Emprise est masqué pour ce niveau.
 - **Passer de symétrique à non symétrique** : la zone devient le rectangle englobant des bandes. **Passer de non symétrique à symétrique** : les bandes sont tirées dans la zone et doivent contenir les zones de passage ; sinon, génération de secours (§5.4).
-- Les règles entre voisins (§6.3) ne sont vérifiées qu'à la **création** d'un passage. Un changement ultérieur d'un niveau ne touche jamais ses voisins. Les contours étant figés et contenus les uns dans les autres à la création, un étage ne déborde jamais du contour figé du dessous. La case Symétrique d'un étage n'est verrouillée que tant que le niveau du dessous est symétrique.
+- Les règles entre voisins (§6.3) ne sont vérifiées qu'à la **création** d'un passage. Un changement ultérieur d'un niveau ne touche jamais ses voisins. Les contours étant figés et contenus les uns dans les autres à la création, un étage ne déborde jamais du contour figé du dessous. La case Symétrique d'un étage n'est jamais verrouillée *(révisé le 2026-12-17, choix B de l'utilisateur)*.
 - Les zones de passage sont toujours à l'intérieur du contour figé, puisque ni l'un ni l'autre ne bougent.
 
 Les passages sont enregistrés avec leurs zones et leur lettre.
@@ -184,7 +184,7 @@ L'attribution reste celle d'aujourd'hui pour tout le reste. Une retouche de fonc
 La zone permise d'un nouveau niveau dépend du **contour figé** de son voisin, pas de son plan généré.
 
 - **Étage au-dessus d'un bâtiment symétrique** *(choix de Claude)* :
-  - il est lui aussi symétrique, et la case « Symétrique » est verrouillée sur ce niveau ;
+  - un nouvel étage est symétrique par défaut, mais la case « Symétrique » n'est pas verrouillée : le MJ peut la décocher, et aucune autre opération (changement du dessous, Nouveau donjon) ne la change. Un étage non symétrique au-dessus d'un bâtiment est tiré dans les bandes de celui-ci : son sol reste dans leur sol *(révisé le 2026-12-17, choix B de l'utilisateur)* ;
   - même emprise, ou plus petite et contenue dedans ;
   - même axe.
 - **Étage au-dessus d'un niveau non symétrique** : il doit tenir dans le rectangle englobant du niveau du dessous.
@@ -300,7 +300,7 @@ Tous les exports couvrent **tous les niveaux**, dans l'ordre du plus haut au plu
 
 ## 14. Choix faits par Claude, à vérifier
 
-1. Un étage au-dessus d'un bâtiment symétrique est symétrique (case verrouillée) ; un étage ne peut pas être une grotte ; un sous-sol peut être n'importe quoi (§6.3).
+1. Un nouvel étage au-dessus d'un bâtiment symétrique est symétrique par défaut, case non verrouillée *(révisé le 2026-12-17, choix B de l'utilisateur)* ; un étage ne peut pas être une grotte ; un sous-sol peut être n'importe quoi (§6.3).
 2. Hors du rez-de-chaussée, la galerie d'axe d'un niveau symétrique part de l'escalier d'arrivée ; tous les niveaux gardent l'orientation du rez-de-chaussée (§6.1).
 3. Chaque passage réserve une zone de 3×3 sur ses deux niveaux ; le symbole y est dessiné à sa taille (§5.2, §7).
 4. La tour de sorcier a un seul colimaçon commun à tous ses niveaux (§6.1).

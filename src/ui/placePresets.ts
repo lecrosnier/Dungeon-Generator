@@ -1,4 +1,5 @@
 import { CAVE_MODES, type GenerationParams } from '../core/model';
+import type { Side } from '../core/geometry';
 import type { ThemeId } from '../decor/ids';
 
 /** Les sept réglages de forme du plan qu'un lieu écrase (spec refonte UI §5). */
@@ -26,25 +27,24 @@ export const PLACE_PLAN_PRESETS: Record<ThemeId, PlanPreset> = {
 };
 
 /**
- * Niveau réglé par le panneau (spec multi-niveaux §6.3, §10) : étage relatif, case Symétrique verrouillée (étage
- * au-dessus d'un niveau symétrique), contour figé (menu Emprise masqué), plusieurs niveaux.
+ * Niveau réglé par le panneau (spec multi-niveaux §6.3, §10) : étage relatif, contour figé (menu Emprise masqué),
+ * plusieurs niveaux. La case Symétrique n'est jamais verrouillée : un étage suit son propre réglage (choix B).
  */
 export interface PanelLevel {
   floor: number;
-  symmetricLocked: boolean;
   contourFrozen: boolean;
   multiLevel: boolean;
+  /** Côté d'entrée du contour figé du rez-de-chaussée, quand il en porte un : Entrée n'agit plus. */
+  frozenSide?: Side;
 }
 
 /** Rez-de-chaussée d'un donjon à un seul niveau : aucune règle de niveau. */
-export const SINGLE_LEVEL: PanelLevel = { floor: 0, symmetricLocked: false, contourFrozen: false, multiLevel: false };
+export const SINGLE_LEVEL: PanelLevel = { floor: 0, contourFrozen: false, multiLevel: false };
 
-/** Réglages ramenés aux règles du niveau : un étage n'est jamais en grottes (→ Variées) ; Symétrique verrouillée reste cochée. */
+/** Réglages ramenés aux règles du niveau : un étage n'est jamais en grottes (→ Variées). */
 export function levelParams(params: GenerationParams, level: PanelLevel): GenerationParams {
   const cave = level.floor > 0 && CAVE_MODES.has(params.roomShapes);
-  const sym = level.symmetricLocked && !params.symmetric;
-  if (!cave && !sym) return params;
-  return { ...params, ...(cave ? { roomShapes: 'varied' as const } : {}), ...(sym ? { symmetric: true } : {}) };
+  return cave ? { ...params, roomShapes: 'varied' } : params;
 }
 
 export function applyPlacePreset(params: GenerationParams, theme: ThemeId | 'none', level: PanelLevel = SINGLE_LEVEL): GenerationParams {

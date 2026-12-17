@@ -29,11 +29,14 @@ export interface StairContext {
   spiral?: boolean;
   /** Fonctions actuelles des salles du niveau (`assignFunctions`) ; vide sans lieu. */
   functions: ReadonlyMap<number, string>;
-  /**
-   * Zones d'escalier déjà posées sur ce niveau : évitées ; sur une Tour de sorcier non symétrique, c'est le
-   * colimaçon commun, renvoyé tel quel.
-   */
+  /** Zones d'escalier déjà posées sur ce niveau : évitées. */
   existing?: readonly Rect[];
+  /**
+   * Celles de ces zones qui portent un colimaçon (`Stairway.spiral`) : sur une Tour de sorcier non symétrique, le
+   * colimaçon commun, renvoyé tel quel si le nouvel escalier est aussi un colimaçon (`spiral`). Seuls deux colimaçons
+   * partagent une zone.
+   */
+  spiralZones?: readonly Rect[];
   /** Salles qui ont des piliers (retouche `pil`) : la zone évite leurs piliers. */
   pillarRooms?: readonly number[];
   /** Contour figé du niveau : la zone y tient (`contourHolds`) si possible. */
@@ -62,15 +65,16 @@ interface Candidate {
  * zones en miroir, contre l'axe dans la bande après la grande salle de préférence ; à défaut une zone) ; vers le
  * bas, escalier de service dans une aile, contre le mur extérieur, loin de l'entrée. Autres niveaux : vers le bas,
  * salle d'une fonction préférée du lieu puis la plus loin de l'entrée ; vers le haut, la plus grande salle ; Tour de
- * sorcier : salle ronde de préférence, colimaçon `existing` repris tel quel ; colimaçon (`spiral`) : dans un coin,
- * loin des portes (`spiralCorner`), avec les mêmes préférences de salle. Sans zone libre, les exigences sont
- * relâchées pas à pas (`PASSES`, puis `lastResort`) ; jamais dans la roche ni dans une salle inaccessible (sauf
- * niveau dont aucune salle ordinaire accessible n'a 3×3 cases de sol : la zone couvre au mieux le sol de la plus
- * grande).
+ * sorcier : salle ronde de préférence, colimaçon existant (`spiralZones`) repris tel quel si le nouvel escalier en
+ * est un aussi ; colimaçon (`spiral`) : dans un coin, loin des portes (`spiralCorner`), avec les mêmes préférences
+ * de salle. Sans zone libre, les exigences sont relâchées pas à pas (`PASSES`, puis `lastResort`) ; jamais dans la
+ * roche ni dans une salle inaccessible (sauf niveau dont aucune salle ordinaire accessible n'a 3×3 cases de sol : la
+ * zone couvre au mieux le sol de la plus grande).
  */
 export function placeStairway(level: Level, ctx: StairContext): Rect[] {
   const existing = ctx.existing ?? [];
-  if (!level.building && ctx.theme === 'wizard' && existing.length > 0) return existing.map((r) => ({ ...r }));
+  const spiralZones = ctx.spiralZones ?? [];
+  if (!level.building && ctx.theme === 'wizard' && ctx.spiral && spiralZones.length > 0) return spiralZones.map((r) => ({ ...r }));
   const contour = ctx.contour;
   const site = new Site(level, existing, ctx.pillarRooms ?? [], contour ? (r) => contourHolds(contour, r) : () => true);
   const frame = level.building ? buildingFrame(level, level.building) : null;

@@ -3,7 +3,7 @@ import { cycleDoorRetouche, type Retouches } from './core/retouches';
 import { t } from './i18n';
 import {
   addLevelQuery, exportContext, functionMenuAt, levelChangeQuery, newDungeonQuery, removeLevelQuery, rerollQuery, retouchesChangeQuery,
-  selectFloorQuery, togglePillarsAt, tryComputeView, type View,
+  selectFloorQuery, startView, togglePillarsAt, tryComputeView, type View,
 } from './ui/app';
 import { popDraw, pushDraw, type DrawHistory } from './ui/history';
 import { mountExportPanel } from './ui/exportPanel';
@@ -135,9 +135,8 @@ preview.addEventListener('click', (e) => {
   if (next !== view.retouches) showRetouches(view, next);
 });
 
-const initial = tryComputeView(location.search, randomSeed);
+const initial = startView(location.search, randomSeed);
 show(initial);
-if ('error' in initial) throw new Error(initial.error);
 panel = mountPanel(
   panelRoot,
   { params: initial.params, render: initial.render, level: panelLevel(initial.stack, initial.floor) },

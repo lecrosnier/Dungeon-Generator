@@ -14,7 +14,12 @@ import type { ThemeId } from '../src/decor/ids';
 import { roomNames } from '../src/decor/names';
 import { DOWNLOAD_GAP_MS, downloadBlobs } from '../src/export/download';
 import { legendLines } from '../src/export/legend';
-import { levelFileNames } from '../src/export/pages';
+import { levelFileNames, tilePages } from '../src/export/pages';
+import { rectCells, type Rect } from '../src/core/geometry';
+import { Rng } from '../src/core/rng';
+import { buildGeometry } from '../src/render/geometry';
+import { WOVEN_FILL_DISTANCE, WOVEN_MAX_POCKET } from '../src/render/parts/hatching';
+import { exteriorLayout, frameMargin } from '../src/render/parts/exterior';
 import { exportPdf, pdfPages } from '../src/export/pdf';
 import { commonFrame } from '../src/export/levels';
 import { exportPng } from '../src/export/png';
@@ -248,3 +253,51 @@ describe('plusieurs niveaux', () => {
   });
 });
 
+
+describe('grand format : tuiles et décor extérieur', () => {
+  const tileViews = (ctx: ReturnType<typeof singleExport>) =>
+    pdfPages('grand-format', ctx, { paper: 'a4', cellMm: 40, maskRooms: true }).slice(1).map((p) => (p.spec as { view: Rect }).view);
+  const covered = (views: Rect[], x: number, y: number) =>
+    views.some((v) => x >= v.x && y >= v.y && x < v.x + v.w && y < v.y + v.h);
+
+  for (const environment of ['grass', 'paving'] as const) {
+    test(`${environment} : arbres et dallage entièrement couverts par les tuiles imprimées`, () => {
+      const params = normalizeParams({ seed: 'review', symmetric: true, roomCount: 30 });
+      const render = normalizeRender({ environment, theme: 'castle' });
+      const level = generate(params).levels[0]!;
+      const views = tileViews(singleExport(level, params, render, NO_RETOUCHES));
+      const geom = buildGeometry(level, undefined, frameMargin(level, render));
+      const lay = exteriorLayout(level, geom, environment, new Rng(params.seed).fork('render').fork('exterior'));
+      expect(lay.trees.length).toBeGreaterThan(0);
+      if (environment === 'grass') expect(lay.trees.some((t) => t.size === 2)).toBe(true);
+      const cells = [...lay.paving, ...lay.trees.flatMap((t) => rectCells({ x: t.x, y: t.y, w: t.size, h: t.size }))];
+      expect(cells.length).toBeGreaterThan(0);
+      for (const c of cells) expect(covered(views, c.x, c.y), `${c.x},${c.y}`).toBe(true);
+    });
+  }
+
+  test('terre battue : ni arbre ni dallage, mêmes tuiles qu\'avec la seule règle du sol et de la roche', () => {
+    const params = normalizeParams({ seed: 'review', symmetric: true, roomCount: 30 });
+    const render = normalizeRender({ environment: 'dirt', theme: 'castle' });
+    const level = generate(params).levels[0]!;
+    const geom = buildGeometry(level, undefined, frameMargin(level, render));
+    const lay = exteriorLayout(level, geom, 'dirt', new Rng(params.seed).fork('render').fork('exterior'));
+    expect(lay.cells.length).toBeGreaterThan(0);
+    expect(lay.trees).toEqual([]);
+    expect(lay.paving).toEqual([]);
+    const old = tilePages(geom.frame, 'a4', 40, (x, y) =>
+      geom.dist(x, y) <= WOVEN_FILL_DISTANCE || (geom.closedPocketSize(x, y) ?? Infinity) <= WOVEN_MAX_POCKET);
+    expect(tileViews(singleExport(level, params, render, NO_RETOUCHES))).toEqual(old.tiles.map((t) => t.view));
+  });
+
+  test('souterrain : même liste de tuiles qu\'avec la seule règle du sol et de la roche', () => {
+    for (let i = 0; i < 10; i++) {
+      const params = normalizeParams({ seed: `sous-${i}`, roomCount: 12 });
+      const level = generate(params).levels[0]!;
+      const geom = buildGeometry(level);
+      const old = tilePages(geom.frame, 'a4', 40, (x, y) =>
+        geom.dist(x, y) <= WOVEN_FILL_DISTANCE || (geom.closedPocketSize(x, y) ?? Infinity) <= WOVEN_MAX_POCKET);
+      expect(tileViews(singleExport(level, params, normalizeRender({}), NO_RETOUCHES))).toEqual(old.tiles.map((s) => s.view));
+    }
+  });
+});

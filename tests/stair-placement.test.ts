@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { pointKey, rectCells, type Rect } from '../src/core/geometry';
+import { pointKey, rectCells, rectsOverlap, type Rect } from '../src/core/geometry';
 import type { Footprint, GenerationParams, Level, Room } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { Rng } from '../src/core/rng';
@@ -303,7 +303,12 @@ describe('placeStairway : non symétrique', () => {
       const spiral = placeStairway(lv, { theme: 'wizard', direction: 'up', functions });
       expect(spiral.length).toBe(1);
       const room = expectPlaced(lv, spiral[0]!, [], `${i}`);
-      expect(placeStairway(lv, { theme: 'wizard', direction: 'down', functions, existing: spiral })).toEqual(spiral);
+      expect(placeStairway(lv, { theme: 'wizard', direction: 'down', spiral: true, functions, existing: spiral, spiralZones: spiral })).toEqual(spiral);
+      // seuls deux colimaçons partagent une zone : sinon une zone libre, hors de l'existante
+      for (const other of [
+        placeStairway(lv, { theme: 'wizard', direction: 'down', spiral: true, functions, existing: spiral }),
+        placeStairway(lv, { theme: 'wizard', direction: 'down', functions, existing: spiral, spiralZones: spiral }),
+      ]) expect(other.some((r) => rectsOverlap(r, spiral[0]!)), `${i}`).toBe(false);
       if (freeZones(lv).some((f) => f.room.shape.kind === 'round')) {
         round++;
         expect(room.shape.kind, `${i}`).toBe('round');

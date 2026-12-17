@@ -11,7 +11,7 @@ export const SINGLE_LEVEL_EXPORTS: Record<string, string> = {
   'crypt/png-true': '2590dec01d424b1d5e9dac6f5cbdfc1f',
   'crypt/svg': '32e98d6bcaa761bd66718c804f4b24bc',
   'castle/plan-mj': '2aa854d2aa7e00b0374af0cc6e81af5c',
-  'castle/grand-format': '5ff42f74003e81ac48c48f6ea18402fa',
+  'castle/grand-format': '58b132677bfb0d279e7133ba619a0ec6',
   'castle/salles': 'ee32f1327978aa1bf409abf4cbf38d11',
   'castle/salles-a3': 'eac29b288ab414f625e52c3dfee39bf2',
   'castle/png-false': 'd22df28b3dc478faa66374dafdb20859',

@@ -4,7 +4,7 @@ import type { Dungeon, GenerationParams, Level } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { shapeCells } from '../src/core/shapes';
 import { Rng } from '../src/core/rng';
-import { contourFloors, fallbackLevel } from '../src/gen/fallback';
+import { contourFloors, contourInnerWalls, fallbackLevel } from '../src/gen/fallback';
 import { finish, generate, hashDungeon } from '../src/gen/generate';
 import { generateLevel, type LevelConstraints } from '../src/gen/level';
 import { checkInvariants } from './invariants';
@@ -240,15 +240,61 @@ describe('generateLevel : donjons classiques et grottes sous contraintes', () =>
           const lv = out.levels[0]!;
           const label = `bandes ${side} #${i}`;
           expectCovered(lv, [inWide, inNarrow], label);
-          // dernier recours, une salle unique couvrant les deux zones : elle peut franchir le mur entre deux bandes
-          if (lv.rooms.length === 1) continue;
-          grown++;
+          // dernier recours (une salle par bande) compris
+          if (lv.rooms.length > 2) grown++;
           const cells = [...lv.rooms.flatMap((r) => shapeCells(r.shape)), ...lv.corridors.flatMap((c) => c.cells)];
           expect(cells.filter((c) => !floors.has(pointKey(c))), label).toEqual([]);
         }
       }
       // la croissance de secours est bien exercée
       expect(grown).toBeGreaterThan(24);
+    });
+
+    test('murs intérieurs d\'un bâtiment : entre deux bandes contiguës, sur leurs colonnes communes seulement', () => {
+      // croix : fond étroit, ailes larges, entrée étroite ; les coins du mur entre deux bandes restent dehors
+      const bands = [{ h: 5, hw: 4 }, { h: 8, hw: 10 }, { h: 4, hw: 5 }];
+      expect(contourInnerWalls({ kind: 'bands', bands, side: 's', origin: { x: 0, y: 0 } }))
+        .toEqual([{ x: 7, y: 6, w: 9, h: 1 }, { x: 6, y: 15, w: 11, h: 1 }]);
+      // entrée à l'est : murs verticaux, entre les mêmes bandes
+      const east = contourInnerWalls({ kind: 'bands', bands, side: 'e', origin: { x: 2, y: 3 } });
+      expect(east.map((r) => r.w)).toEqual([1, 1]);
+      expect(east.map((r) => r.h)).toEqual([9, 11]);
+      const floors = contourFloors({ kind: 'bands', bands, side: 'e', origin: { x: 2, y: 3 } });
+      east.forEach((r, k) => {
+        // le mur touche les deux bandes qu'il sépare, sans déborder de la plus étroite
+        const [a, b] = [floors[k]!, floors[k + 1]!];
+        expect(r.x === a.x - 1 || r.x === a.x + a.w).toBe(true);
+        expect(r.x === b.x - 1 || r.x === b.x + b.w).toBe(true);
+        const narrow = a.h < b.h ? a : b;
+        expect({ y: r.y, h: r.h }).toEqual({ y: narrow.y, h: narrow.h });
+      });
+    });
+
+    test('dernier recours dans un bâtiment : une salle par bande, reliées par le mur entre bandes, sol dans les bandes', () => {
+      // rez-de-chaussée symétrique : toujours le dernier recours ; zones dans les trois bandes, ou la première et la
+      // dernière (la bande du milieu n'a qu'un passage)
+      const bands = [{ h: 6, hw: 4 }, { h: 9, hw: 11 }, { h: 7, hw: 5 }];
+      for (const side of ['s', 'n', 'e', 'w'] as const) {
+        const contour = { kind: 'bands' as const, bands, side, origin: { x: -5, y: 3 } };
+        const fl = contourFloors(contour);
+        const floors = new Set(fl.flatMap((r) => rectCells(r).map(pointKey)));
+        const at = (q: Rect, dx: number): Rect => ({ x: q.x + Math.floor(q.w / 2) - 1 + dx, y: q.y + Math.floor(q.h / 2) - 1, w: 2, h: 2 });
+        const sets: Rect[][] = [[at(fl[0]!, 0), at(fl[1]!, -6), at(fl[2]!, 2)], [at(fl[0]!, -2), at(fl[2]!, 0)]];
+        sets.forEach((zones, j) => {
+          for (let i = 0; i < 4; i++) {
+            const p = params(i % 2 ? 'varied' : 'rect', i, { roomCount: 8, symmetric: true, entrance: (['edge-s', 'edge-n', 'edge-any', 'center'] as const)[i] });
+            const out = viaFallback(p, { floor: 0, contour, multi: true, anchors: zones.map((z) => ({ at: [z], arrival: false })) });
+            const lv = out.levels[0]!;
+            const label = `bâtiment ${side} ${j} #${i}`;
+            expect(checkInvariants(out, out.params), label).toEqual([]);
+            expectCovered(lv, zones, label);
+            expect(lv.rooms.length, label).toBe(3);
+            expect(lv.doors.filter((d) => d.outside).length, label).toBe(1);
+            const cells = lv.rooms.flatMap((r) => shapeCells(r.shape));
+            expect(cells.filter((c) => !floors.has(pointKey(c))), label).toEqual([]);
+          }
+        });
+      }
     });
 
     test('zones collées au bord : sol et bornes dans le contour, seule la marge est entamée', () => {

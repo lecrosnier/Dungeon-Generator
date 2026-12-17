@@ -1,19 +1,21 @@
 import { describe, expect, test } from 'vitest';
 import type { GenerationParams } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
-import type { DungeonStack, LevelSpec, Stairway } from '../src/core/stack';
+import type { DungeonStack, FrozenContour, LevelSpec, Stairway } from '../src/core/stack';
 import { addLevel, generateStack, newDungeon, removeLevel, rerollLevel, stairKind, updateLevel } from '../src/core/stackOps';
 import { stackFromQuery, stackToQuery } from '../src/core/stackQuery';
 import type { StateId, ThemeId } from '../src/decor/ids';
 import { hashDungeon } from '../src/gen/generate';
 import { contourOf } from '../src/gen/level';
+import { contourFloors } from '../src/gen/fallback';
+import { shapeCells } from '../src/core/shapes';
 import { DEFAULT_RENDER } from '../src/render/options';
 import { canHavePillars } from '../src/core/retouches';
 import { assignFunctions } from '../src/decor/assign';
 import { getTheme } from '../src/decor/themes';
 import { placeStairway } from '../src/gen/stairPlacement';
 import { checkStackInvariants } from './invariants';
-import { pointKey, rectCells } from '../src/core/geometry';
+import { pointKey, rectCells, rectsOverlap } from '../src/core/geometry';
 import { doorApproach, floorOwners } from '../src/decor/openings';
 
 type Ambiance = LevelSpec['ambiance'];
@@ -380,6 +382,93 @@ describe('limites et réglages par défaut', () => {
   });
 });
 
+describe('symétrie d\'un étage : son propre réglage seulement (choix B)', () => {
+  /** Séquence de la revue : + étage sur un rez-de-chaussée classique, puis rez-de-chaussée → symétrique. */
+  const review = (seed: string): DungeonStack => groundSymmetric(addLevel(ground({ seed }), 'up', seedFor(seed)), true);
+
+  test('séquence de la revue : l\'étage reste classique à chaque étape, Nouveau donjon compris', () => {
+    for (const seed of ['review', 'r1', 'r2', 'r3', 'r4', 'r5']) {
+      const added = addLevel(ground({ seed }), 'up', seedFor(seed));
+      expect(spec(added, 1).params.symmetric).toBe(false);
+      const sym = review(seed);
+      expect(spec(sym, 0).params.symmetric).toBe(true);
+      expect(spec(sym, 1).params.symmetric).toBe(false);
+      expectValid(sym);
+      const n = newDungeon(sym, seedFor(`neuf-${seed}`));
+      expect(spec(n, 1).params.symmetric).toBe(false);
+      expect(spec(n, 0).params.symmetric).toBe(true);
+      expectValid(n);
+      const again = newDungeon(n, seedFor(`encore-${seed}`));
+      expect(spec(again, 1).params.symmetric).toBe(false);
+      expectValid(again);
+    }
+  });
+
+  test('un nouvel étage au-dessus d\'un niveau symétrique est symétrique par défaut', () => {
+    const s = removeLevel(review('review'), 1);
+    const up = spec(addLevel(s, 'up', seedFor('de-nouveau')), 1);
+    expect(up.params.symmetric).toBe(true);
+    expect(up.contour?.kind).toBe('bands');
+  });
+
+  test('lien avec un étage classique au-dessus d\'un symétrique : se régénère à l\'identique, dans le contour du dessous', () => {
+    for (const seed of ['review', 'r1', 'r2']) {
+      for (const s of [review(seed), newDungeon(review(seed), seedFor(`neuf-${seed}`))]) {
+        const back = stackFromQuery(stackToQuery(s, DEFAULT_RENDER)).stack;
+        expect(back).toEqual(s);
+        expect(hashes(back)).toEqual(hashes(s));
+        expect(spec(back, 1).params.symmetric).toBe(false);
+        expectValid(back);
+      }
+    }
+  });
+
+  test('étage 2 au-dessus d\'un étage 1 classique sur un rez-de-chaussée symétrique : un réglage de l\'étage 1 ne change pas l\'étage 2', () => {
+    for (const seed of ['review', 'r1', 'r2', 'r3']) {
+      const s = addLevel(review(seed), 'up', seedFor(seed));
+      expect(spec(s, 1).params.symmetric).toBe(false);
+      expectValid(s);
+      const before = hashes(s).get(2);
+      const p1 = spec(s, 1).params;
+      for (const change of [{ roomCount: p1.roomCount + 3 }, { loopRate: p1.loopRate > 0 ? 0 : 0.3 }, { roomShapes: 'varied' as const }]) {
+        const t = updateLevel(s, 1, { ...p1, ...change }, spec(s, 1).ambiance);
+        expect(spec(t, 1).params.symmetric, `${seed} ${JSON.stringify(change)}`).toBe(false);
+        expect(hashes(t).get(2), `${seed} ${JSON.stringify(change)}`).toBe(before);
+        expect(checkStackInvariants(t, generateStack(t)), `${seed} ${JSON.stringify(change)}`).toEqual([]);
+      }
+    }
+  });
+
+  test('même pile : une retouche du plan de l\'étage 1 (piliers) ou son Autre tirage ne change pas l\'étage 2', () => {
+    for (const seed of ['review', 'r1', 'r2', 'r3']) {
+      const s = addLevel(review(seed), 'up', seedFor(seed));
+      const before = hashes(s).get(2);
+      const pillars = { ...s, levels: s.levels.map((l) => (l.floor === 1 ? { ...l, retouchesQuery: 'pil=1' } : l)) };
+      for (const [tag, t] of [['piliers', pillars], ['autre tirage', rerollLevel(s, 1, `tirage-${seed}`)]] as const) {
+        expect(spec(t, 1).params.symmetric, `${seed} ${tag}`).toBe(false);
+        expect(hashes(t).get(2), `${seed} ${tag}`).toBe(before);
+        expect(checkStackInvariants(t, generateStack(t)), `${seed} ${tag}`).toEqual([]);
+      }
+    }
+  });
+
+  test('décocher Symétrique sur un étage au-dessus d\'un château : l\'étage reste dans l\'emprise du dessous', () => {
+    for (let i = 0; i < 8; i++) {
+      const s0 = ground({ seed: `ch${i}`, symmetric: true }, 'castle');
+      const s = addLevel(addLevel(s0, 'up', seedFor(`ch${i}`)), 'up', seedFor(`ch${i}`));
+      const before = hashes(s);
+      const classic = updateLevel(s, 1, { ...spec(s, 1).params, symmetric: false }, spec(s, 1).ambiance);
+      expect(spec(classic, 1).params.symmetric).toBe(false);
+      expect(hashes(classic).get(0)).toBe(before.get(0));
+      expect(hashes(classic).get(2)).toBe(before.get(2));
+      expectValid(classic);
+      const n = newDungeon(classic, seedFor(`neuf-ch${i}`));
+      expect(spec(n, 1).params.symmetric).toBe(false);
+      expectValid(n);
+    }
+  });
+});
+
 describe('forme des escaliers', () => {
   const level = (theme: ThemeId | 'none', p: Partial<GenerationParams> = {}, state: StateId = 'active'): LevelSpec => ({
     floor: 0, params: normalizeParams({ seed: 'k', ...p }), retouchesQuery: '',
@@ -540,5 +629,79 @@ describe('colimaçon de la tour (§6.1 bis) : pièce ronde dédiée ou coin, jam
     const ordinary = lv.rooms.filter((r) => !r.stairs).length;
     if (short && short.code === 'rooms-short') expect(short.placed).toBe(ordinary);
     else expect(ordinary).toBeGreaterThanOrEqual(spec(s, 1).params.roomCount);
+  });
+});
+
+describe('partage de zone : seuls deux colimaçons (revue Codex)', () => {
+  /** Séquence de la revue : + sous-sol, rez-de-chaussée → Tour de sorcier, + étage. */
+  function review(seed: string): DungeonStack {
+    const seedFor = (f: number) => `${seed}-${f}`;
+    let s = stackFromQuery(`seed=${seed}&shapes=varied&round=3`).stack;
+    s = addLevel(s, 'down', seedFor);
+    s = updateLevel(s, 0, spec(s, 0).params, { ...spec(s, 0).ambiance, theme: 'wizard' });
+    return addLevel(s, 'up', seedFor);
+  }
+
+  test('un rez-de-chaussée devenu Tour de sorcier : le nouvel escalier a sa propre zone ; lien aller-retour', () => {
+    for (const seed of ['review', 'review2', 'review3', 'review4']) {
+      const s = review(seed);
+      const gen = generateStack(s);
+      expect(checkStackInvariants(s, gen), seed).toEqual([]);
+      const down = s.stairways.find((st) => st.upper === 0)!;
+      const up = s.stairways.find((st) => st.lower === 0)!;
+      expect(down.spiral, seed).toBeUndefined();
+      expect(up.spiral, seed).toBe(true);
+      expect(gen.stairways).toHaveLength(2);
+      for (const a of up.at) for (const b of down.at) expect(rectsOverlap(a, b), seed).toBe(false);
+      const back = stackFromQuery(stackToQuery(s, DEFAULT_RENDER)).stack;
+      expect(back).toEqual(s);
+      expect(hashes(back)).toEqual(hashes(s));
+    }
+  });
+
+  test('non-régression : une tour créée en Tour de sorcier partage un seul colimaçon sur 3 niveaux', () => {
+    for (let i = 0; i < 6; i++) {
+      const s0 = ground({ seed: `share${i}`, roomShapes: 'varied', roundRooms: 3 }, 'wizard');
+      const s = addLevel(addLevel(s0, 'up', seedFor(`share${i}`)), 'down', seedFor(`share${i}`));
+      expect(checkStackInvariants(s, generateStack(s))).toEqual([]);
+      expect(s.stairways.every((st) => st.spiral === true)).toBe(true);
+      expect(s.stairways[0]!.at).toEqual(s.stairways[1]!.at);
+    }
+  });
+});
+
+describe('un étage reste dans le bâtiment du dessous', () => {
+  /** Château symétrique de trois niveaux (rez-de-chaussée et deux étages) sur l'emprise `footprint`. */
+  const castle = (footprint: GenerationParams['footprint'], i: number): DungeonStack => {
+    const seed = `${footprint}${i}`;
+    const s0 = ground({ seed, symmetric: true, footprint }, 'castle');
+    return addLevel(addLevel(s0, 'up', seedFor(seed)), 'up', seedFor(seed));
+  };
+
+  test('balayage : 160 piles symétriques (rect, T, croix, U) et 80 avec un étage classique, dans les bandes', () => {
+    const failed: string[] = [];
+    for (const footprint of ['rect', 't', 'cross', 'u'] as const) {
+      for (let i = 0; i < 40; i++) {
+        const s = castle(footprint, i);
+        const states: [string, DungeonStack][] = [[`${footprint}${i}`, s]];
+        if (i % 2 === 1) {
+          const floor = i % 4 === 1 ? 1 : 2;
+          states.push([`${footprint}${i} étage ${floor} classique`, updateLevel(s, floor, { ...spec(s, floor).params, symmetric: false }, spec(s, floor).ambiance)]);
+        }
+        for (const [label, t] of states) {
+          const g = generateStack(t);
+          const errors = checkStackInvariants(t, g);
+          // étage classique dans un bâtiment : son sol reste dans celui de ses bandes (croix 29 : dernier recours)
+          for (const l of t.levels.filter((x) => !x.params.symmetric && x.contour?.kind === 'bands')) {
+            const floors = new Set(contourFloors(l.contour as FrozenContour & { kind: 'bands' }).flatMap((r) => rectCells(r).map(pointKey)));
+            const lv = g.levels.get(l.floor)!.levels[0]!;
+            const cells = [...lv.rooms.flatMap((r) => shapeCells(r.shape)), ...lv.corridors.flatMap((c) => c.cells)];
+            if (cells.some((c) => !floors.has(pointKey(c)))) errors.push(`niveau ${l.floor} : sol hors de ses bandes`);
+          }
+          if (errors.length > 0) failed.push(`${label} : ${errors.join(' ; ')}`);
+        }
+      }
+    }
+    expect(failed).toEqual([]);
   });
 });

@@ -3,7 +3,7 @@ import { normalizeParams } from '../src/core/params';
 import type { DungeonStack as Stack } from '../src/core/stack';
 import { doorMixCaps } from '../src/ui/doorMix';
 import { levelTabs } from '../src/ui/levelTabs';
-import { levelVisibility, panelLevel, panelRoomShapes } from '../src/ui/panel';
+import { entranceDisplay, levelVisibility, panelLevel, panelRoomShapes } from '../src/ui/panel';
 import { applyPlacePreset, levelParams } from '../src/ui/placePresets';
 
 test('doorMixCaps : maximum de chaque curseur = 100 − somme des autres', () => {
@@ -144,45 +144,55 @@ describe('multi-niveaux : onglets et réglages par niveau (spec multi-niveaux §
     expect(levelTabs(stack([1, 0, -1, -2]), 0).canAddUp).toBe(true);
   });
 
-  test('contexte du niveau : Symétrique verrouillée au-dessus d\'un symétrique, contour figé avec des voisins', () => {
+  test('contexte du niveau : Symétrique jamais verrouillée (choix B), contour figé avec des voisins', () => {
     const s = stack([2, 1, 0, -1], { 0: { symmetric: true }, 1: { symmetric: true } });
-    expect(panelLevel(s, 1)).toEqual({ floor: 1, symmetricLocked: true, contourFrozen: true, multiLevel: true });
-    expect(panelLevel(s, 2).symmetricLocked).toBe(true);
-    expect(panelLevel(s, 0).symmetricLocked).toBe(false);
-    expect(panelLevel(s, -1).symmetricLocked).toBe(false);
-    const flat = stack([1, 0]);
-    expect(panelLevel(flat, 1).symmetricLocked).toBe(false);
+    expect(panelLevel(s, 1)).toEqual({ floor: 1, contourFrozen: true, multiLevel: true });
+    expect(panelLevel(s, 2)).toEqual({ floor: 2, contourFrozen: true, multiLevel: true });
     // seul : contour libre, sauf s'il est resté figé après le retrait d'un voisin
-    expect(panelLevel(stack([0]), 0)).toEqual({ floor: 0, symmetricLocked: false, contourFrozen: false, multiLevel: false });
+    expect(panelLevel(stack([0]), 0)).toEqual({ floor: 0, contourFrozen: false, multiLevel: false });
     const lone = stack([0]);
     lone.levels[0]!.contour = { kind: 'zone', rect: { x: 0, y: 0, w: 20, h: 20 } };
     expect(panelLevel(lone, 0).contourFrozen).toBe(true);
   });
   test('Entrée masquée hors rez-de-chaussée, Environnement masqué sur un sous-sol, Emprise masquée quand le contour est figé', () => {
-    const base = { symmetricLocked: false, contourFrozen: false, multiLevel: true };
+    const base = { contourFrozen: false, multiLevel: true };
     expect(levelVisibility({ ...base, floor: 0 })).toEqual({ entrance: true, environment: true, footprint: true });
     expect(levelVisibility({ ...base, floor: 1 })).toEqual({ entrance: false, environment: true, footprint: true });
     expect(levelVisibility({ ...base, floor: -1 })).toEqual({ entrance: false, environment: false, footprint: true });
     expect(levelVisibility({ ...base, floor: 0, contourFrozen: true }).footprint).toBe(false);
   });
+  test('Entrée grisée et côté réel affiché quand le contour du rez-de-chaussée est figé avec un côté', () => {
+    const s = stack([1, 0], { 0: { symmetric: true } });
+    s.levels.find((l) => l.floor === 0)!.contour = { kind: 'bands', bands: [], side: 'e', origin: { x: 0, y: 0 } };
+    const lv = panelLevel(s, 0);
+    expect(lv.frozenSide).toBe('e');
+    expect(entranceDisplay(lv, 'edge-n')).toEqual({ value: 'edge-e', locked: true });
+    // zone sans côté : comportement actuel
+    const z = stack([0]);
+    z.levels[0]!.contour = { kind: 'zone', rect: { x: 0, y: 0, w: 20, h: 20 } };
+    expect(entranceDisplay(panelLevel(z, 0), 'edge-n')).toEqual({ value: 'edge-n', locked: false });
+    // non figé, ou étage : inchangé
+    expect(entranceDisplay(panelLevel(stack([0]), 0), 'center')).toEqual({ value: 'center', locked: false });
+    expect(panelLevel(s, 1).frozenSide).toBeUndefined();
+  });
   test('modes en grottes masqués sur un étage', () => {
-    const at = (floor: number) => ({ floor, symmetricLocked: false, contourFrozen: false, multiLevel: true });
+    const at = (floor: number) => ({ floor, contourFrozen: false, multiLevel: true });
     expect(panelRoomShapes(at(0))).toEqual(['rect', 'varied', 'caves', 'cavern', 'mixed']);
     expect(panelRoomShapes(at(-2))).toEqual(['rect', 'varied', 'caves', 'cavern', 'mixed']);
     expect(panelRoomShapes(at(1))).toEqual(['rect', 'varied']);
   });
-  test('réglages ramenés aux règles du niveau : étage jamais en grottes, Symétrique verrouillée reste cochée', () => {
-    const up = { floor: 1, symmetricLocked: false, contourFrozen: true, multiLevel: true };
+  test('réglages ramenés aux règles du niveau : étage jamais en grottes, Symétrique au choix du MJ', () => {
+    const up = { floor: 1, contourFrozen: true, multiLevel: true };
     const p = normalizeParams({ seed: 'x' });
     // un lieu en grottes sur un étage prend « Variées »
     expect(applyPlacePreset(p, 'dragon', up).roomShapes).toBe('varied');
     expect(applyPlacePreset(p, 'cave', up).roomShapes).toBe('varied');
     expect(applyPlacePreset(p, 'dragon').roomShapes).toBe('caves');
     expect(applyPlacePreset(p, 'dragon', { ...up, floor: -1 }).roomShapes).toBe('caves');
-    // au-dessus d'un symétrique, un lieu non symétrique garde Symétrique
-    expect(applyPlacePreset({ ...p, symmetric: true }, 'dwarf', { ...up, symmetricLocked: true }).symmetric).toBe(true);
+    // un lieu non symétrique décoche Symétrique, même au-dessus d'un symétrique
+    expect(applyPlacePreset({ ...p, symmetric: true }, 'dwarf', up).symmetric).toBe(false);
     expect(levelParams({ ...p, roomShapes: 'mixed' }, up).roomShapes).toBe('varied');
-    expect(levelParams({ ...p, symmetric: false }, { ...up, symmetricLocked: true }).symmetric).toBe(true);
+    expect(levelParams({ ...p, symmetric: false }, up).symmetric).toBe(false);
     const ground = { ...up, floor: 0 };
     expect(levelParams({ ...p, roomShapes: 'mixed' }, ground)).toEqual({ ...p, roomShapes: 'mixed' });
   });

@@ -241,3 +241,11 @@ export function tryComputeView(query: string, fallbackSeed: () => string, opts?:
     return { error: t('error.generation', { message: e instanceof Error ? e.message : String(e) }) };
   }
 }
+
+/** Vue de démarrage : un lien qui fait échouer la génération donne un donjon par défaut et un message, jamais un écran vide. */
+export function startView(query: string, fallbackSeed: () => string): View {
+  const first = tryComputeView(query, fallbackSeed);
+  if (!('error' in first)) return first;
+  const view = computeView('', fallbackSeed);
+  return { ...view, messages: [t('message.linkInvalid', { message: first.error }), ...view.messages] };
+}

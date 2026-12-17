@@ -5,7 +5,7 @@ import type { GenerationParams, Level } from '../core/model';
 import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from '../render/fontData';
 import { f } from '../render/fmt';
 import { buildGeometry } from '../render/geometry';
-import { frameMargin } from '../render/parts/exterior';
+import { exteriorDecorCells, frameMargin } from '../render/parts/exterior';
 import type { RenderOptions } from '../render/options';
 import type { Retouches } from '../core/retouches';
 import { WOVEN_FILL_DISTANCE, WOVEN_MAX_POCKET } from '../render/parts/hatching';
@@ -94,9 +94,11 @@ function levelPages(
       return { pages: [page({ spec: gmPage(geom.frame, o.paper) })], legend };
     }
     case 'grand-format': {
-      // Case dessinée : sol, ou roche susceptible d'être hachurée (distance ≤ 2 ou petite poche fermée).
+      // Case dessinée : sol, roche susceptible d'être hachurée (distance ≤ 2 ou petite poche fermée), ou décor extérieur.
+      const decor = exteriorDecorCells(level, geom, render, e.params.seed);
       const isDrawn = (x: number, y: number) =>
-        geom.dist(x, y) <= WOVEN_FILL_DISTANCE || (geom.closedPocketSize(x, y) ?? Infinity) <= WOVEN_MAX_POCKET;
+        geom.dist(x, y) <= WOVEN_FILL_DISTANCE || (geom.closedPocketSize(x, y) ?? Infinity) <= WOVEN_MAX_POCKET
+        || decor.has(`${x},${y}`);
       const r = tilePages(geom.frame, o.paper, o.cellMm, isDrawn);
       const overlay = assemblyOverlay([...r.tiles, ...r.omittedTiles], r.omitted);
       return { pages: [page({ spec: r.assembly, overlay }), ...r.tiles.map((spec) => page({ spec }))] };

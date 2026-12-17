@@ -67,19 +67,25 @@ export function panelVisibility(p: GenerationParams): Record<PanelFieldId, boole
 export type { PanelLevel };
 
 /**
- * Règles du niveau `floor` de la pile pour le panneau (spec multi-niveaux §5.3, §6.3) : Symétrique verrouillée sur un
- * étage tant que le niveau du dessous est symétrique ; contour figé dès que le niveau a un voisin ou qu'il en a gardé
- * un (`LevelSpec.contour`).
+ * Règles du niveau `floor` de la pile pour le panneau (spec multi-niveaux §5.3, §6.3) : contour figé dès que le niveau
+ * a un voisin ou qu'il en a gardé un (`LevelSpec.contour`). Symétrique n'est jamais verrouillée (choix B).
  */
 export function panelLevel(stack: DungeonStack, floor: number): PanelLevel {
   const spec = stack.levels.find((l) => l.floor === floor);
-  const below = stack.levels.find((l) => l.floor === floor - 1);
+  const frozenSide = floor === 0 ? spec?.contour?.side : undefined;
   return {
     floor,
-    symmetricLocked: floor > 0 && below !== undefined && normalizeParams(below.params).symmetric,
     contourFrozen: stack.levels.length > 1 || spec?.contour !== undefined,
     multiLevel: stack.levels.length > 1,
+    ...(frozenSide ? { frozenSide } : {}),
   };
+}
+
+/** Entrée affichée : sur un rez-de-chaussée au contour figé portant un côté, c'est le côté réel du bâtiment, non modifiable. */
+export function entranceDisplay(level: PanelLevel, entrance: EntrancePosition): { value: EntrancePosition; locked: boolean } {
+  return level.floor === 0 && level.contourFrozen && level.frozenSide
+    ? { value: `edge-${level.frozenSide}`, locked: true }
+    : { value: entrance, locked: false };
 }
 
 /** Réglages masqués selon le niveau : Entrée hors rez-de-chaussée, Environnement sur un sous-sol, Emprise une fois le contour figé. */
@@ -209,6 +215,8 @@ export function mountPanel(
   const auto = el('input', { type: 'checkbox' });
   const corr = el('input', { type: 'number', min: '0', step: '1' });
   const entrance = select(ENTRANCES);
+  // valeur du lien, gardée telle quelle tant que le menu est grisé et affiche le côté réel du bâtiment
+  let storedEntrance: EntrancePosition = 'edge-any';
   const loops = el('input', { type: 'range', min: '0', max: '0.5', step: '0.05' });
   const loopsValue = el('output');
   const shapes = select(PANEL_ROOM_SHAPES, 'roomShapes.');
@@ -290,7 +298,7 @@ export function mountPanel(
     roomCount: Number(rooms.value),
     connectionPreference: pref.value as ConnectionPreference,
     corridorCount: auto.checked ? 'auto' : Math.max(0, Math.floor(Number(corr.value)) || 0),
-    entrance: entrance.value as EntrancePosition,
+    entrance: entrance.disabled ? storedEntrance : (entrance.value as EntrancePosition),
     loopRate: Number(loops.value),
     roomShapes: shapes.value as GenerationParams['roomShapes'],
     roundRooms: roundAuto.checked ? 'auto' : Math.max(0, Math.floor(Number(round.value)) || 0),
@@ -320,7 +328,7 @@ export function mountPanel(
     bigCount.disabled = locked.big;
     bigSize.disabled = locked.big || p.bigRooms === 0;
     passage.disabled = locked.passage;
-    symmetric.disabled = locked.symmetric || level.symmetricLocked;
+    symmetric.disabled = locked.symmetric;
     footprint.disabled = locked.symmetric || !p.symmetric;
     corr.disabled = connection || p.corridorCount === 'auto';
     // Réglage sans effet dans le mode courant : masqué, libellé compris (refonte UI §8).
@@ -361,7 +369,11 @@ export function mountPanel(
     // Un nombre explicite au-delà du max (ex. lien partagé) reste affiché tel qu'utilisé.
     corr.max = String(p.corridorCount === 'auto' ? max : Math.max(max, p.corridorCount));
     corr.value = String(p.corridorCount === 'auto' ? max : p.corridorCount);
-    entrance.value = p.entrance;
+    storedEntrance = p.entrance;
+    const shownEntrance = entranceDisplay(level, p.entrance);
+    entrance.value = shownEntrance.value;
+    entrance.disabled = shownEntrance.locked;
+    entrance.title = shownEntrance.locked ? t('hint.entranceFrozen') : '';
     loops.value = String(p.loopRate);
     loopsValue.textContent = t('format.percent', { value: Math.round(p.loopRate * 100) });
     syncLocks(p);
