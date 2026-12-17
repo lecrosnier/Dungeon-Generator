@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { normalizeParams, paramsFromQuery, paramsToQuery } from '../src/core/params';
-import { canHavePillars, NO_RETOUCHES, togglePillars } from '../src/core/retouches';
+import { canHavePillars, cycleDoorRetouche, isRetouchable, NO_RETOUCHES, retouchesFromQuery, togglePillars, type Retouches } from '../src/core/retouches';
+import { stackToQuery } from '../src/core/stackQuery';
+import { setFunction } from '../src/decor/names';
 import { shapeCells } from '../src/core/shapes';
 import { GENERATOR_VERSION } from '../src/core/version';
 import { assignFunctions, stairRooms } from '../src/decor/assign';
@@ -72,19 +74,8 @@ test('modes de grotte, pd, big, bigs : relus et réécrits dans la query', () =>
   for (const k of ['shapes=cavern', 'pd=40', 'big=2', 'bigs=xl', 'zb=1']) expect(v.query).toContain(k);
 });
 
-test('fresh : garde les retouches de la requête après un autre plan ; sans fresh, elles sont vidées', async () => {
-  const { canHavePillars } = await import('../src/core/retouches');
-  const A = 'seed=fraicheA&rooms=12';
-  const room = computeView(A, () => 'x').dungeon.levels[0]!.rooms.find(canHavePillars)!.id;
-  computeView(`${A}&pil=${room}`, () => 'x');
-  computeView('seed=fraicheB&rooms=12', () => 'x');
-  expect(computeView(`${A}&pil=${room}`, () => 'x', { fresh: true }).retouches.pillars).toEqual([room]);
-  computeView('seed=fraicheB&rooms=12', () => 'x');
-  expect(computeView(`${A}&pil=${room}`, () => 'x').retouches.pillars).toEqual([]);
-});
-
 test('ancien lien avec un lieu à forme par défaut : aucune forme appliquée (refonte UI Review Focus 1)', () => {
-  const v = computeView('seed=a&th=temple&shapes=rect&sym=0', () => 'x', { fresh: true });
+  const v = computeView('seed=a&th=temple&shapes=rect&sym=0', () => 'x');
   expect(v.render.theme).toBe('temple');
   expect(v.params.roomShapes).toBe('rect');
   expect(v.params.symmetric).toBe(false);
@@ -93,7 +84,7 @@ test('ancien lien avec un lieu à forme par défaut : aucune forme appliquée (r
 
 describe('multi-niveaux (spec multi-niveaux §10)', () => {
   const G = 'seed=mn&rooms=8&th=castle';
-  const open = (q: string) => computeView(q, () => 'x', { fresh: true });
+  const open = (q: string, previous?: View) => computeView(q, () => 'x', previous);
 
   test('un seul niveau : lien et aperçu identiques à avant, sans `lv` ni barre de niveaux', () => {
     const q = 'seed=solo&rooms=11&th=dwarf&style=plain';
@@ -155,10 +146,10 @@ describe('multi-niveaux (spec multi-niveaux §10)', () => {
     const room = g.dungeon.levels[0]!.rooms.find((r) => canHavePillars(r) && roomHasPillars(r, g.dungeon.levels[0]!))!.id;
     const withPil = open(retouchesChangeQuery(g, togglePillars(g.retouches, g.dungeon.levels[0]!, room, roomHasPillars)));
     expect(withPil.retouches.pillars).toEqual([room]);
-    const added = computeView(addLevelQuery(withPil, 'down'), () => 'x');
-    const ground = computeView(selectFloorQuery(added, 0), () => 'x');
+    const added = open(addLevelQuery(withPil, 'down'), withPil);
+    const ground = open(selectFloorQuery(added, 0), added);
     expect(ground.retouches.pillars).toEqual([room]);
-    const removed = computeView(removeLevelQuery(added, -1), () => 'x');
+    const removed = open(removeLevelQuery(added, -1), added);
     expect(removed.floor).toBe(0);
     expect(removed.retouches.pillars).toEqual([room]);
   });
@@ -168,13 +159,13 @@ describe('multi-niveaux (spec multi-niveaux §10)', () => {
     const lvOf = (v: View, f: number) => v.levels.get(f)!.levels[0]!;
     const pick = (v: View, f: number) => lvOf(v, f).rooms.find((r) => canHavePillars(r) && roomHasPillars(r, lvOf(v, f)))!.id;
     // piliers sur le rez-de-chaussée et le sous-sol
-    const g0 = computeView(selectFloorQuery(d, 0), () => 'x');
-    const a = computeView(retouchesChangeQuery(g0, togglePillars(g0.retouches, lvOf(g0, 0), pick(g0, 0), roomHasPillars)), () => 'x');
-    const s0 = computeView(selectFloorQuery(a, -1), () => 'x');
-    const b = computeView(retouchesChangeQuery(s0, togglePillars(s0.retouches, lvOf(s0, -1), pick(s0, -1), roomHasPillars)), () => 'x');
+    const g0 = open(selectFloorQuery(d, 0), d);
+    const a = open(retouchesChangeQuery(g0, togglePillars(g0.retouches, lvOf(g0, 0), pick(g0, 0), roomHasPillars)), g0);
+    const s0 = open(selectFloorQuery(a, -1), a);
+    const b = open(retouchesChangeQuery(s0, togglePillars(s0.retouches, lvOf(s0, -1), pick(s0, -1), roomHasPillars)), s0);
     expect(b.retouches.pillars).toHaveLength(1);
     // le sous-sol change de plan : ses retouches partent, celles du rez-de-chaussée restent
-    const c = computeView(levelChangeQuery(b, { ...b.params, roomCount: b.params.roomCount + 2 }, b.render), () => 'x');
+    const c = open(levelChangeQuery(b, { ...b.params, roomCount: b.params.roomCount + 2 }, b.render), b);
     expect(c.retouches.pillars).toEqual([]);
     expect(c.stack.levels.find((l) => l.floor === 0)!.retouchesQuery).toBe(`pil=${pick(g0, 0)}`);
   });
@@ -210,5 +201,107 @@ describe('multi-niveaux (spec multi-niveaux §10)', () => {
     const w = [{ floor: -1, warning: { code: 'rooms-short' as const, placed: 5, requested: 8 } }];
     expect(warningLines(w, true)).toEqual(['Sous-sol 1 : 5 salles placées sur 8 demandées']);
     expect(warningLines([{ ...w[0]!, floor: 0 }], false)).toEqual(['5 salles placées sur 8 demandées']);
+  });
+});
+
+describe('retouches conservées sans état global (améliorations de fond §1)', () => {
+  const G = 'seed=mn&rooms=8&th=castle';
+  const at = (q: string, previous?: View) => computeView(q, () => 'x', previous);
+  const castle = getTheme('castle');
+  const empty = (r: Retouches) => r.pillars.length === 0 && r.doors.size === 0 && r.functions.size === 0;
+  const full = (r: Retouches) => r.pillars.length === 1 && r.doors.size === 1 && r.functions.size === 1;
+
+  /** Piliers, une porte et une fonction posés sur le niveau affiché, comme par des clics. */
+  function retouch(v: View): View {
+    const lv = v.dungeon.levels[0]!;
+    const room = lv.rooms.find((r) => canHavePillars(r) && roomHasPillars(r, lv))!.id;
+    let r = togglePillars(v.retouches, lv, room, roomHasPillars);
+    r = cycleDoorRetouche(r, lv, lv.doors.find(isRetouchable)!.id);
+    r = setFunction(r, lv, lv.rooms[0]!.id, castle.functions[0]!.id);
+    return at(retouchesChangeQuery(v, r), v);
+  }
+
+  /** Rez-de-chaussée et sous-sol retouchés, le rez-de-chaussée affiché. */
+  function retouchedPair(): View {
+    const g = at(G);
+    const d = retouch(at(addLevelQuery(g, 'down'), g));
+    const both = retouch(at(selectFloorQuery(d, 0), d));
+    expect(full(both.levelRetouches.get(0)!)).toBe(true);
+    expect(full(both.levelRetouches.get(-1)!)).toBe(true);
+    return both;
+  }
+
+  test('ouverture d\'un lien : toutes les retouches de tous les niveaux sont lues', () => {
+    const both = retouchedPair();
+    at('seed=autre&rooms=6');
+    const opened = at(both.query);
+    expect(opened.stack).toEqual(both.stack);
+    expect(opened.levelRetouches).toEqual(both.levelRetouches);
+    expect(opened.svg).toBe(both.svg);
+  });
+
+  test('réglage de plan du rez-de-chaussée changé : ses retouches vidées, celles du sous-sol gardées', () => {
+    const both = retouchedPair();
+    const c = at(levelChangeQuery(both, { ...both.params, roomCount: both.params.roomCount + 2 }, both.render), both);
+    expect(empty(c.retouches)).toBe(true);
+    expect(c.levelRetouches.get(-1)).toEqual(both.levelRetouches.get(-1));
+  });
+
+  test('changement de lieu : seules les fonctions de ce niveau sont vidées', () => {
+    const both = retouchedPair();
+    const c = at(levelChangeQuery(both, both.params, { ...both.render, theme: 'temple' }), both);
+    expect(c.retouches.pillars).toEqual(both.retouches.pillars);
+    expect(c.retouches.doors).toEqual(both.retouches.doors);
+    expect(c.retouches.functions.size).toBe(0);
+    expect(c.levelRetouches.get(-1)).toEqual(both.levelRetouches.get(-1));
+  });
+
+  test('ajout puis retrait d\'un niveau : retouches des autres niveaux gardées', () => {
+    const both = retouchedPair();
+    const added = at(addLevelQuery(both, 'up'), both);
+    expect(added.floor).toBe(1);
+    for (const f of [0, -1]) expect(added.levelRetouches.get(f)).toEqual(both.levelRetouches.get(f));
+    const removed = at(removeLevelQuery(added, 1), added);
+    for (const f of [0, -1]) expect(removed.levelRetouches.get(f)).toEqual(both.levelRetouches.get(f));
+  });
+
+  test('◀ : l\'état empilé recalculé sans vue précédente est identique, retouches comprises', () => {
+    const both = retouchedPair();
+    const changed = at(levelChangeQuery(both, { ...both.params, roomCount: both.params.roomCount + 2 }, both.render), both);
+    expect(empty(changed.retouches)).toBe(true);
+    const restored = at(both.query);
+    expect(restored.query).toBe(both.query);
+    expect(restored.stack).toEqual(both.stack);
+    expect(restored.levelRetouches).toEqual(both.levelRetouches);
+  });
+
+  test('escaliers imposés d\'un niveau changés sans changement de réglages : ses retouches vidées', () => {
+    const both = retouchedPair();
+    const s = both.stack.stairways[0]!;
+    let moved: View | undefined;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const) {
+      const stack = { ...both.stack, stairways: [{ ...s, at: s.at.map((r) => ({ ...r, x: r.x + dx, y: r.y + dy })) }] };
+      const v = at(`${stackToQuery(stack, both.common)}&lv=-1`, both);
+      if (v.stairways.length === 1) {
+        moved = v;
+        break;
+      }
+    }
+    expect(moved).toBeDefined();
+    const lower = moved!.stack.levels.find((l) => l.floor === -1)!;
+    expect(lower.params).toEqual(both.stack.levels.find((l) => l.floor === -1)!.params);
+    // relues sur le nouveau plan, les anciennes retouches du sous-sol tiendraient encore : c'est bien l'identité qui les vide
+    const old = both.stack.levels.find((l) => l.floor === -1)!.retouchesQuery;
+    expect(empty(retouchesFromQuery(old, moved!.dungeon.levels[0]!, roomHasPillars, castle))).toBe(false);
+    expect(empty(moved!.retouches)).toBe(true);
+    expect(moved!.levelRetouches.get(0)).toEqual(both.levelRetouches.get(0));
+  });
+
+  test('deux appels sans vue précédente ne s\'influencent pas', () => {
+    const A = 'seed=fraicheA&rooms=12';
+    const room = at(A).dungeon.levels[0]!.rooms.find(canHavePillars)!.id;
+    at(`${A}&pil=${room}`);
+    at('seed=fraicheB&rooms=12');
+    expect(at(`${A}&pil=${room}`).retouches.pillars).toEqual([room]);
   });
 });

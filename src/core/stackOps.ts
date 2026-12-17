@@ -55,6 +55,11 @@ export interface StackResult {
   warnings: { floor: number; warning: GenerationWarning }[];
   /** Escaliers respectés (ceux de la pile, moins ceux d'un lien abîmé : zone hors d'un contour, chevauchement…). */
   stairways: Stairway[];
+  /**
+   * Identité du plan de chaque niveau : ses réglages de tracé (`planKey`) et, s'il n'est pas généré seul, les
+   * contraintes de sa génération (contour figé, zones d'escalier imposées). Même identité ⇒ même plan.
+   */
+  planIdentities: Map<number, string>;
 }
 
 // Niveaux déjà générés, par réglages et contraintes.
@@ -94,10 +99,12 @@ export function generateStack(stack: DungeonStack): StackResult {
   // du rez-de-chaussée vers les extrémités : l'extrémité posée d'un escalier est vérifiée sur son niveau intérieur
   // avant la génération du niveau extérieur, qui l'a pour ancre
   const order = [...stack.levels].sort((a, b) => Math.abs(a.floor) - Math.abs(b.floor));
+  const planIdentities = new Map<number, string>();
   for (const spec of order) {
     const free = done.has(spec.floor);
-    const d = done.get(spec.floor)
-      ?? cachedLevel(spec.params, constraints(spec.floor, contours.get(spec.floor), stairways, orientation, spec.kept));
+    const c = free ? undefined : constraints(spec.floor, contours.get(spec.floor), stairways, orientation, spec.kept);
+    planIdentities.set(spec.floor, JSON.stringify([planKey(spec.params), c ?? null]));
+    const d = done.get(spec.floor) ?? cachedLevel(spec.params, c);
     done.set(spec.floor, d);
     const lv = d.levels[0]!;
     stairways = stairways.filter((s) => {
@@ -107,7 +114,7 @@ export function generateStack(stack: DungeonStack): StackResult {
   }
   const levels = new Map(stack.levels.map((l) => [l.floor, done.get(l.floor)!]));
   const warnings = [...levels].flatMap(([floor, d]) => d.warnings.map((warning) => ({ floor, warning })));
-  return { levels, warnings, stairways };
+  return { levels, warnings, stairways, planIdentities };
 }
 
 /**

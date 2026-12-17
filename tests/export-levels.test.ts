@@ -69,7 +69,7 @@ describe('un seul niveau : exports identiques à ceux d\'avant les multi-niveaux
   }
 
   test('le contexte d\'export d\'une vue à un niveau : pas d\'escalier, le niveau affiché', () => {
-    const view = computeView('seed=solo&salles=8&theme=crypt', () => 'x', { fresh: true });
+    const view = computeView('seed=solo&salles=8&theme=crypt', () => 'x');
     const ctx = exportContext(view)!;
     expect(ctx.levels).toHaveLength(1);
     expect(ctx.levels[0]).toMatchObject({ floor: 0, level: view.dungeon.levels[0], params: view.params, render: view.render, stairs: [] });
@@ -88,7 +88,7 @@ const seedFor = (name: string) => (floor: number) => `${name}/${floor}`;
 
 /** Vue (et contexte d'export) d'une pile, telle que l'ouvre le lien. */
 function open(stack: DungeonStack) {
-  const view = computeView(stackToQuery(stack, DEFAULT_RENDER), () => 'x', { fresh: true });
+  const view = computeView(stackToQuery(stack, DEFAULT_RENDER), () => 'x');
   return { view, ctx: exportContext(view)! };
 }
 
@@ -207,7 +207,7 @@ describe('plusieurs niveaux', () => {
     for (const render of [{ style: 'blueprint' as const }, { style: 'ink-woven' as const, rockTone: true }, { style: 'plain' as const, rockTone: true }]) {
       const stack = addLevel(ground('expf', { symmetric: true }, 'castle'), 'up', seedFor('expf'));
       stack.levels = stack.levels.map((l) => ({ ...l, ambiance: { ...l.ambiance, environment: 'grass' } }));
-      const view = computeView(stackToQuery(stack, normalizeRender(render)), () => 'x', { fresh: true });
+      const view = computeView(stackToQuery(stack, normalizeRender(render)), () => 'x');
       const ctx = exportContext(view);
       const frame = commonFrame(ctx);
       const own = ctx.levels.map((e) => commonFrame({ levels: [e] }));

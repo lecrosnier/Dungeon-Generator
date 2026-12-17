@@ -109,18 +109,19 @@ test('computeView : seed changée ⇒ retouches vidées ; style ou dl changé �
   expect(a.retouches.pillars).toEqual([room]);
   expect(a.retouches.doors.get(door)).toBe('secret');
   expect(a.query.endsWith(`&${rq}`)).toBe(true);
-  const styled = computeView(`${base}&style=plain&${rq}`, () => 'x');
+  const styled = computeView(`${base}&style=plain&${rq}`, () => 'x', a);
   expect(styled.retouches.pillars).toEqual([room]);
-  const mixed = computeView(`${base}&style=plain&dl=30&${rq}`, () => 'x');
+  const mixed = computeView(`${base}&style=plain&dl=30&${rq}`, () => 'x', styled);
   expect(mixed.retouches.pillars).toEqual([room]);
   expect(mixed.retouches.doors.get(door)).toBe('secret');
-  const reseeded = computeView(`seed=autre&rooms=20&${rq}`, () => 'x');
+  const reseeded = computeView(`seed=autre&rooms=20&${rq}`, () => 'x', mixed);
   expect(reseeded.retouches).toEqual(NO_RETOUCHES);
   expect(reseeded.query).not.toContain('pil=');
   expect(reseeded.query).not.toContain('dk=');
   // une fois le plan changé, les retouches lues de nouveau valent pour ce plan
-  expect(computeView(`seed=autre&rooms=20&${rq}`, () => 'x').query).toContain('dk=');
-  const resized = computeView(`seed=autre&rooms=21&${rq}`, () => 'x');
+  const reread = computeView(`seed=autre&rooms=20&${rq}`, () => 'x', reseeded);
+  expect(reread.query).toContain('dk=');
+  const resized = computeView(`seed=autre&rooms=21&${rq}`, () => 'x', reread);
   expect(resized.retouches).toEqual(NO_RETOUCHES);
 });
 
@@ -248,8 +249,8 @@ test('planKey : en Rectangulaires, Salles rondes 0 ≡ Auto (même plan, retouch
   expect(planKey(varied('0'))).not.toBe(planKey(varied('auto')));
   const base = 'seed=k&rooms=15';
   const room = computeView(base, () => 'x').dungeon.levels[0]!.rooms.find(canHavePillars)!.id;
-  computeView(`${base}&round=auto&pil=${room}`, () => 'x');
-  expect(computeView(`${base}&round=0&pil=${room}`, () => 'x').retouches.pillars).toEqual([room]);
+  const auto = computeView(`${base}&round=auto&pil=${room}`, () => 'x');
+  expect(computeView(`${base}&round=0&pil=${room}`, () => 'x', auto).retouches.pillars).toEqual([room]);
 });
 
 /**
@@ -361,13 +362,14 @@ test('computeView : bigs à big=0 ou pref/corr en grottes ⇒ retouches gardées
   const lv = computeView(base, () => 'x').dungeon.levels[0]!;
   const slot = lv.doors.find((d) => d.passage && !d.outside && d.kind === 'none')!;
   const rq = `dk=${slot.id}:b`;
-  computeView(`${base}&${rq}`, () => 'x');
-  expect(computeView(`${base}&bigs=xl&${rq}`, () => 'x').retouches.doors.get(slot.id)).toBe('barricade');
-  expect(computeView(`${base}&pref=direct&corr=2&${rq}`, () => 'x').retouches.doors.get(slot.id)).toBe('barricade');
+  const caves = computeView(`${base}&${rq}`, () => 'x');
+  expect(computeView(`${base}&bigs=xl&${rq}`, () => 'x', caves).retouches.doors.get(slot.id)).toBe('barricade');
+  expect(computeView(`${base}&pref=direct&corr=2&${rq}`, () => 'x', caves).retouches.doors.get(slot.id)).toBe('barricade');
   const mixed = 'seed=pdk&rooms=12&shapes=mixed';
   const sm = computeView(mixed, () => 'x').dungeon.levels[0]!.doors.find((d) => d.passage && !d.outside && d.kind === 'none')!;
-  computeView(`${mixed}&dk=${sm.id}:b`, () => 'x');
-  expect(computeView(`${mixed}&round=2&dk=${sm.id}:b`, () => 'x').retouches).toEqual(NO_RETOUCHES);
+  const before = computeView(`${mixed}&dk=${sm.id}:b`, () => 'x');
+  expect(before.retouches.doors.get(sm.id)).toBe('barricade');
+  expect(computeView(`${mixed}&round=2&dk=${sm.id}:b`, () => 'x', before).retouches).toEqual(NO_RETOUCHES);
 });
 
 test('planKey : pd exclu ; shapes, big, bigs inclus', () => {
@@ -384,9 +386,10 @@ test('computeView : pd changé ⇒ retouches gardées ; Mixte après Grottes ⇒
   const lv = computeView(base, () => 'x').dungeon.levels[0]!;
   const slot = lv.doors.find((d) => d.passage && !d.outside && d.kind === 'none')!;
   const rq = `dk=${slot.id}:b`;
-  expect(computeView(`${base}&${rq}`, () => 'x').retouches.doors.get(slot.id)).toBe('barricade');
-  expect(computeView(`${base}&pd=100&${rq}`, () => 'x').retouches.doors.get(slot.id)).toBe('barricade');
-  expect(computeView(`seed=pdk&rooms=12&shapes=mixed&${rq}`, () => 'x').retouches).toEqual(NO_RETOUCHES);
+  const caves = computeView(`${base}&${rq}`, () => 'x');
+  expect(caves.retouches.doors.get(slot.id)).toBe('barricade');
+  expect(computeView(`${base}&pd=100&${rq}`, () => 'x', caves).retouches.doors.get(slot.id)).toBe('barricade');
+  expect(computeView(`seed=pdk&rooms=12&shapes=mixed&${rq}`, () => 'x', caves).retouches).toEqual(NO_RETOUCHES);
 });
 
 test('aperçu : grotte sans zone de piliers ni info-bulle trompeuse', () => {
@@ -475,18 +478,16 @@ test('computeView : th efface fn mais garde pil et dk ; et garde fn ; seed effac
   const rid = lv.rooms[0]!.id;
   const fid = crypt.functions[0]!.id;
   const rq = `pil=${room}&dk=${door}:s&fn=${rid}.${fid}`;
-  computeView(`${base}&th=crypt`, () => 'x'); // mémorise le thème précédent
   const a = computeView(`${base}&th=crypt&${rq}`, () => 'x');
   expect(a.retouches.functions.get(rid)).toBe(fid);
-  const b = computeView(`${base}&th=crypt&et=ruined&${rq}`, () => 'x');
+  const b = computeView(`${base}&th=crypt&et=ruined&${rq}`, () => 'x', a);
   expect(b.retouches.functions.get(rid)).toBe(fid);
-  const c = computeView(`${base}&th=sewer&${rq}`, () => 'x');
+  const c = computeView(`${base}&th=sewer&${rq}`, () => 'x', b);
   expect(c.retouches.functions.size).toBe(0);
   expect(c.retouches.pillars).toEqual([room]);
   expect(c.retouches.doors.get(door)).toBe('secret');
   expect(c.query).not.toContain('fn=');
-  computeView(`${base}&th=crypt&${rq}`, () => 'x');
-  expect(computeView(`seed=fnother&rooms=20&th=crypt&${rq}`, () => 'x').retouches).toEqual(NO_RETOUCHES);
+  expect(computeView(`seed=fnother&rooms=20&th=crypt&${rq}`, () => 'x', a).retouches).toEqual(NO_RETOUCHES);
 });
 
 test('décor : la salle retouchée change, les autres non', () => {

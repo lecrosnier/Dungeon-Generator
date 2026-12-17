@@ -39,6 +39,8 @@ export interface View {
   levelRetouches: ReadonlyMap<number, Retouches>;
   /** Escaliers respectés par la génération (`generateStack`). */
   stairways: readonly Stairway[];
+  /** Identité du plan de chaque niveau (`generateStack`) : une vue suivante garde les retouches des niveaux inchangés. */
+  planIdentities: ReadonlyMap<number, string>;
   /** Extrémités d'escaliers du niveau sélectionné. */
   stairs: StairEnd[];
   /** Salles qui ouvrent sur un escalier descendant : préférence de fonction (§6.2), comme le décor rendu. */
@@ -47,12 +49,6 @@ export interface View {
   messages: string[];
   query: string;
 }
-
-// Clé du plan et thème de chaque niveau à l'appel précédent : null au premier appel (lien ouvert), dont les
-// retouches sont lues. Un niveau dont la clé change perd ses retouches ; un niveau dont le thème change perd ses
-// fonctions (`fn`), pas ses piliers ni ses portes. Un niveau absent de l'appel précédent (ajouté) garde les siennes.
-let lastPlanKeys: Map<number, string> | null = null;
-let lastThemes: Map<number, string> | null = null;
 
 const ambianceOf = (r: RenderOptions): LevelSpec['ambiance'] => ({ theme: r.theme, state: r.state, decor: r.decor, environment: r.environment });
 
@@ -83,11 +79,13 @@ export function warningLines(warnings: readonly { floor: number; warning: Genera
     multi ? t('warning.level', { level: levelName(floor), message: warningMessage(warning) }) : warningMessage(warning));
 }
 
-export function computeView(query: string, fallbackSeed: () => string, opts?: { fresh?: boolean }): View {
-  if (opts?.fresh) {
-    lastPlanKeys = null;
-    lastThemes = null;
-  }
+/**
+ * Vue d'un lien. `previous` : la vue affichée dont ce lien est une modification (réglage, lieu, relance, retouche,
+ * ajout ou retrait d'un niveau, autre niveau affiché). Sans `previous` (lien ouvert, état restauré par ◀), toutes les
+ * retouches du lien sont lues. Avec, un niveau dont l'identité du plan (`planIdentities`) a changé perd ses retouches,
+ * un niveau dont le lieu a changé perd ses fonctions (`fn`) ; un niveau absent de `previous` (ajouté) garde les siennes.
+ */
+export function computeView(query: string, fallbackSeed: () => string, previous?: View): View {
   const { stack: parsed, common, version } = stackFromQuery(query);
   const asked = Number(new URLSearchParams(query).get('lv') ?? '0');
   const linked = withSeed(parsed, fallbackSeed);
@@ -97,19 +95,14 @@ export function computeView(query: string, fallbackSeed: () => string, opts?: { 
   if (version !== null && version !== GENERATOR_VERSION) messages.push(t('warning.version', { old: version }));
   messages.push(...warningLines(gen.warnings, linked.levels.length > 1));
 
-  // retouches de chaque niveau, relues sur son plan ; vidées si son plan (ou, pour les fonctions, son thème) a changé
-  const keys = new Map<number, string>();
-  const themes = new Map<number, string>();
+  // retouches de chaque niveau, relues sur son plan ; vidées si son plan (ou, pour les fonctions, son lieu) a changé
   const retouchesOf = new Map<number, Retouches>();
   const levels = linked.levels.map((spec): LevelSpec => {
     const level = gen.levels.get(spec.floor)!.levels[0];
-    const key = planKey(spec.params);
     const theme = spec.ambiance.theme;
-    keys.set(spec.floor, key);
-    themes.set(spec.floor, theme);
-    const lastKey = lastPlanKeys?.get(spec.floor);
-    const lastTheme = lastThemes?.get(spec.floor);
-    const keep = lastKey === undefined || lastKey === key;
+    const lastIdentity = previous?.planIdentities.get(spec.floor);
+    const lastTheme = previous?.stack.levels.find((l) => l.floor === spec.floor)?.ambiance.theme;
+    const keep = lastIdentity === undefined || lastIdentity === gen.planIdentities.get(spec.floor);
     const keepFn = lastTheme === undefined || lastTheme === theme;
     const fnTheme = keepFn && theme !== 'none' ? getTheme(theme) : undefined;
     const r = keep && level ? retouchesFromQuery(spec.retouchesQuery, level, roomHasPillars, fnTheme) : NO_RETOUCHES;
@@ -127,9 +120,6 @@ export function computeView(query: string, fallbackSeed: () => string, opts?: { 
   const downRooms = level ? downStairRooms(level, stairs) : [];
   // Aperçu : salles, portes et escaliers cliquables (les exports rendent sans `interactive`).
   const svg = level ? renderLevel(level, spec.params.seed, render, { retouches, interactive: true, stairs }) : '';
-  // Après le rendu seulement : un rendu en échec laisse l'aperçu (et ses retouches) sur le plan précédent.
-  lastPlanKeys = keys;
-  lastThemes = themes;
   return {
     stack,
     common,
@@ -141,6 +131,7 @@ export function computeView(query: string, fallbackSeed: () => string, opts?: { 
     retouches,
     levelRetouches: retouchesOf,
     stairways: gen.stairways,
+    planIdentities: gen.planIdentities,
     stairs,
     downRooms,
     svg,
@@ -234,15 +225,18 @@ export function resolveSeed(value: string, random: () => string): string {
 }
 
 /** Comme `computeView`, mais une erreur de génération devient un message français. */
-export function tryComputeView(query: string, fallbackSeed: () => string, opts?: { fresh?: boolean }): View | { error: string } {
+export function tryComputeView(query: string, fallbackSeed: () => string, previous?: View): View | { error: string } {
   try {
-    return computeView(query, fallbackSeed, opts);
+    return computeView(query, fallbackSeed, previous);
   } catch (e) {
     return { error: t('error.generation', { message: e instanceof Error ? e.message : String(e) }) };
   }
 }
 
-/** Vue de démarrage : un lien qui fait échouer la génération donne un donjon par défaut et un message, jamais un écran vide. */
+/**
+ * Vue de démarrage, comme un lien ouvert (sans vue précédente) : un lien qui fait échouer la génération donne un
+ * donjon par défaut et un message, jamais un écran vide.
+ */
 export function startView(query: string, fallbackSeed: () => string): View {
   const first = tryComputeView(query, fallbackSeed);
   if (!('error' in first)) return first;

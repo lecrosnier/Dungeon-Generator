@@ -53,15 +53,17 @@ let panel: ReturnType<typeof mountPanel> | null = null;
 // d'un niveau empilent ; ◀ dépile.
 let draws: DrawHistory = [];
 
+// Toute vue tirée de la vue affichée lui est comparée (`previous` de `computeView`) : seuls les niveaux dont le plan
+// change perdent leurs retouches. Un lien ouvert ou un état restauré par ◀ est lu tel quel, sans vue précédente.
 const tabs = mountLevelTabs(tabsRoot, {
   onSelect(floor) {
-    if (current && floor !== current.floor) showLevel(tryComputeView(selectFloorQuery(current, floor), randomSeed));
+    if (current && floor !== current.floor) showLevel(tryComputeView(selectFloorQuery(current, floor), randomSeed, current));
   },
   onRemove(floor) {
-    if (current) drawn(tryComputeView(removeLevelQuery(current, floor), randomSeed));
+    if (current) drawn(tryComputeView(removeLevelQuery(current, floor), randomSeed, current));
   },
   onAdd(direction) {
-    if (current) drawn(tryComputeView(addLevelQuery(current, direction), randomSeed));
+    if (current) drawn(tryComputeView(addLevelQuery(current, direction), randomSeed, current));
   },
 });
 
@@ -98,7 +100,7 @@ function drawn(result: View | { error: string }): void {
 
 /** Vue recalculée avec d'autres retouches du niveau affiché, sans régénérer (même plan : `computeView` les garde). */
 function showRetouches(view: View, r: Retouches): void {
-  show(tryComputeView(retouchesChangeQuery(view, r), randomSeed));
+  show(tryComputeView(retouchesChangeQuery(view, r), randomSeed, view));
 }
 
 // Clics dans l'aperçu (§6, §7.3, 3b §7.4) : un escalier affiche son niveau d'arrivée (multi-niveaux §8) ; une porte ou
@@ -115,7 +117,7 @@ preview.addEventListener('click', (e) => {
   const door = target.getAttribute('data-door');
   const room = target.getAttribute('data-room');
   if (stairTo !== null) {
-    showLevel(tryComputeView(selectFloorQuery(view, Number(stairTo)), randomSeed));
+    showLevel(tryComputeView(selectFloorQuery(view, Number(stairTo)), randomSeed, view));
     return;
   }
   if (label !== null) {
@@ -145,21 +147,21 @@ panel = mountPanel(
     if (p.seed === '' || !current) return;
     // Retouches en cours transmises : `computeView` les garde si le plan ne change pas, les vide sinon.
     // Le panneau n'est pas resynchronisé : les règles du niveau affiché ne dépendent pas de ses propres réglages.
-    show(tryComputeView(levelChangeQuery(current, p, r), randomSeed));
+    show(tryComputeView(levelChangeQuery(current, p, r), randomSeed, current));
   },
   {
     onReroll() {
       // Nouvelle seed pour le niveau affiché, mêmes réglages et même rendu ; son plan change, donc pas de retouches.
-      if (current) drawn(tryComputeView(rerollQuery(current, randomSeed()), randomSeed));
+      if (current) drawn(tryComputeView(rerollQuery(current, randomSeed()), randomSeed, current));
     },
     onNewDungeon() {
-      if (current) drawn(tryComputeView(newDungeonQuery(current, randomSeed()), randomSeed));
+      if (current) drawn(tryComputeView(newDungeonQuery(current, randomSeed()), randomSeed, current));
     },
     onBack() {
       const popped = popDraw(draws);
       if (!popped) return;
-      // Rouvert comme un lien : retouches de l'état restauré comprises (`fresh`).
-      const result = tryComputeView(popped.query, randomSeed, { fresh: true });
+      // Rouvert comme un lien, sans vue précédente : retouches de l'état restauré comprises.
+      const result = tryComputeView(popped.query, randomSeed);
       showLevel(result);
       if ('error' in result) return;
       draws = popped.history;
