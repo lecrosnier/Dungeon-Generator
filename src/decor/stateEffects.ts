@@ -31,6 +31,8 @@ export interface StateEnv {
   partial: ReadonlySet<string>;
   /** Paliers de l'état Inondé (`floodLevels`) : objets immergés et débris flottants ; absent hors de cet état. */
   flood?: FloodLevels;
+  /** Cases interdites aux objets, praticables (zones d'escalier et leurs abords, voir `RoomPlacer`). */
+  keepFree?: ReadonlySet<string>;
 }
 
 /** L'état retire-t-il toujours cet objet ? (Occupé : les stocks sont pillés.) */
@@ -149,7 +151,7 @@ function refill(placed: readonly PlacedProp[], props: PlacedProp[], state: State
     const fn = theme.functions.find((f) => f.id === env.functions.get(room.id));
     if (!fn) continue;
     const rng = root.fork(`room-${room.id}`);
-    const placer = new RoomPlacer(level, room, rng, env.partial, owners, env.pillarRooms.includes(room.id), env.water, occupied);
+    const placer = new RoomPlacer(level, room, rng, env.partial, owners, env.pillarRooms.includes(room.id), env.water, occupied, env.keepFree);
     // éléments de la recette de l'état, puis ceux de la recette d'origine (règle d'avant l'état : une table repoussée
     // contre les murs qui n'y tient pas se pose au centre)
     for (const item of [...stateRecipe(fn.recipe, state), ...fn.recipe]) {
@@ -211,8 +213,8 @@ class Adder {
   }
 
   placer(room: Room, rng: Rng): RoomPlacer {
-    const { level, partial, pillarRooms, water } = this.env;
-    return new RoomPlacer(level, room, rng, partial, this.owners, pillarRooms.includes(room.id), water, this.taken);
+    const { level, partial, pillarRooms, water, keepFree } = this.env;
+    return new RoomPlacer(level, room, rng, partial, this.owners, pillarRooms.includes(room.id), water, this.taken, keepFree);
   }
 
   /** Cases que les ajouts peuvent encore couvrir dans la salle de `placer` sans dépasser la densité. */
@@ -498,11 +500,12 @@ const RAIL_REACH = 2;
  * Wagonnets sur rails (Mine, En activité, spec lieux et états §7) : chaque wagonnet est tourné dans l'axe où la
  * voie libre est la plus longue (à égalité, son axe), sur des rails de 2 à `2 × RAIL_REACH + 1` cases ; les rails
  * passent sur des cases de la salle sans objet, hors du numéro, des ouvertures et des cases partielles, et ne
- * se croisent pas. Sans voie d'au moins deux cases, le wagonnet reste tel quel, sans rails. Aucun tirage.
+ * se croisent pas. Sans voie d'au moins deux cases, le wagonnet reste tel quel, sans rails. Aucun tirage. Les rails
+ * évitent aussi les cases `keepFree` (zones d'escalier et leurs abords).
  */
-export function layRails(level: Level, props: readonly PlacedProp[], partial: ReadonlySet<string>): { props: PlacedProp[]; rails: Rail[] } {
+export function layRails(level: Level, props: readonly PlacedProp[], partial: ReadonlySet<string>, keepFree: ReadonlySet<string> = new Set()): { props: PlacedProp[]; rails: Rail[] } {
   const owners = floorOwners(level);
-  const taken = new Set(props.flatMap(cellKeys));
+  const taken = new Set([...props.flatMap(cellKeys), ...keepFree]);
   const rails: Rail[] = [];
   const out = props.map((p) => {
     if (p.prop !== 'minecart') return p;

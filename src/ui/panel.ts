@@ -1,5 +1,6 @@
 import { CAVE_MODES, type DoorMix, type EntrancePosition, type Footprint, type GenerationParams } from '../core/model';
 import { maxCorridors, normalizeParams } from '../core/params';
+import type { DungeonStack } from '../core/stack';
 import { STATE_IDS, THEME_IDS, type StateId, type ThemeId } from '../decor/ids';
 import { t, type MessageKey } from '../i18n';
 import {
@@ -7,7 +8,7 @@ import {
 } from '../render/options';
 import { resolveSeed } from './app';
 import { DOOR_MIX_KEYS, doorMixCaps } from './doorMix';
-import { applyPlacePreset } from './placePresets';
+import { applyPlacePreset, levelParams, SINGLE_LEVEL, type PanelLevel } from './placePresets';
 import { randomSeed } from './seed';
 
 const ENTRANCES: readonly EntrancePosition[] = ['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'];
@@ -61,6 +62,34 @@ export function panelVisibility(p: GenerationParams): Record<PanelFieldId, boole
     big: !locked.big,
     passage: !locked.passage,
   };
+}
+
+export type { PanelLevel };
+
+/**
+ * Règles du niveau `floor` de la pile pour le panneau (spec multi-niveaux §5.3, §6.3) : Symétrique verrouillée sur un
+ * étage tant que le niveau du dessous est symétrique ; contour figé dès que le niveau a un voisin ou qu'il en a gardé
+ * un (`LevelSpec.contour`).
+ */
+export function panelLevel(stack: DungeonStack, floor: number): PanelLevel {
+  const spec = stack.levels.find((l) => l.floor === floor);
+  const below = stack.levels.find((l) => l.floor === floor - 1);
+  return {
+    floor,
+    symmetricLocked: floor > 0 && below !== undefined && normalizeParams(below.params).symmetric,
+    contourFrozen: stack.levels.length > 1 || spec?.contour !== undefined,
+    multiLevel: stack.levels.length > 1,
+  };
+}
+
+/** Réglages masqués selon le niveau : Entrée hors rez-de-chaussée, Environnement sur un sous-sol, Emprise une fois le contour figé. */
+export function levelVisibility(level: PanelLevel): { entrance: boolean; environment: boolean; footprint: boolean } {
+  return { entrance: level.floor === 0, environment: level.floor >= 0, footprint: !level.contourFrozen };
+}
+
+/** Formes proposées : un étage n'est jamais en grottes (Grottes, Caverne, Mixte masqués). */
+export function panelRoomShapes(level: PanelLevel): RoomShapes[] {
+  return PANEL_ROOM_SHAPES.filter((k) => level.floor <= 0 || !CAVE_MODES.has(k));
 }
 
 /**
@@ -156,11 +185,12 @@ function select(keys: readonly string[], prefix = ''): HTMLSelectElement {
 
 export function mountPanel(
   root: HTMLElement,
-  initial: { params: GenerationParams; render: RenderOptions },
+  initial: { params: GenerationParams; render: RenderOptions; level?: PanelLevel },
   onChange: (p: GenerationParams, r: RenderOptions) => void,
-  hooks: { onReroll(): void; onBack(): void },
+  hooks: { onReroll(): void; onBack(): void; onNewDungeon(): void },
 ): {
-  set(p: GenerationParams, r: RenderOptions): void;
+  /** Réglages, rendu et règles du niveau affiché (le niveau sélectionné). */
+  set(p: GenerationParams, r: RenderOptions, level?: PanelLevel): void;
   showRoundCount(n: number | null): void;
   setBackEnabled(on: boolean): void;
   exportRoot: HTMLElement;
@@ -170,6 +200,9 @@ export function mountPanel(
   const editSeed = el('button', { type: 'button', className: 'link', textContent: t('button.editSeed') });
   const reroll = el('button', { type: 'button', className: 'reroll', textContent: t('button.reroll') });
   const back = el('button', { type: 'button', className: 'back', textContent: t('button.back'), title: t('button.backTitle') });
+  const newDungeon = el('button', { type: 'button', className: 'link new-dungeon', textContent: t('button.newDungeon'), title: t('button.newDungeonTitle') });
+  // règles du niveau affiché (spec multi-niveaux §10)
+  let level: PanelLevel = initial.level ?? SINGLE_LEVEL;
   const rooms = el('input', { type: 'number', min: '2', max: '60', step: '1' });
   const roomsRange = el('input', { type: 'range', min: '2', max: '60', step: '1' });
   const pref = select(PREFERENCES);
@@ -287,12 +320,22 @@ export function mountPanel(
     bigCount.disabled = locked.big;
     bigSize.disabled = locked.big || p.bigRooms === 0;
     passage.disabled = locked.passage;
-    symmetric.disabled = locked.symmetric;
+    symmetric.disabled = locked.symmetric || level.symmetricLocked;
     footprint.disabled = locked.symmetric || !p.symmetric;
     corr.disabled = connection || p.corridorCount === 'auto';
     // Réglage sans effet dans le mode courant : masqué, libellé compris (refonte UI §8).
     const visible = panelVisibility(p);
     for (const id of Object.keys(fieldWraps) as PanelFieldId[]) fieldWraps[id].hidden = !visible[id];
+    const byLevel = levelVisibility(level);
+    fieldWraps.footprint.hidden ||= !byLevel.footprint;
+    fieldWraps.environment.hidden ||= !byLevel.environment;
+    entranceWrap.hidden = !byLevel.entrance;
+  };
+  // Modes en grottes masqués sur un étage ; le nouveau donjon n'a de sens qu'avec plusieurs niveaux.
+  const syncLevel = (): void => {
+    const shown = new Set<string>(panelRoomShapes(level));
+    for (const o of shapes.options) o.hidden = !shown.has(o.value);
+    newDungeon.hidden = !level.multiLevel;
   };
   const roundShown = (p: GenerationParams): string =>
     p.roundRooms !== 'auto' ? String(p.roundRooms) : roundCount === null ? '' : String(roundCount);
@@ -327,7 +370,7 @@ export function mountPanel(
   // Pendant la saisie (`input`), on régénère sans réécrire les champs texte/nombre ;
   // la resynchronisation sur les valeurs normalisées se fait au `change`.
   const emit = (resync: boolean, clampCorridors = false, clampRound = false): void => {
-    const p = normalizeParams(read());
+    const p = levelParams(normalizeParams(read()), level);
     if (clampCorridors && p.corridorCount !== 'auto') p.corridorCount = Math.min(p.corridorCount, maxCorridors(p));
     if (clampRound && p.roundRooms !== 'auto') p.roundRooms = Math.min(p.roundRooms, p.roomCount);
     if (resync) sync(p);
@@ -385,12 +428,13 @@ export function mountPanel(
   });
   reroll.addEventListener('click', () => hooks.onReroll());
   back.addEventListener('click', () => hooks.onBack());
+  newDungeon.addEventListener('click', () => hooks.onNewDungeon());
 
   // Lieu (refonte UI §5) : sa forme de plan par défaut écrase les réglages de forme, seulement sur ce changement.
   theme.addEventListener('change', () => {
     const r = readRender();
     syncRender(r);
-    const next = applyPlacePreset(normalizeParams(read()), r.theme);
+    const next = applyPlacePreset(normalizeParams(read()), r.theme, level);
     // la case suit le lieu (sinon une case cochée par un lieu symétrique resterait cochée, cachée, sous une grotte)
     if (r.theme !== 'none') symmetric.checked = next.symmetric;
     sync(next);
@@ -401,7 +445,7 @@ export function mountPanel(
     c.addEventListener('change', () => {
       const r = readRender();
       syncRender(r);
-      onChange(normalizeParams(read()), r);
+      onChange(levelParams(normalizeParams(read()), level), r);
     });
   }
 
@@ -436,6 +480,7 @@ export function mountPanel(
   const loopsRow = el('div', { className: 'row' });
   loopsRow.append(loops, loopsValue);
 
+  const entranceWrap = field(t('label.entrance'), entrance);
   const fieldWraps: Record<PanelFieldId, HTMLElement> = {
     symmetric: symmetricLabel,
     footprint: field(t('label.footprint'), footprint),
@@ -453,6 +498,8 @@ export function mountPanel(
   drawRow.append(reroll, back);
   const seedLine = el('div', { className: 'seed-line' });
   seedLine.append(el('span', { textContent: t('label.seedLine') }), seedValue, editSeed);
+  const newDungeonLine = el('div', { className: 'seed-line new-dungeon-line' });
+  newDungeonLine.append(newDungeon);
   const top = el('div', { className: 'top' });
   top.append(
     field(t('label.roomCount'), roomsRow),
@@ -463,6 +510,7 @@ export function mountPanel(
     drawRow,
     seedLine,
     seedRow,
+    newDungeonLine,
   );
 
   // Volets repliables (refonte UI §7), fermés par défaut ; leur état ouvert est mémorisé.
@@ -479,7 +527,7 @@ export function mountPanel(
     'plan',
     field(t('label.roomShapes'), shapes),
     fieldWraps.footprint,
-    field(t('label.entrance'), entrance),
+    entranceWrap,
     field(t('label.loopRate'), loopsRow),
     fieldWraps.round,
     fieldWraps.big,
@@ -496,11 +544,16 @@ export function mountPanel(
   const exportSection = section('export');
 
   root.replaceChildren(el('h1', { textContent: t('app.title') }), top, plan.details, doors.details, exportSection.details);
+  syncLevel();
   sync(initial.params);
   syncRender(initial.render);
 
   return {
-    set(p, r) {
+    set(p, r, l) {
+      if (l) {
+        level = l;
+        syncLevel();
+      }
       sync(p);
       syncRender(r);
     },

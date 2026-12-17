@@ -55,14 +55,14 @@ export function ruinProps(props: PlacedProp[], seed: string): PlacedProp[] {
 /**
  * Tas de gravats le long des murs (spec §6.3), environ un pour `RUBBLE_CELLS` cases libres de chaque salle.
  * Ils passent par le placeur du décor (`RoomPlacer`) : mêmes cases interdites (ouvertures et leurs voisines,
- * cartouche, cases partielles, piliers de `pillarRooms`, eau, cases `occupied`) et même allée de circulation.
+ * cartouche, cases partielles, piliers de `pillarRooms`, eau, cases `occupied` et `keepFree`) et même allée de circulation.
  * Tirage par salle sur `fork('decor').fork('rubble').fork('room-<id>')`.
  */
 export function rubbleProps(
   level: Level,
   occupied: ReadonlySet<string>,
   seed: string,
-  env: { pillarRooms?: readonly number[]; water?: ReadonlySet<string>; partial?: ReadonlySet<string> } = {},
+  env: { pillarRooms?: readonly number[]; water?: ReadonlySet<string>; partial?: ReadonlySet<string>; keepFree?: ReadonlySet<string> } = {},
 ): PlacedProp[] {
   const rubble = new Rng(seed).fork('decor').fork('rubble');
   const partial = env.partial ?? new Set(buildGeometry(level).partialCells.map(pointKey));
@@ -74,6 +74,7 @@ export function rubbleProps(
     const rng = rubble.fork(`room-${room.id}`);
     const placer = new RoomPlacer(
       level, room, rng, partial, owners, env.pillarRooms?.includes(room.id) ?? false, env.water ?? new Set(), occupied,
+      env.keepFree,
     );
     const n = Math.round((placer.freeCount / RUBBLE_CELLS) * (0.5 + rng.next()));
     const list = placer.wallCandidates('rubble');

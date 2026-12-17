@@ -1,14 +1,14 @@
-import { pointKey, type Point, type Rect, type Side } from '../../core/geometry';
+import { pointKey, rectCells, type Point, type Rect, type Side } from '../../core/geometry';
 import type { GenerationParams } from '../../core/model';
 import type { Rng } from '../../core/rng';
 import { caveShape } from '../../core/shapes';
 import { BigRoomPlanner } from '../big';
 import { N4 } from '../constants';
 import { FloorMap } from '../floormap';
-import { DIRS, SIDES, orientationOf, type Draft, type DraftConnection, type DraftDoor, type DraftRoom } from '../layout';
+import { DIRS, SIDES, orientationOf, type Draft, type DraftConnection, type DraftDoor, type DraftRoom, type Plant } from '../layout';
 import { CAVE_RADIUS, caveBlob } from './blob';
 import {
-  CaveGrid, EMPTY, ENTRANCE_TAIL, TUNNEL_LENGTH, addCaveLoops, connect, depthToward, roomFor, tunnelOwner, type Cave,
+  CaveGrid, EMPTY, ENTRANCE_TAIL, TUNNEL_LENGTH, addCaveLoops, connect, coversCells, depthToward, roomFor, tunnelOwner, type Cave,
 } from './chain';
 import { keyPoint, repairDiagonalContacts, splitZones, zoneContacts } from './zones';
 
@@ -58,14 +58,15 @@ export function cavernCounts(roomCount: number, bigRooms: number): { zones: numb
  * ≥ 2 demi-cases sur 4), sans pincement diagonal (deux cases de sol qui ne se touchent que par un coin : une
  * des deux cases du coin devient du sol) ni case de roche isolée (ses 4 voisines dans le sol) ; plus grande
  * composante 4-connexe. Les piliers plus gros restent. Renvoie les clés `pointKey` des cases de sol.
+ * `keep` (multi-niveaux) : cases toujours du sol (zones d'escalier et chemins qui les relient).
  */
-export function cellularCavern(rng: Rng, circles: readonly { x: number; y: number; r: number }[]): Set<string> {
+export function cellularCavern(rng: Rng, circles: readonly { x: number; y: number; r: number }[], keep: readonly Point[] = []): Set<string> {
   const phases = circles.map(() => CIRCLE_HARMONICS.map(() => between(rng, 0, 2 * Math.PI)));
   const reach = (c: { r: number }) => c.r * 1.2 + 1;
-  const x0 = Math.floor(Math.min(...circles.map((c) => c.x - reach(c))));
-  const y0 = Math.floor(Math.min(...circles.map((c) => c.y - reach(c))));
-  const W = Math.ceil(Math.max(...circles.map((c) => c.x + reach(c)))) - x0;
-  const H = Math.ceil(Math.max(...circles.map((c) => c.y + reach(c)))) - y0;
+  const x0 = Math.floor(Math.min(...circles.map((c) => c.x - reach(c)), ...keep.map((c) => c.x - 2)));
+  const y0 = Math.floor(Math.min(...circles.map((c) => c.y - reach(c)), ...keep.map((c) => c.y - 2)));
+  const W = Math.ceil(Math.max(...circles.map((c) => c.x + reach(c)), ...keep.map((c) => c.x + 3))) - x0;
+  const H = Math.ceil(Math.max(...circles.map((c) => c.y + reach(c)), ...keep.map((c) => c.y + 3))) - y0;
   const gw = W * 2, gh = H * 2;
   // 1 : roche. Hors de l'union des cercles déformés (et sur le bord de la grille) : roche forcée.
   const forced = new Uint8Array(gw * gh).fill(1);
@@ -85,14 +86,25 @@ export function cellularCavern(rng: Rng, circles: readonly { x: number; y: numbe
       }
     }
   });
+  // Cases gardées : leurs demi-cases restent du sol.
+  const fixed = new Uint8Array(keep.length > 0 ? gw * gh : 0);
+  for (const c of keep) {
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+      const i = (2 * (c.y - y0) + dy) * gw + 2 * (c.x - x0) + dx;
+      forced[i] = 0;
+      fixed[i] = 1;
+    }
+  }
   let g = new Uint8Array(gw * gh);
   for (let i = 0; i < gw * gh; i++) g[i] = forced[i] ? 1 : rng.chance(ROCK_FILL) ? 1 : 0;
+  for (let i = 0; i < fixed.length; i++) if (fixed[i]) g[i] = 0;
   for (let it = 0; it < ITERATIONS; it++) {
     const next = new Uint8Array(gw * gh);
     for (let y = 0; y < gh; y++) {
       for (let x = 0; x < gw; x++) {
         const i = y * gw + x;
         if (forced[i]) { next[i] = 1; continue; }
+        if (fixed[i]) continue;
         let rock = 0;
         for (let dy = -1; dy <= 1; dy++) {
           for (let dx = -1; dx <= 1; dx++) {
@@ -259,9 +271,47 @@ export function growCavern(rng: Rng, params: GenerationParams, side: number): Dr
   const G = Math.max(side, Math.max(box.w, box.h) + 2 * pad);
   const grid = new CaveGrid(G);
   const entry = placeCavernEntrance(rng, raw, box, G, params.entrance);
+  return populateCavern(rng, params, counts, big, grid, entry, params.entrance === 'center' ? Math.floor(G / 2) : null);
+}
 
+/** Zones de la caverne dans la zone de travail, zone d'entrée, boyau d'entrée (compté dans sa zone) et porte. */
+interface CavernEntry { zones: Point[][]; zone: number; tail: Point[]; door: DraftDoor }
+
+/**
+ * Caverne ouverte (multi-niveaux §5.4) dans une zone de travail w×h autour de zones imposées : chaque zone est
+ * gardée dans le sol d'une zone de la caverne (cercles centrés sur les zones, reliées par des chemins de sol).
+ * Hors du rez-de-chaussée, la zone de la caverne qui couvre l'arrivée est l'entrée ; sinon le boyau d'entrée
+ * va de la caverne au bord demandé (au centre : comme d'habitude, sans déplacer la caverne). Pas de recadrage.
+ * Null si les zones ne tiennent pas dans des zones distinctes de la caverne ou si l'entrée ne se pose pas.
+ */
+export function growCavernAround(rng: Rng, params: GenerationParams, w: number, h: number, plant: Plant): Draft | null {
+  const counts = cavernCounts(params.roomCount, params.bigRooms);
+  const big = params.bigRooms > 0 ? new BigRoomPlanner(rng.fork('big'), params) : null;
+  const zones = anchoredCavern(rng, Math.max(counts.zones, plant.zones.length), w, h, plant.zones);
+  if (!zones) return null;
+  const entry: CavernEntry | null = plant.arrival
+    ? { zones, zone: 0, tail: [], door: { at: { x: plant.zones[0]?.x ?? 0, y: plant.zones[0]?.y ?? 0 }, orientation: 'h' } }
+    : cavernEntranceIn(rng, zones, w, h, params.entrance);
+  if (!entry) return null;
+  return populateCavern(rng, params, counts, big, new CaveGrid(w, h), entry, false);
+}
+
+/**
+ * Suite commune : salles (zone d'entrée en clé 0), liaisons ouvertes, grottes isolées, grandes grottes, boucles,
+ * puis recadrage (`crop` : case centrale à garder pour l'entrée au centre, null sinon ; false : pas de recadrage).
+ */
+function populateCavern(
+  rng: Rng,
+  params: GenerationParams,
+  counts: { zones: number; isolated: number; big: number },
+  big: BigRoomPlanner | null,
+  grid: CaveGrid,
+  entry: CavernEntry,
+  crop: number | null | false,
+): Draft {
+  const { w: GW, h: GH } = grid;
   // Zone d'entrée : clé 0, avec le boyau d'entrée ; les autres zones à la suite.
-  const order = [entry.zone, ...raw.map((_, i) => i).filter((i) => i !== entry.zone)];
+  const order = [entry.zone, ...entry.zones.map((_, i) => i).filter((i) => i !== entry.zone)];
   const caves: Cave[] = order.map((i, key) => {
     const cells = (entry.zones[i] as Point[]).slice();
     const cx = cells.reduce((t, c) => t + c.x + 0.5, 0) / cells.length;
@@ -270,7 +320,7 @@ export function growCavern(rng: Rng, params: GenerationParams, side: number): Dr
     return { key, cells, cx, cy, r: Math.sqrt(cells.length / Math.PI) };
   });
   for (const c of caves) grid.put(c.cells, c.key);
-  grid.reserveAround([...entry.tail, entry.door.at]);
+  if (entry.door.outside) grid.reserveAround([...entry.tail, entry.door.at]);
   const zoneCount = caves.length;
   const keyOf = new Map(order.map((i, key) => [i, key]));
 
@@ -301,7 +351,7 @@ export function growCavern(rng: Rng, params: GenerationParams, side: number): Dr
   for (const c of caves) {
     for (const p of c.cells) {
       if (tailKeys.has(pointKey(p))) continue;
-      if (N4.some((n) => exterior[(p.y + n.y) * G + p.x + n.x] === 1)) rimCells.push({ p, zone: c.key });
+      if (N4.some((n) => exterior[(p.y + n.y) * GW + p.x + n.x] === 1)) rimCells.push({ p, zone: c.key });
     }
   }
   const outward = (p: Point): { x: number; y: number } => {
@@ -309,7 +359,7 @@ export function growCavern(rng: Rng, params: GenerationParams, side: number): Dr
     for (let dy = -OUTWARD_REACH; dy <= OUTWARD_REACH; dy++) {
       for (let dx = -OUTWARD_REACH; dx <= OUTWARD_REACH; dx++) {
         const x = p.x + dx, y = p.y + dy;
-        if (x >= 0 && y >= 0 && x < G && y < G && exterior[y * G + x] === 1) { ox += dx; oy += dy; }
+        if (x >= 0 && y >= 0 && x < GW && y < GH && exterior[y * GW + x] === 1) { ox += dx; oy += dy; }
       }
     }
     const l = Math.hypot(ox, oy);
@@ -374,7 +424,7 @@ export function growCavern(rng: Rng, params: GenerationParams, side: number): Dr
   // Recadrage : marge d'une case autour des cases de sol ; la porte extérieure, au bout du boyau d'entrée,
   // tombe sur cette marge (au centre, le cadre reste centré sur la case centrale de la zone provisoire).
   const pts: Point[] = [...caves.flatMap((c) => c.cells), ...connections.flatMap((c) => c.corridor ?? [])];
-  const frame = cropFrame(pts, params.entrance === 'center' ? Math.floor(G / 2) : null);
+  const frame = crop === false ? { x: 0, y: 0, w: GW, h: GH } : cropFrame(pts, crop);
   const move = (p: Point): Point => ({ x: p.x - frame.x, y: p.y - frame.y });
   const bounds: Rect = { x: 0, y: 0, w: frame.w, h: frame.h };
   const rooms: DraftRoom[] = caves.map((c) => ({ key: c.key, shape: caveShape(c.cells.map(move)), isEntrance: c.key === 0 }));
@@ -383,7 +433,7 @@ export function growCavern(rng: Rng, params: GenerationParams, side: number): Dr
   const map = new FloorMap(bounds);
   for (const r of rooms) map.place(r.shape.kind === 'cave' ? r.shape.cells : [], []);
   for (const c of connections) if (c.corridor) map.place(c.corridor, []);
-  map.place([], [entranceDoor.at]);
+  if (entranceDoor.outside) map.place([], [entranceDoor.at]);
   const draft: Draft = { bounds, map, rooms, connections, entranceDoor };
   if (big) draft.bigRooms = bigKeys;
   return draft;
@@ -395,17 +445,19 @@ function asDraftRoom(c: Cave): DraftRoom {
 
 /** Roche reliée au bord de la grille (hors pilier) : 1 par case. Cases réservées comprises. */
 function exteriorRock(grid: CaveGrid): Uint8Array {
-  const n = grid.side;
-  const out = new Uint8Array(n * n);
+  const { w, h } = grid;
+  const out = new Uint8Array(w * h);
   const queue: number[] = [];
-  for (let i = 0; i < n; i++) for (const k of [i, (n - 1) * n + i, i * n, i * n + n - 1]) if (!out[k]) { out[k] = 1; queue.push(k); }
-  for (let h = 0; h < queue.length; h++) {
-    const k = queue[h] as number;
-    const x = k % n, y = (k - x) / n;
+  const edge = (k: number) => { if (!out[k]) { out[k] = 1; queue.push(k); } };
+  for (let x = 0; x < w; x++) { edge(x); edge((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { edge(y * w); edge(y * w + w - 1); }
+  for (let i = 0; i < queue.length; i++) {
+    const k = queue[i] as number;
+    const x = k % w, y = (k - x) / w;
     for (const d of N4) {
       const xx = x + d.x, yy = y + d.y;
-      if (xx < 0 || yy < 0 || xx >= n || yy >= n) continue;
-      const kk = yy * n + xx;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      const kk = yy * w + xx;
       if (out[kk] || grid.ownerAt({ x: xx, y: yy }) !== EMPTY) continue;
       out[kk] = 1;
       queue.push(kk);
@@ -481,6 +533,155 @@ function placeCavernEntrance(
   const start = rng.pick(ends);
   const { cells, at } = straight(start, d);
   return { zones, zone: zoneAt(zones, start), tail: cells, door: { at, orientation: orientationOf(d), outside: true } };
+}
+
+/** Le sol des cercles reste à cette distance (cases) du bord de la zone de travail : place du boyau d'entrée. */
+const AROUND_MARGIN = 3;
+/** Cercles posés sur les zones imposées et le long des chemins qui les relient : rayon et pas (cases). */
+const ANCHOR_RADIUS = [4, 7] as const;
+const PATH_RADIUS = [3, 5] as const;
+const PATH_STEP = 3;
+
+/**
+ * Caverne autour des zones `anchors` (repère de la zone de travail w×h), découpée en au plus `target` zones dont
+ * les premières sont exactement les zones imposées (chacune entière dans une seule zone). Null si une tentative
+ * ne garde pas les zones ou si le sol sort de la zone de travail moins la marge.
+ */
+function anchoredCavern(rng: Rng, target: number, w: number, h: number, anchors: readonly Rect[]): Point[][] | null {
+  const groups = anchors.map(rectCells);
+  const paths = anchors.slice(1).flatMap((a, i) => {
+    const prev = anchors.slice(0, i + 1).reduce((b, c) => (dist(c, a) < dist(b, a) ? c : b));
+    return walkCells(centreCell(prev), centreCell(a));
+  });
+  const keep = [...groups.flat(), ...paths];
+  let best: Point[][] | null = null;
+  let area = target * AREA_PER_ZONE;
+  for (let k = 0; k < CAVERN_TRIES; k++) {
+    const { circles, full } = anchoredCircles(rng, area, w, h, anchors);
+    if (circles.length === 0) return null;
+    const floor = cellularCavern(rng, circles, keep);
+    const inside = [...floor].every((key) => { const c = keyPoint(key); return c.x >= 1 && c.y >= 1 && c.x <= w - 2 && c.y <= h - 2; });
+    if (!inside || !keep.every((c) => floor.has(pointKey(c)))) continue;
+    const zones = splitZones(floor, ZONE_SPACING, target, groups);
+    if (!repairDiagonalContacts(zones)) continue;
+    if (!groups.every((g, i) => coversCells(zones[i] ?? [], anchors[i] as Rect))) continue;
+    if (!best || zones.length > best.length) best = zones;
+    // Zone de travail pleine : l'agrandir ne donnerait pas plus de zones.
+    if (zones.length >= target || !full) break;
+    area *= Math.max(1.1, target / zones.length);
+  }
+  return best;
+}
+
+const centreCell = (r: Rect): Point => ({ x: r.x + Math.floor(r.w / 2), y: r.y + Math.floor(r.h / 2) });
+const dist = (a: Rect, b: Rect) => Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2);
+
+/** Chemin 4-connexe de `a` à `b` (cases comprises), au plus près du segment. */
+function walkCells(a: Point, b: Point): Point[] {
+  const off = (p: Point) => Math.abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x));
+  const out: Point[] = [{ ...a }];
+  for (let c = { ...a }; c.x !== b.x || c.y !== b.y; out.push(c)) {
+    const hx = { x: c.x + Math.sign(b.x - c.x), y: c.y }, hy = { x: c.x, y: c.y + Math.sign(b.y - c.y) };
+    c = c.y === b.y || (c.x !== b.x && off(hx) <= off(hy)) ? hx : hy;
+  }
+  return out;
+}
+
+/**
+ * Cercles d'une caverne autour des zones imposées : un cercle sur chaque zone, des cercles le long du chemin qui
+ * la relie à la zone précédente la plus proche, puis des cercles tirés comme d'habitude jusqu'à couvrir `area`.
+ * Chaque cercle reste dans la zone de travail moins la marge (rayon réduit au besoin, cercle écarté s'il devient
+ * trop petit). `full` : faux si la zone de travail n'a pas permis de couvrir `area`.
+ */
+function anchoredCircles(rng: Rng, area: number, w: number, h: number, anchors: readonly Rect[]): { circles: { x: number; y: number; r: number }[]; full: boolean } {
+  const room = (x: number, y: number) => Math.min(x - AROUND_MARGIN, w - AROUND_MARGIN - x, y - AROUND_MARGIN, h - AROUND_MARGIN - y);
+  const maxRadius = (x: number, y: number) => (room(x, y) - 1) / 1.2;
+  const circles: { x: number; y: number; r: number }[] = [];
+  const covered = new Set<string>();
+  const add = (x: number, y: number, r: number, min: number): boolean => {
+    const rr = Math.min(r, maxRadius(x, y));
+    if (rr < min) return false;
+    const c = { x, y, r: rr };
+    circles.push(c);
+    for (let yy = Math.floor(c.y - c.r); yy <= Math.ceil(c.y + c.r); yy++) {
+      for (let xx = Math.floor(c.x - c.r); xx <= Math.ceil(c.x + c.r); xx++) {
+        if ((xx + 0.5 - c.x) ** 2 + (yy + 0.5 - c.y) ** 2 < c.r * c.r) covered.add(pointKey({ x: xx, y: yy }));
+      }
+    }
+    return true;
+  };
+  anchors.forEach((a, i) => {
+    add(a.x + a.w / 2, a.y + a.h / 2, between(rng, ANCHOR_RADIUS[0], ANCHOR_RADIUS[1]), 1.5);
+    if (i === 0) return;
+    const prev = anchors.slice(0, i).reduce((b, c) => (dist(c, a) < dist(b, a) ? c : b));
+    const ax = prev.x + prev.w / 2, ay = prev.y + prev.h / 2, bx = a.x + a.w / 2, by = a.y + a.h / 2;
+    const steps = Math.floor(Math.hypot(bx - ax, by - ay) / PATH_STEP);
+    for (let s = 1; s < steps; s++) add(ax + ((bx - ax) * s) / steps, ay + ((by - ay) * s) / steps, between(rng, PATH_RADIUS[0], PATH_RADIUS[1]), 1.5);
+  });
+  if (circles.length === 0) return { circles, full: false };
+  const hi = Math.max(CIRCLE_RADIUS[0], Math.min(CIRCLE_RADIUS[1], Math.sqrt(area / Math.PI)));
+  for (let tries = MAX_CIRCLES * 30; covered.size < area && circles.length < MAX_CIRCLES && tries > 0; tries--) {
+    const p = rng.pick(circles);
+    const r = between(rng, CIRCLE_RADIUS[0], hi), a = between(rng, 0, 2 * Math.PI), d = (p.r + r) * between(rng, CIRCLE_SPREAD[0], CIRCLE_SPREAD[1]);
+    const x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d;
+    const rr = Math.min(r, maxRadius(x, y));
+    if (rr < CIRCLE_RADIUS[0] / 2) continue;
+    if (circles.some((o) => Math.hypot(o.x - x, o.y - y) < Math.max(o.r, rr) * 0.6)) continue;
+    add(x, y, rr, 0);
+  }
+  return { circles, full: covered.size >= area };
+}
+
+/**
+ * Entrée d'une caverne posée sans la déplacer (rez-de-chaussée d'une pile) : au bord, boyau droit d'au moins 2
+ * cases depuis une case extrême de la caverne jusqu'à la ligne intérieure du côté demandé (« un bord » : le côté
+ * le plus proche) ; au centre, boyau de 2–3 cases dans la roche depuis la case la plus proche du centre de la
+ * zone de travail, dont la zone doit rester près de ce centre. Null si aucun boyau ne convient.
+ */
+function cavernEntranceIn(rng: Rng, zones: Point[][], w: number, h: number, entrance: GenerationParams['entrance']): CavernEntry | null {
+  const all = zones.flat();
+  const zoneAt = (p: Point) => zones.findIndex((z) => z.some((c) => c.x === p.x && c.y === p.y));
+  if (entrance === 'center') {
+    const tail = rng.int(ENTRANCE_TAIL[0], ENTRANCE_TAIL[1]);
+    const floor = new Set(all.map(pointKey));
+    const rock = (p: Point) => !floor.has(pointKey(p));
+    const mx = Math.floor(w / 2), my = Math.floor(h / 2);
+    const byDistance = [...all].sort((p, q) => (p.x - mx) ** 2 + (p.y - my) ** 2 - ((q.x - mx) ** 2 + (q.y - my) ** 2) || p.y - q.y || p.x - q.x);
+    for (const c of byDistance) {
+      for (const sd of SIDES) {
+        const d = DIRS[sd];
+        const side = { x: d.y, y: d.x };
+        let ok = true;
+        for (let i = 1; i <= tail + 1 && ok; i++) {
+          const e = { x: c.x + d.x * i, y: c.y + d.y * i };
+          ok = rock(e) && rock({ x: e.x + side.x, y: e.y + side.y }) && rock({ x: e.x - side.x, y: e.y - side.y });
+        }
+        if (!ok || !rock({ x: c.x + d.x * (tail + 2), y: c.y + d.y * (tail + 2) })) continue;
+        const zone = zoneAt(c);
+        const cells = Array.from({ length: tail }, (_, i) => ({ x: c.x + d.x * (i + 1), y: c.y + d.y * (i + 1) }));
+        const body = [...(zones[zone] as Point[]), ...cells];
+        const near = (v: number, lo: number, hi: number) => v >= lo - 3 && v <= hi + 3;
+        const xs = body.map((p) => p.x), ys = body.map((p) => p.y);
+        if (!near(mx, Math.min(...xs), Math.max(...xs)) || !near(my, Math.min(...ys), Math.max(...ys))) return null;
+        const at = { x: c.x + d.x * (tail + 1), y: c.y + d.y * (tail + 1) };
+        return { zones, zone, tail: cells, door: { at, orientation: orientationOf(d), outside: true } };
+      }
+    }
+    return null;
+  }
+  const inner = (sd: Side) => (sd === 'n' || sd === 'w' ? -1 : sd === 's' ? h - 2 : w - 2);
+  const extreme = (sd: Side) => Math.max(...all.map((c) => depthToward(c, sd)));
+  const sides = entrance === 'edge-any' ? SIDES : [({ 'edge-n': 'n', 'edge-s': 's', 'edge-e': 'e', 'edge-w': 'w' } as const)[entrance]];
+  const side = sides.filter((sd) => inner(sd) - extreme(sd) >= ENTRANCE_TAIL[0])
+    .reduce<Side | null>((b, sd) => (b === null || inner(sd) - extreme(sd) < inner(b) - extreme(b) ? sd : b), null);
+  if (!side) return null;
+  const d = DIRS[side];
+  const top = extreme(side);
+  const start = rng.pick(all.filter((c) => depthToward(c, side) === top).sort((p, q) => p.y - q.y || p.x - q.x));
+  const length = inner(side) - top;
+  const tail = Array.from({ length }, (_, i) => ({ x: start.x + d.x * (i + 1), y: start.y + d.y * (i + 1) }));
+  const at = { x: start.x + d.x * (length + 1), y: start.y + d.y * (length + 1) };
+  return { zones, zone: zoneAt(start), tail, door: { at, orientation: orientationOf(d), outside: true } };
 }
 
 /**

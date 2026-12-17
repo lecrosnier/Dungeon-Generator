@@ -1,6 +1,8 @@
+import { pointKey, type Rect } from '../core/geometry';
 import type { Level, Room } from '../core/model';
 import { Rng } from '../core/rng';
 import { shapeCells } from '../core/shapes';
+import { floorOwners } from './openings';
 import type { Placement, RoomFunction, Theme } from './types';
 
 const PASSES: readonly Placement[] = ['G', 'F', 'E', 'P'];
@@ -64,13 +66,17 @@ function choose(marker: Placement, fn: RoomFunction, free: readonly Info[]): Inf
 /**
  * Attribue une fonction à chaque salle (spec §5) ; les retouches `overrides` imposent la leur ensuite. Les
  * galeries et les cages d'escalier d'un plan symétrique n'en reçoivent aucune (ni retouche) : ni recette, ni eau
- * de recette, ni menu.
+ * de recette, ni menu. `stairRooms` (spec multi-niveaux §6.2) : salles qui ouvrent sur un escalier descendant
+ * (`stairRooms`) ; chacune reçoit une fonction préférée du lieu (`Theme.stairFunctions`) encore libre, par échange
+ * avec le tirage ordinaire (`stairSwaps`) : toutes les autres salles gardent leur fonction, sauf celle qui cède la
+ * sienne.
  */
 export function assignFunctions(
   level: Level,
   theme: Theme,
   seed: string,
   overrides?: ReadonlyMap<number, string>,
+  stairRooms: readonly number[] = [],
 ): Map<number, string> {
   const infos: Info[] = level.rooms.filter((room) => !room.gallery && !room.court && !room.stairs).map((room) => ({ room, area: shapeCells(room.shape).length }));
   const fns = pickList(theme, infos.length);
@@ -94,6 +100,73 @@ export function assignFunctions(
     if (!done.has(i)) result.set(rest.shift()!.room.id, fn.id);
   });
 
+  stairSwaps(theme, result, stairRooms);
   for (const [id, fnId] of overrides ?? []) if (result.has(id)) result.set(id, fnId);
   return result;
+}
+
+/**
+ * Fonctions préférées des salles d'escalier, sur le tirage `result` (modifié) : une salle qui a déjà une fonction
+ * préférée la garde ; sinon elle prend la première fonction préférée libre, dans l'ordre du lieu. Libre : tenue par
+ * une salle qui n'est pas une salle d'escalier (les deux salles échangent leurs fonctions), ou absente du tirage
+ * (la salle d'escalier la prend à la place de la sienne). Salles traitées par id croissant.
+ */
+function stairSwaps(theme: Theme, result: Map<number, string>, stairRooms: readonly number[]): void {
+  const prefs = theme.stairFunctions ?? [];
+  const targets = [...new Set(stairRooms)].filter((id) => result.has(id)).sort((a, b) => a - b);
+  if (prefs.length === 0) return;
+  const protectedRooms = new Set(targets);
+  for (const room of targets) {
+    const own = result.get(room)!;
+    if (prefs.includes(own)) continue;
+    for (const p of prefs) {
+      const holder = [...result].filter(([id, fn]) => fn === p && !protectedRooms.has(id)).map(([id]) => id).sort((a, b) => a - b)[0];
+      if (holder !== undefined) {
+        result.set(holder, own);
+        result.set(room, p);
+        break;
+      }
+      if (![...result.values()].includes(p) && theme.functions.some((f) => f.id === p)) {
+        result.set(room, p);
+        break;
+      }
+    }
+  }
+}
+
+const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+
+/**
+ * Salles qui ouvrent sur les zones d'escalier `zones` (spec multi-niveaux §6.2) : la salle qui contient le centre de
+ * la zone ; pour une cage d'escalier, les salles de l'autre côté de ses ouvertures (porte franchie). Galeries, cour
+ * et cages exclues. Triées.
+ */
+export function stairRooms(level: Level, zones: readonly Rect[]): number[] {
+  const owners = floorOwners(level);
+  const doors = new Set(level.doors.map((d) => pointKey(d.at)));
+  const byId = new Map(level.rooms.map((r) => [r.id, r]));
+  const ordinary = (id: number | undefined) => {
+    const r = id === undefined ? undefined : byId.get(id);
+    return r && !r.gallery && !r.court && !r.stairs ? r.id : undefined;
+  };
+  const out = new Set<number>();
+  for (const z of zones) {
+    const room = byId.get(owners.get(pointKey({ x: z.x + Math.floor(z.w / 2), y: z.y + Math.floor(z.h / 2) })) ?? -1);
+    if (!room) continue;
+    if (!room.stairs) {
+      const id = ordinary(room.id);
+      if (id !== undefined) out.add(id);
+      continue;
+    }
+    for (const c of shapeCells(room.shape)) {
+      for (const [dx, dy] of N4) {
+        let q = { x: c.x + dx, y: c.y + dy };
+        if (owners.get(pointKey(q)) === room.id) continue;
+        if (doors.has(pointKey(q))) q = { x: q.x + dx, y: q.y + dy };
+        const id = ordinary(owners.get(pointKey(q)));
+        if (id !== undefined) out.add(id);
+      }
+    }
+  }
+  return [...out].sort((a, b) => a - b);
 }

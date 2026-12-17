@@ -2,6 +2,7 @@ import type { Point, Rect } from '../core/geometry';
 import { pointKey } from '../core/geometry';
 import type { GenerationParams, Level } from '../core/model';
 import { shapeBounds, shapeCells } from '../core/shapes';
+import { levelName } from '../core/stack';
 import { GENERATOR_VERSION } from '../core/version';
 import { t } from '../i18n';
 import { f } from '../render/fmt';
@@ -290,13 +291,31 @@ function maskedFrame(rect: Rect, cells: ReadonlySet<string>): Rect {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-/** Une page par salle (ordre des numéros) ; salle trop grande : paysage, puis tuiles. */
+/**
+ * Titre de la page (ou de la partie `part`) d'une salle ; `levelLabel` (export à plusieurs niveaux, spec multi-niveaux
+ * §11) : « Sous-sol 1 — 3. Caserne », sinon « Salle 3 — Caserne ».
+ */
+function roomLabel(n: number, name: string | undefined, part?: { i: number; total: number }, levelLabel?: string): string {
+  if (levelLabel !== undefined) {
+    const level = levelLabel;
+    if (name) return part ? t('page.levelRoomNamedPart', { level, n, name, ...part }) : t('page.levelRoomNamed', { level, n, name });
+    return part ? t('page.levelRoomPart', { level, n, ...part }) : t('page.levelRoom', { level, n });
+  }
+  if (name) return part ? t('page.roomNamedPart', { n, name, ...part }) : t('page.roomNamed', { n, name });
+  return part ? t('page.roomPart', { n, ...part }) : t('page.room', { n });
+}
+
+/**
+ * Une page par salle (ordre des numéros) ; salle trop grande : paysage, puis tuiles. `levelLabel` : nom du niveau,
+ * en tête du titre de chaque page (export à plusieurs niveaux).
+ */
 export function roomPages(
   level: Level,
   paper: PaperId,
   cellMm: number,
   mask: boolean,
   names?: ReadonlyMap<number, string>,
+  levelLabel?: string,
 ): PageSpec[] {
   const pages: PageSpec[] = [];
   const rooms = [...level.rooms].sort((a, b) => a.id - b.id);
@@ -310,15 +329,13 @@ export function roomPages(
       .map((s) => gridFor(s, cellMm))
       .find((g) => frame.w <= g.cols && frame.h <= g.rows);
     if (fit) {
-      pages.push(withFilter(tileSpec({ view: frame, row: 0, col: 0 }, fit, cellMm, name ? t('page.roomNamed', { n: room.id, name }) : t('page.room', { n: room.id }))));
+      pages.push(withFilter(tileSpec({ view: frame, row: 0, col: 0 }, fit, cellMm, roomLabel(room.id, name, undefined, levelLabel))));
       continue;
     }
     const g = bestGrid(frame, paper, cellMm);
     const raws = cutTiles(frame, g);
     raws.forEach((raw, i) => {
-      const label = name
-        ? t('page.roomNamedPart', { n: room.id, name, i: i + 1, total: raws.length })
-        : t('page.roomPart', { n: room.id, i: i + 1, total: raws.length });
+      const label = roomLabel(room.id, name, { i: i + 1, total: raws.length }, levelLabel);
       pages.push(withFilter(tileSpec(raw, g, cellMm, label)));
     });
   }
@@ -361,25 +378,36 @@ function truncate(s: string, max: number): string {
   return Array.from(s).slice(0, max).join('');
 }
 
-export function footerText(params: GenerationParams, label: string, index: number, total: number): string {
-  return toLatin1(
-    t('page.footer', {
-      seed: truncate(params.seed, 40),
-      rooms: params.roomCount,
-      version: GENERATOR_VERSION,
-      label,
-      i: index,
-      total,
-    }),
-  );
+/** Pied de page ; `level` : nom du niveau, ajouté avant le titre de la page (export à plusieurs niveaux). */
+export function footerText(params: GenerationParams, label: string, index: number, total: number, level?: string): string {
+  const values = { seed: truncate(params.seed, 40), rooms: params.roomCount, version: GENERATOR_VERSION, label, i: index, total };
+  return toLatin1(level === undefined ? t('page.footer', values) : t('page.footerLevel', { ...values, level }));
 }
 
+/** Suffixe de fichier d'un niveau : `etage-1`, `rez-de-chaussee`, `sous-sol-1`. */
+function levelFileSuffix(floor: number): string {
+  return levelName(floor).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/** Nom du fichier exporté ; `floor` : fichier d'un niveau d'un export à plusieurs niveaux (`…-sous-sol-1.png`). */
 export function exportFileName(
   seed: string,
   type: 'plan-mj' | 'grand-format' | 'salles' | 'vtt' | 'plan',
   ext: 'pdf' | 'png' | 'svg',
+  floor?: number,
 ): string {
   const trim = (s: string) => s.replace(/^-+|-+$/g, '');
   const safe = trim(trim(seed.replace(/[^A-Za-z0-9]+/g, '-')).slice(0, 40)) || 'sans-seed';
-  return `donjon-${safe}-${type}.${ext}`;
+  return `donjon-${safe}-${type}${floor === undefined ? '' : `-${levelFileSuffix(floor)}`}.${ext}`;
+}
+
+/** Noms des fichiers d'un export par niveau : sans suffixe pour un seul niveau, `…-etage-1.png` etc. sinon. */
+export function levelFileNames<T extends { floor: number }>(
+  files: readonly T[],
+  seed: string,
+  type: 'vtt' | 'plan',
+  ext: 'png' | 'svg',
+): (T & { name: string })[] {
+  return files.map((file) => ({ ...file, name: exportFileName(seed, type, ext, files.length > 1 ? file.floor : undefined) }));
 }

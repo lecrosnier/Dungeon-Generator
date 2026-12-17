@@ -1,7 +1,5 @@
 import type { Rect } from '../core/geometry';
-import { buildGeometry } from '../render/geometry';
-import { frameMargin } from '../render/parts/exterior';
-import { renderLevel } from '../render/svg';
+import { commonFrame, levelImageSvg, type LevelFile } from './levels';
 import type { ExportContext } from './pdf';
 
 /** Limites prudentes des canvas (Chrome) : côté et surface en pixels. */
@@ -43,14 +41,23 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-/** PNG du cadre complet, fond blanc, police des numéros embarquée. */
-export async function exportPng(ctx: ExportContext, o: { pxPerCell: number; grid: boolean }): Promise<Blob> {
-  const { level, params, render, retouches } = ctx;
-  // cadre élargi pour le sol extérieur d'un bâtiment, comme le rendu
-  const size = pngSize(buildGeometry(level, undefined, frameMargin(level, render)).frame, o.pxPerCell);
+/**
+ * Une image PNG par niveau, fond blanc, police des numéros embarquée ; toutes sur le cadre commun (`commonFrame`) :
+ * même taille en pixels et même origine, elles se superposent exactement dans une table virtuelle.
+ */
+export async function exportPng(ctx: ExportContext, o: { pxPerCell: number; grid: boolean }): Promise<LevelFile[]> {
+  const frame = commonFrame(ctx);
+  const size = pngSize(frame, o.pxPerCell);
   checkPngSize(size);
-  const options = o.grid ? render : { ...render, grid: 'none' as const };
-  const svg = renderLevel(level, params.seed, options, { pxPerCell: o.pxPerCell, embedFont: true, retouches });
+  const out: LevelFile[] = [];
+  for (const e of ctx.levels) {
+    const render = o.grid ? e.render : { ...e.render, grid: 'none' as const };
+    out.push({ floor: e.floor, blob: await svgToPng(levelImageSvg(e, frame, o.pxPerCell, render), size) });
+  }
+  return out;
+}
+
+async function svgToPng(svg: string, size: { width: number; height: number }): Promise<Blob> {
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   try {
     const img = await loadImage(url);

@@ -1,5 +1,10 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import { normalizeParams } from '../src/core/params';
+import type { DungeonStack as Stack } from '../src/core/stack';
 import { doorMixCaps } from '../src/ui/doorMix';
+import { levelTabs } from '../src/ui/levelTabs';
+import { levelVisibility, panelLevel, panelRoomShapes } from '../src/ui/panel';
+import { applyPlacePreset, levelParams } from '../src/ui/placePresets';
 
 test('doorMixCaps : maximum de chaque curseur = 100 − somme des autres', () => {
   expect(doorMixCaps({ locked: 0, secret: 0, portcullis: 0, arch: 0 })).toEqual({ locked: 100, secret: 100, portcullis: 100, arch: 100 });
@@ -111,4 +116,74 @@ test('lieux de grotte : le préréglage remet « Symétrique » à faux, les lie
   const base = { symmetric: true } as never;
   for (const th of ['cave', 'dragon', 'mine', 'goblin'] as const) expect(applyPlacePreset(base, th).symmetric).toBe(false);
   expect(applyPlacePreset({ symmetric: false } as never, 'castle').symmetric).toBe(true);
+});
+
+describe('multi-niveaux : onglets et réglages par niveau (spec multi-niveaux §10)', () => {
+  const spec = (floor: number, o: object = {}) => ({
+    floor, params: normalizeParams({ seed: `s${floor}`, ...o }),
+    ambiance: { theme: 'none' as const, state: 'active' as const, decor: true, environment: 'underground' as const }, retouchesQuery: '',
+  });
+  const stack = (floors: number[], o: Record<number, object> = {}): Stack => ({ levels: floors.map((f) => spec(f, o[f])), stairways: [] });
+
+  test('un seul niveau : seulement « + étage » et « + sous-sol »', () => {
+    expect(levelTabs(stack([0]), 0)).toEqual({ tabs: [], canAddUp: true, canAddDown: true });
+  });
+  test('onglets du plus haut au plus bas ; croix sur le plus haut et le plus bas, jamais sur le rez-de-chaussée', () => {
+    expect(levelTabs(stack([1, 0, -1]), -1).tabs).toEqual([
+      { floor: 1, name: 'Étage 1', selected: false, removable: true },
+      { floor: 0, name: 'Rez-de-chaussée', selected: false, removable: false },
+      { floor: -1, name: 'Sous-sol 1', selected: true, removable: true },
+    ]);
+    expect(levelTabs(stack([2, 1, 0]), 0).tabs.map((x) => x.removable)).toEqual([true, false, false]);
+    expect(levelTabs(stack([0, -1, -2]), 0).tabs.map((x) => x.removable)).toEqual([false, false, true]);
+  });
+  test('5 niveaux : boutons d\'ajout désactivés', () => {
+    const m = levelTabs(stack([2, 1, 0, -1, -2]), 0);
+    expect(m.canAddUp).toBe(false);
+    expect(m.canAddDown).toBe(false);
+    expect(levelTabs(stack([1, 0, -1, -2]), 0).canAddUp).toBe(true);
+  });
+
+  test('contexte du niveau : Symétrique verrouillée au-dessus d\'un symétrique, contour figé avec des voisins', () => {
+    const s = stack([2, 1, 0, -1], { 0: { symmetric: true }, 1: { symmetric: true } });
+    expect(panelLevel(s, 1)).toEqual({ floor: 1, symmetricLocked: true, contourFrozen: true, multiLevel: true });
+    expect(panelLevel(s, 2).symmetricLocked).toBe(true);
+    expect(panelLevel(s, 0).symmetricLocked).toBe(false);
+    expect(panelLevel(s, -1).symmetricLocked).toBe(false);
+    const flat = stack([1, 0]);
+    expect(panelLevel(flat, 1).symmetricLocked).toBe(false);
+    // seul : contour libre, sauf s'il est resté figé après le retrait d'un voisin
+    expect(panelLevel(stack([0]), 0)).toEqual({ floor: 0, symmetricLocked: false, contourFrozen: false, multiLevel: false });
+    const lone = stack([0]);
+    lone.levels[0]!.contour = { kind: 'zone', rect: { x: 0, y: 0, w: 20, h: 20 } };
+    expect(panelLevel(lone, 0).contourFrozen).toBe(true);
+  });
+  test('Entrée masquée hors rez-de-chaussée, Environnement masqué sur un sous-sol, Emprise masquée quand le contour est figé', () => {
+    const base = { symmetricLocked: false, contourFrozen: false, multiLevel: true };
+    expect(levelVisibility({ ...base, floor: 0 })).toEqual({ entrance: true, environment: true, footprint: true });
+    expect(levelVisibility({ ...base, floor: 1 })).toEqual({ entrance: false, environment: true, footprint: true });
+    expect(levelVisibility({ ...base, floor: -1 })).toEqual({ entrance: false, environment: false, footprint: true });
+    expect(levelVisibility({ ...base, floor: 0, contourFrozen: true }).footprint).toBe(false);
+  });
+  test('modes en grottes masqués sur un étage', () => {
+    const at = (floor: number) => ({ floor, symmetricLocked: false, contourFrozen: false, multiLevel: true });
+    expect(panelRoomShapes(at(0))).toEqual(['rect', 'varied', 'caves', 'cavern', 'mixed']);
+    expect(panelRoomShapes(at(-2))).toEqual(['rect', 'varied', 'caves', 'cavern', 'mixed']);
+    expect(panelRoomShapes(at(1))).toEqual(['rect', 'varied']);
+  });
+  test('réglages ramenés aux règles du niveau : étage jamais en grottes, Symétrique verrouillée reste cochée', () => {
+    const up = { floor: 1, symmetricLocked: false, contourFrozen: true, multiLevel: true };
+    const p = normalizeParams({ seed: 'x' });
+    // un lieu en grottes sur un étage prend « Variées »
+    expect(applyPlacePreset(p, 'dragon', up).roomShapes).toBe('varied');
+    expect(applyPlacePreset(p, 'cave', up).roomShapes).toBe('varied');
+    expect(applyPlacePreset(p, 'dragon').roomShapes).toBe('caves');
+    expect(applyPlacePreset(p, 'dragon', { ...up, floor: -1 }).roomShapes).toBe('caves');
+    // au-dessus d'un symétrique, un lieu non symétrique garde Symétrique
+    expect(applyPlacePreset({ ...p, symmetric: true }, 'dwarf', { ...up, symmetricLocked: true }).symmetric).toBe(true);
+    expect(levelParams({ ...p, roomShapes: 'mixed' }, up).roomShapes).toBe('varied');
+    expect(levelParams({ ...p, symmetric: false }, { ...up, symmetricLocked: true }).symmetric).toBe(true);
+    const ground = { ...up, floor: 0 };
+    expect(levelParams({ ...p, roomShapes: 'mixed' }, ground)).toEqual({ ...p, roomShapes: 'mixed' });
+  });
 });

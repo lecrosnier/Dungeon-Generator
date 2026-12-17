@@ -101,8 +101,12 @@ function exactOf(outline: ReturnType<typeof shapeOutline>): Exact {
   return { pts, project, at, perimeter, outside };
 }
 
-/** `margin` : cases autour du sol dans le cadre (3 par défaut ; plus pour le sol extérieur d'un bâtiment). */
-export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>, margin = MARGIN): RenderGeometry {
+/**
+ * `margin` : cases autour du sol dans le cadre (3 par défaut ; plus pour le sol extérieur d'un bâtiment).
+ * `frameOverride` : cadre imposé, qui contient celui du niveau (cadre commun des images d'un donjon à plusieurs
+ * niveaux) : roche, distances et poches sont calculées sur lui.
+ */
+export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>, margin = MARGIN, frameOverride?: Rect): RenderGeometry {
   const allowed = (p: Point) => !floorFilter || floorFilter.has(pointKey(p));
   const floor = new Set<string>();
   const roomCells = new Set<string>();
@@ -144,7 +148,7 @@ export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>, m
   if (floorCells.length === 0) {
     return {
       isFloor, isRoomCell, floorCells, contours: [], partialCells: [], floorD: '',
-      frame: { x: 0, y: 0, w: 0, h: 0 },
+      frame: frameOverride ?? { x: 0, y: 0, w: 0, h: 0 },
       dist: () => DIST_CAP,
       closedPocketSize: () => null,
       organic: new Set(),
@@ -158,7 +162,8 @@ export function buildGeometry(level: Level, floorFilter?: ReadonlySet<string>, m
     if (p.y < minY) minY = p.y;
     if (p.y > maxY) maxY = p.y;
   }
-  const frame: Rect = { x: minX - margin, y: minY - margin, w: maxX - minX + 1 + 2 * margin, h: maxY - minY + 1 + 2 * margin };
+  const frame: Rect = frameOverride
+    ?? { x: minX - margin, y: minY - margin, w: maxX - minX + 1 + 2 * margin, h: maxY - minY + 1 + 2 * margin };
 
   // Grottes, boyaux et zones (3b §6) : contour lissé ; leurs cases de sol hors du contour sont partielles.
   const organic = organicCells(level, floor);

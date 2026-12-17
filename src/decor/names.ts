@@ -10,13 +10,14 @@ import type { Theme } from './types';
  * Nom de chaque salle : « Galerie » pour les galeries d'un plan symétrique, « Cour » pour la cour d'un U (§6 ter),
  * « Escalier » pour ses cages d'escalier
  * (avec ou sans thème), sinon le nom de sa fonction (tirage + retouches), absent sans thème. Calculé une fois par
- * export.
+ * export. `downRooms` : salles qui ouvrent sur un escalier descendant (`assignFunctions`).
  */
 export function roomNames(
   level: Level,
   seed: string,
   theme: ThemeId | 'none',
   retouches: Retouches,
+  downRooms?: readonly number[],
 ): ReadonlyMap<number, string> {
   const out = new Map<number, string>();
   for (const r of level.rooms) {
@@ -25,7 +26,7 @@ export function roomNames(
     if (r.stairs) out.set(r.id, t('room.stairs'));
   }
   if (theme === 'none') return out;
-  const fns = assignFunctions(level, getTheme(theme), seed, retouches.functions);
+  const fns = assignFunctions(level, getTheme(theme), seed, retouches.functions, downRooms);
   for (const [id, fn] of fns) out.set(id, functionName(theme, fn));
   return out;
 }
@@ -57,15 +58,19 @@ export interface FunctionMenu {
   items: { id: string; label: string }[];
 }
 
-/** Menu de fonction de la salle `roomId` ; `null` si la salle est inconnue ou n'a pas de fonction (galerie, escalier). */
+/**
+ * Menu de fonction de la salle `roomId` ; `null` si la salle est inconnue ou n'a pas de fonction (galerie, escalier).
+ * `downRooms` : salles qui ouvrent sur un escalier descendant (`assignFunctions`).
+ */
 export function functionMenu(
   level: Level,
   theme: Theme,
   seed: string,
   retouches: Retouches,
   roomId: number,
+  downRooms?: readonly number[],
 ): FunctionMenu | null {
-  const drawn = assignFunctions(level, theme, seed, new Map()).get(roomId);
+  const drawn = assignFunctions(level, theme, seed, new Map(), downRooms).get(roomId);
   if (drawn === undefined) return null;
   const forcedId = retouches.functions.get(roomId);
   const shown = forcedId ?? drawn;

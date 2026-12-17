@@ -3,7 +3,7 @@ import { normalizeParams } from '../src/core/params';
 import type { Rect } from '../src/core/geometry';
 import { pointKey } from '../src/core/geometry';
 import {
-  PAPERS, assemblyOverlay, exportFileName, footerText, gmPage, roomFloorFilter, roomPages, tilePages,
+  PAPERS, assemblyOverlay, exportFileName, footerText, gmPage, levelFileNames, roomFloorFilter, roomPages, tilePages,
 } from '../src/export/pages';
 import { generate } from '../src/gen/generate';
 import type { Level } from '../src/core/model';
@@ -216,6 +216,19 @@ describe('pied de page et noms de fichiers', () => {
     ['  my seed  ', 'donjon-my-seed-plan-mj.pdf'],
   ])('exportFileName %j', (seed, name) => {
     expect(exportFileName(seed, 'plan-mj', 'pdf')).toBe(name);
+  });
+  test('footerText : nom du niveau avant le titre de la page (plusieurs niveaux)', () => {
+    const s = footerText(normalizeParams({ seed: 'abc', roomCount: 12 }), 'Plan', 1, 6, 'Étage 1');
+    expect(s).toBe('seed abc · 12 salles · v2 · Étage 1 · Plan · 1/6');
+  });
+  test('exportFileName et levelFileNames : suffixe du niveau, aucun pour un seul niveau', () => {
+    expect(exportFileName('abc', 'vtt', 'png', 1)).toBe('donjon-abc-vtt-etage-1.png');
+    expect(exportFileName('abc', 'vtt', 'png', 0)).toBe('donjon-abc-vtt-rez-de-chaussee.png');
+    expect(exportFileName('abc', 'plan', 'svg', -2)).toBe('donjon-abc-plan-sous-sol-2.svg');
+    const blob = new Blob([]);
+    expect(levelFileNames([{ floor: 0, blob }], 'abc', 'vtt', 'png').map((f) => f.name)).toEqual(['donjon-abc-vtt.png']);
+    expect(levelFileNames([{ floor: 0, blob }, { floor: -1, blob }], 'abc', 'plan', 'svg').map((f) => f.name))
+      .toEqual(['donjon-abc-plan-rez-de-chaussee.svg', 'donjon-abc-plan-sous-sol-1.svg']);
   });
   test('exportFileName : seed exotique de 500 caractères', () => {
     const seed = ('é/\\: 🐉 ab').repeat(60);

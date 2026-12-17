@@ -22,7 +22,7 @@ export type Band = {
 export type FootprintKind = Exclude<Footprint, 'auto'>;
 
 /** Aire de la demi-emprise (Σ h × hw) par pièce latérale visée, murs, grande salle et galeries compris. */
-const HALF_AREA_PER_PIECE = 42;
+export const HALF_AREA_PER_PIECE = 42;
 /** Plus petite demi-largeur d'une bande : une aile d'au moins 3 cases à côté d'une galerie d'une case. */
 export const MIN_HW = 4;
 /** Emprise en U : cour d'au moins 7 cases de large (3 de chaque côté de l'axe). */
@@ -30,7 +30,7 @@ export const MIN_COURT = 4;
 /** Emprise en U : aile d'au moins 4 cases de large. */
 const MIN_WING = 4;
 /** Hauteur minimale de la bande du fond (grande salle) et des autres bandes. */
-const MIN_HALL_H = 5;
+export const MIN_HALL_H = 5;
 const MIN_H = 3;
 
 /**

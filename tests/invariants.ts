@@ -1,6 +1,11 @@
-import { pointKey, type Point, type Rect } from '../src/core/geometry';
+import { pointKey, rectCells, type Point, type Rect } from '../src/core/geometry';
 import { CAVE_MODES, type Door, type Dungeon, type GenerationParams, type Level } from '../src/core/model';
 import { shapeBounds, shapeCells, shapeDoorSlots } from '../src/core/shapes';
+import type { DungeonStack, FrozenContour } from '../src/core/stack';
+import type { StackResult } from '../src/core/stackOps';
+import { contourRect } from '../src/gen/fallback';
+import { contourOf } from '../src/gen/level';
+import { contourHolds, reachableRooms } from '../src/gen/stairPlacement';
 
 const N4: readonly Point[] = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }];
 const N8: readonly Point[] = [...N4, { x: -1, y: -1 }, { x: 1, y: -1 }, { x: -1, y: 1 }, { x: 1, y: 1 }];
@@ -265,10 +270,11 @@ function checkLevel(level: Level, p: GenerationParams, symmetric: boolean, error
   }
   for (const co of level.corridors) if (!usedCorridors.has(co.id)) errors.push(`couloir ${co.id} sans connexion`);
 
-  // Entrée : porte extérieure et bord demandé.
+  // Entrée : porte extérieure et bord demandé. Hors du rez-de-chaussée (spec multi-niveaux §5.1), aucune porte
+  // extérieure : on entre par l'escalier d'arrivée, qui joue le rôle d'entrée.
   const entrance = level.rooms[0];
   const outside = level.doors.filter((dr) => dr.outside);
-  if (outside.length !== 1) errors.push(`${outside.length} portes extérieures`);
+  if (outside.length !== (level.index === 0 ? 1 : 0)) errors.push(`${outside.length} portes extérieures au niveau ${level.index}`);
   for (const dr of level.doors) if (!dr.outside && !dr.passage && !usedDoors.has(dr.id)) errors.push(`porte ${dr.id} sans connexion`);
   const out = outside[0];
   if (entrance && out) {
@@ -386,4 +392,70 @@ function checkTunnelShape(id: number, cells: readonly Point[], errors: string[])
 
 function containsWithin(r: Rect, c: Point, margin: number): boolean {
   return c.x >= r.x - margin && c.x < r.x + r.w + margin && c.y >= r.y - margin && c.y < r.y + r.h + margin;
+}
+
+const inBox = (p: Point, r: Rect) => p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h;
+
+/**
+ * Invariants d'une pile générée (spec multi-niveaux §12), en plus de `checkInvariants` sur chaque niveau : un
+ * escalier et un seul entre deux voisins ; chaque zone d'escalier couverte par le sol d'une seule salle accessible,
+ * sur ses deux niveaux (mêmes zones : un seul `Stairway`) ; pas de porte extérieure hors du rez-de-chaussée ; chaque
+ * niveau dans son contour figé, un étage dans celui du dessous (dans le sol de ses bandes pour un bâtiment) ; une cage `stairs` porte un escalier, sauf sur un
+ * rez-de-chaussée non régénéré depuis l'ajout de son premier voisin (sans contour enregistré) ; une zone gardée
+ * d'escalier retiré (`LevelSpec.kept`) compte comme un escalier.
+ */
+export function checkStackInvariants(stack: DungeonStack, gen: StackResult): string[] {
+  const errors: string[] = [];
+  const contours = new Map<number, FrozenContour>();
+  for (const spec of stack.levels) {
+    const d = gen.levels.get(spec.floor);
+    if (!d) { errors.push(`niveau ${spec.floor} absent`); continue; }
+    contours.set(spec.floor, spec.contour ?? contourOf(d));
+  }
+  const floors = stack.levels.map((l) => l.floor);
+  for (let i = 0; i + 1 < floors.length; i++) {
+    const n = gen.stairways.filter((s) => s.upper === floors[i] && s.lower === floors[i + 1]).length;
+    if (n !== 1) errors.push(`${n} escaliers entre ${floors[i]} et ${floors[i + 1]}`);
+  }
+  for (const spec of stack.levels) {
+    const d = gen.levels.get(spec.floor);
+    const lv = d?.levels[0];
+    if (!d || !lv) continue;
+    const tag = `niveau ${spec.floor}`;
+    if (lv.index !== spec.floor) errors.push(`${tag} : index ${lv.index}`);
+    for (const e of checkInvariants(d, d.params)) errors.push(`${tag} : ${e}`);
+    if (spec.floor !== 0 && lv.doors.some((dr) => dr.outside)) errors.push(`${tag} : porte extérieure`);
+    const cells = [...lv.rooms.flatMap((r) => shapeCells(r.shape)), ...lv.corridors.flatMap((c) => c.cells)];
+    if (spec.contour) {
+      const box = contourRect(spec.contour);
+      if (cells.some((c) => !inBox(c, box))) errors.push(`${tag} : sol hors de son contour`);
+    }
+    const below = contours.get(spec.floor - 1);
+    if (spec.floor > 0 && below) {
+      // bâtiment : dans le sol de ses bandes (son emprise) ; zone : dans son rectangle
+      const box = contourRect(below);
+      const held = (c: Point) => (below.kind === 'bands' ? contourHolds(below, { ...c, w: 1, h: 1 }) : inBox(c, box));
+      if (cells.some((c) => !held(c))) errors.push(`${tag} : sol hors du contour du dessous`);
+    }
+    const reach = reachableRooms(lv);
+    const mine = gen.stairways.filter((s) => s.upper === spec.floor || s.lower === spec.floor);
+    for (const s of mine) {
+      for (const z of s.at) {
+        const zc = rectCells(z);
+        const room = lv.rooms.find((r) => { const own = new Set(shapeCells(r.shape).map(pointKey)); return zc.every((c) => own.has(pointKey(c))); });
+        if (!room) errors.push(`${tag} : zone ${s.id} (${z.x},${z.y}) hors du sol d'une salle`);
+        else if (!reach.has(room.id)) errors.push(`${tag} : zone ${s.id} dans la salle inaccessible ${room.id}`);
+      }
+    }
+    const regenerated = spec.floor !== 0 || spec.contour !== undefined;
+    if (regenerated && stack.levels.length > 1) {
+      for (const r of lv.rooms.filter((x) => x.stairs)) {
+        const b = shapeBounds(r.shape);
+        const zones = [...mine.flatMap((s) => s.at), ...(spec.kept ?? []).flatMap((g) => g.at)];
+        const hit = zones.some((z) => z.x < b.x + b.w && b.x < z.x + z.w && z.y < b.y + b.h && b.y < z.y + z.h);
+        if (!hit) errors.push(`${tag} : cage ${r.id} sans escalier`);
+      }
+    }
+  }
+  return errors;
 }

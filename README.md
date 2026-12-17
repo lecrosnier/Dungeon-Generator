@@ -92,9 +92,40 @@ Trois volets repliés gardent le panneau léger :
 
 Les réglages sans effet dans le mode courant sont masqués.
 
+### Plusieurs niveaux
+
+Un donjon peut compter jusqu'à cinq niveaux : le rez-de-chaussée, des étages au-dessus et des sous-sols en dessous.
+
+![Trois niveaux, le rez-de-chaussée et ses deux escaliers](docs/images/niveaux.png)
+
+- **Ajouter un niveau** : les boutons **+ étage** et **+ sous-sol**, au-dessus de l'aperçu, en ajoutent un en haut ou en bas de la pile. Le nouveau niveau reprend le lieu et l'état de son voisin ; un étage compte 60 % de ses salles (4 au moins), un sous-sol autant. Les niveaux existants ne bougent pas.
+- **Changer de niveau** : un clic sur un onglet affiche ce niveau.
+- **Retirer un niveau** : la croix de l'onglet. Seuls le niveau le plus haut et le plus bas se retirent ; le rez-de-chaussée reste toujours.
+
+**Chaque niveau a ses propres réglages.** Le panneau, les volets **Plan** et **Portes** et les retouches à la souris s'appliquent au niveau affiché. Quelques réglages dépendent du niveau :
+
+- **Entrée** n'existe qu'au rez-de-chaussée, seul niveau avec une porte vers l'extérieur ;
+- **Environnement** est masqué sur un sous-sol ;
+- un étage n'est jamais en grottes : les formes Grottes, Caverne et Mixte n'y sont pas proposées ;
+- au-dessus d'un niveau symétrique, la case **Symétrique** est cochée et verrouillée ;
+- l'emprise du bâtiment est fixée dès qu'il y a deux niveaux, pour que les plans se superposent.
+
+**⟲ Autre tirage ou Nouveau donjon.** **⟲ Autre tirage** relance seulement le niveau affiché, avec une nouvelle seed, et n'efface que ses retouches. **Nouveau donjon**, sous la seed, relance tout : chaque niveau, les contours et les escaliers. Le bouton **◀** revient sur l'un comme sur l'autre, ainsi que sur l'ajout ou le retrait d'un niveau (20 états en mémoire).
+
+**Escaliers.** Deux niveaux voisins sont reliés par un escalier, à la même place sur les deux plans. Chaque escalier porte une lettre, de haut en bas : **A▼** sur le niveau du haut, **A▲** sur celui du bas. Un clic sur l'escalier affiche le niveau où il mène. Sa forme suit le niveau du haut : escalier droit dans une cage dans un plan symétrique (vers un étage, de préférence un escalier d'honneur : deux cages en miroir), escalier droit dans une salle d'un plan taillé non symétrique, colimaçon dans une tour de sorcier, échelle dans un repaire gobelin ou un lieu à l'abandon, puits dans les grottes et la caverne, rampe dans une mine.
+
+**Exports.** Tous les exports couvrent tous les niveaux, du plus haut au plus bas, et le pied de chaque page porte le nom du niveau :
+
+- **Plan MJ** : une page de plan par niveau, puis une légende par niveau avec les fonctions des salles et les escaliers (« A▼ vers Rez-de-chaussée ») ;
+- **Grand format en tuiles** : les tuiles de chaque niveau à la suite, chacun avec son plan d'assemblage ;
+- **Une salle par page** : le titre porte le niveau, par exemple « Sous-sol 1 — 3. Caserne » ;
+- **Image pour VTT** et **Plan vectoriel** : un fichier par niveau (`…-etage-1.png`, `…-rez-de-chaussee.png`…), tous de la même taille et avec la même origine, pour se superposer exactement dans une table virtuelle. Le navigateur peut demander l'autorisation de télécharger plusieurs fichiers.
+
+Avec un seul niveau, rien ne change : même plan, mêmes exports, même adresse.
+
 ### Partager un donjon
 
-L'adresse de la page contient tout : seed, réglages, ambiance et retouches. Copiez-la pour retrouver ou partager exactement le même plan.
+L'adresse de la page contient tout : seed, réglages, ambiance et retouches, de chaque niveau. Copiez-la pour retrouver ou partager exactement le même plan.
 
 ### Exporter pour la table
 
@@ -165,6 +196,19 @@ L'interface met l'adresse à jour à chaque changement. Les paramètres absents 
 | `v` | version du générateur (avertissement si elle diffère) | courante |
 
 Exemple : `?seed=ossuaire&rooms=14&shapes=varied&sym=1&emp=croix&th=crypt&et=webs`
+
+**Plusieurs niveaux.** Un donjon à un seul niveau garde exactement l'adresse ci-dessus. Avec plusieurs niveaux, les paramètres sans préfixe décrivent le rez-de-chaussée et les réglages de dessin communs à tous (`style`, `grid`, `gline`, `rock`, `zb`), et s'ajoutent :
+
+| Paramètre | Valeurs | Défaut |
+|---|---|---|
+| `nv` | niveaux présents, du plus haut au plus bas : `1,0,-1` (de 1 à 5 niveaux, le `0` toujours présent) | `0` |
+| `lv` | niveau affiché à l'ouverture : `1`, `-1`… | `0` |
+| `e1.…`, `s1.…` | réglages de l'étage 1, du sous-sol 1… : mêmes clés que ci-dessus (génération, `th`, `et`, `dec`, `env`, `pil`, `dk`, `fn`), précédées de la marque du niveau : `s1.rooms=14`, `e2.th=wizard` | ceux par défaut ; seed : celle du rez-de-chaussée suivie de la marque (`ossuaire-s1`) |
+| `ct`, `e1.ct`… | contour figé d'un niveau : bandes d'un bâtiment symétrique `b:<côté>:<x>,<y>:<haut>x<demi-largeur>[x<cour>],…`, ou zone `z:<x>,<y>,<largeur>,<hauteur>` | aucun |
+| `st` | escaliers, séparés par `;` : `<lettre>:<niveau du haut>:<niveau du bas>:<zone>[/<zone>][:<marques>]`, zone `x,y,largeur,hauteur` ; marques `p` (posé dans un plan existant) et `s` (colimaçon) | aucun |
+| `kz`, `e1.kz`… | zones gardées d'escaliers retirés, un groupe par escalier séparé par `;`, zones séparées par `/`, `:s` pour un colimaçon | aucune |
+
+Exemple : `?seed=donjon9&rooms=14&sym=1&th=castle&nv=0,-1&s1.rooms=14&s1.sym=1&s1.th=castle&s1.ct=b:s:-3,0:8x16,16x16x6&st=A:0:-1:1,10,3,3:p&lv=-1`
 
 </details>
 

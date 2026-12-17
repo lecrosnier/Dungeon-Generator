@@ -168,7 +168,9 @@ const rectCellsOf = (r: Rect): Point[] => {
 
 /**
  * Placeur d'une salle : cases libres, allée de circulation, densité. `occupied` : cases déjà prises par
- * d'autres objets (gravats posés après le décor), traitées comme des objets déjà posés.
+ * d'autres objets (gravats posés après le décor), traitées comme des objets déjà posés. `keepFree` : cases
+ * interdites aux objets dans tous les cas, repli compris, mais praticables (zones d'escalier et leurs abords,
+ * numéro déplacé ; spec multi-niveaux §7).
  */
 export class RoomPlacer {
   readonly out: PlacedProp[] = [];
@@ -197,6 +199,7 @@ export class RoomPlacer {
     pillars: boolean,
     water: ReadonlySet<string>,
     occupied: ReadonlySet<string> = new Set(),
+    keepFree: ReadonlySet<string> = new Set(),
   ) {
     this.cells = shapeCells(room.shape);
     this.bounds = shapeBounds(room.shape);
@@ -222,7 +225,7 @@ export class RoomPlacer {
       }
       const dry = new Set<string>(), wet = new Set<string>();
       for (const k of this.full) {
-        if (blocked.has(k) || pillarCells.has(k)) continue;
+        if (blocked.has(k) || pillarCells.has(k) || keepFree.has(k)) continue;
         (water.has(k) ? wet : dry).add(k);
       }
       return { dry, wet };
@@ -535,7 +538,8 @@ export function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allow
  * murs. Si la recette n'a rien posé, ses éléments sont réessayés un par un sans limite de densité jusqu'à en
  * poser un. Une empreinte qui ne tient pas est remplacée par sa variante `smaller`, sinon omise. `partial` :
  * cases partielles du niveau (`buildGeometry(level).partialCells`), à passer si on les a déjà ; calculées sinon.
- * `state` : modificateurs de l'état (`stateRecipe`) ; non défini, la recette est posée telle quelle.
+ * `state` : modificateurs de l'état (`stateRecipe`) ; non défini, la recette est posée telle quelle. `keepFree` :
+ * cases laissées libres en plus (zones d'escalier et leurs abords, voir `RoomPlacer`).
  */
 export function placeDecor(
   level: Level,
@@ -546,6 +550,7 @@ export function placeDecor(
   seed: string,
   partial?: ReadonlySet<string>,
   state?: StateId,
+  keepFree?: ReadonlySet<string>,
 ): PlacedProp[] {
   const decor = new Rng(seed).fork('decor');
   let owners: Map<string, number> | null = null;
@@ -556,7 +561,7 @@ export function placeDecor(
     partial ??= new Set(buildGeometry(level).partialCells.map(pointKey));
     owners ??= floorOwners(level);
     const rng = decor.fork(`room-${room.id}`);
-    const placer = new RoomPlacer(level, room, rng, partial, owners, pillarRooms.includes(room.id), water);
+    const placer = new RoomPlacer(level, room, rng, partial, owners, pillarRooms.includes(room.id), water, undefined, keepFree);
     const dense = () => placer.covered >= DECOR_DENSITY * placer.freeCount;
     // très grandes salles : facteur de taille ; k = 1 sous 80 cases libres, sans aucun tirage de plus
     const k = Math.max(1, Math.floor(placer.freeCount / CELLS_PER_FACTOR));

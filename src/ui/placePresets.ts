@@ -1,4 +1,4 @@
-import type { GenerationParams } from '../core/model';
+import { CAVE_MODES, type GenerationParams } from '../core/model';
 import type { ThemeId } from '../decor/ids';
 
 /** Les sept réglages de forme du plan qu'un lieu écrase (spec refonte UI §5). */
@@ -25,6 +25,28 @@ export const PLACE_PLAN_PRESETS: Record<ThemeId, PlanPreset> = {
   cave: preset({ roomShapes: 'cavern' }),
 };
 
-export function applyPlacePreset(params: GenerationParams, theme: ThemeId | 'none'): GenerationParams {
-  return theme === 'none' ? params : { ...params, ...PLACE_PLAN_PRESETS[theme] };
+/**
+ * Niveau réglé par le panneau (spec multi-niveaux §6.3, §10) : étage relatif, case Symétrique verrouillée (étage
+ * au-dessus d'un niveau symétrique), contour figé (menu Emprise masqué), plusieurs niveaux.
+ */
+export interface PanelLevel {
+  floor: number;
+  symmetricLocked: boolean;
+  contourFrozen: boolean;
+  multiLevel: boolean;
+}
+
+/** Rez-de-chaussée d'un donjon à un seul niveau : aucune règle de niveau. */
+export const SINGLE_LEVEL: PanelLevel = { floor: 0, symmetricLocked: false, contourFrozen: false, multiLevel: false };
+
+/** Réglages ramenés aux règles du niveau : un étage n'est jamais en grottes (→ Variées) ; Symétrique verrouillée reste cochée. */
+export function levelParams(params: GenerationParams, level: PanelLevel): GenerationParams {
+  const cave = level.floor > 0 && CAVE_MODES.has(params.roomShapes);
+  const sym = level.symmetricLocked && !params.symmetric;
+  if (!cave && !sym) return params;
+  return { ...params, ...(cave ? { roomShapes: 'varied' as const } : {}), ...(sym ? { symmetric: true } : {}) };
+}
+
+export function applyPlacePreset(params: GenerationParams, theme: ThemeId | 'none', level: PanelLevel = SINGLE_LEVEL): GenerationParams {
+  return theme === 'none' ? params : levelParams({ ...params, ...PLACE_PLAN_PRESETS[theme] }, level);
 }

@@ -1,5 +1,5 @@
 import type { ExportContext } from '../export/pdf';
-import { PAPERS, exportFileName, type PaperId } from '../export/pages';
+import { PAPERS, exportFileName, levelFileNames, type PaperId } from '../export/pages';
 import { t, type MessageKey } from '../i18n';
 import {
   EXPORT_KINDS, exportErrorMessage, normalizeExport, numberField, visibleExportFields, type ExportSettings,
@@ -21,7 +21,7 @@ function select(keys: readonly string[], prefix: string): HTMLSelectElement {
   return s;
 }
 
-/** Monte le contenu du volet « Export » dans `root` (le titre est celui du volet) ; `getContext` donne le niveau courant (le plan déjà généré, jamais régénéré ici). */
+/** Monte le contenu du volet « Export » dans `root` (le titre est celui du volet) ; `getContext` donne le donjon courant, tous ses niveaux (les plans déjà générés, jamais régénérés ici). */
 export function mountExportPanel(root: HTMLElement, getContext: () => ExportContext | null): void {
   const kind = select(EXPORT_KINDS, 'option.export.');
   const paper = select(Object.keys(PAPERS), 'option.paper.');
@@ -75,14 +75,16 @@ export function mountExportPanel(root: HTMLElement, getContext: () => ExportCont
     button.disabled = true;
     status.textContent = '';
     try {
-      const { downloadBlob } = await import('../export/download');
-      const seed = ctx.params.seed;
+      const { downloadBlob, downloadBlobs } = await import('../export/download');
+      // nom des fichiers : seed du rez-de-chaussée (celle du lien)
+      const seed = (ctx.levels.find((l) => l.floor === 0) ?? ctx.levels[0]!).params.seed;
+      // images et plans vectoriels : un fichier par niveau, téléchargés l'un après l'autre
       if (s.kind === 'vtt') {
         const { exportPng } = await import('../export/png');
-        downloadBlob(await exportPng(ctx, { pxPerCell: s.pxPerCell, grid: s.pngGrid }), exportFileName(seed, 'vtt', 'png'));
+        await downloadBlobs(levelFileNames(await exportPng(ctx, { pxPerCell: s.pxPerCell, grid: s.pngGrid }), seed, 'vtt', 'png'));
       } else if (s.kind === 'plan') {
         const { exportSvg } = await import('../export/svgFile');
-        downloadBlob(exportSvg(ctx), exportFileName(seed, 'plan', 'svg'));
+        await downloadBlobs(levelFileNames(exportSvg(ctx), seed, 'plan', 'svg'));
       } else {
         const { exportPdf } = await import('../export/pdf');
         const blob = await exportPdf(s.kind, ctx, { paper: s.paper, cellMm: s.cellMm, maskRooms: s.maskRooms }, (done, total) => {

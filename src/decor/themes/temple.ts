@@ -3,6 +3,7 @@ import type { Theme } from '../types';
 export const temple: Theme = {
   id: 'temple',
   floodCorridors: false,
+  stairFunctions: ['sanctuary', 'sacristy'],
   functions: [
     { id: 'narthex', place: ['E'], repeat: false, recipe: [
       { prop: 'statue', rule: 'wall', count: [2, 4] },

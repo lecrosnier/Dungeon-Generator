@@ -10,7 +10,11 @@ export class FloorMap {
   readonly bounds: Rect;
   private cells: Uint8Array;
 
-  constructor(bounds: Rect, cells?: Uint8Array) {
+  /**
+   * `floorIn` : rectangles hors desquels aucun sol ne se pose (emprise d'un bâtiment) ; les portes, elles, peuvent
+   * tomber entre deux (mur entre deux bandes). Absent : toute la carte.
+   */
+  constructor(bounds: Rect, cells?: Uint8Array, private readonly floorIn?: readonly Rect[]) {
     this.bounds = bounds;
     this.cells = cells ?? new Uint8Array(bounds.w * bounds.h);
   }
@@ -59,6 +63,7 @@ export class FloorMap {
     for (const p of floor) {
       if (p.x < b.x + 1 || p.y < b.y + 1 || p.x > b.x + b.w - 2 || p.y > b.y + b.h - 2) return false;
       if (this.get(p.x, p.y) !== EMPTY) return false;
+      if (this.floorIn && !this.floorIn.some((r) => p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h)) return false;
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
           if ((dx !== 0 || dy !== 0) && this.get(p.x + dx, p.y + dy) === FLOOR) return false;
@@ -80,6 +85,6 @@ export class FloorMap {
   }
 
   clone(): FloorMap {
-    return new FloorMap(this.bounds, this.cells.slice());
+    return new FloorMap(this.bounds, this.cells.slice(), this.floorIn);
   }
 }

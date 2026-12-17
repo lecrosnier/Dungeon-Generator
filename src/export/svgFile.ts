@@ -1,8 +1,8 @@
-import { renderLevel } from '../render/svg';
+import { commonFrame, levelImageSvg, type LevelFile } from './levels';
 import type { ExportContext } from './pdf';
 
-/** SVG du cadre complet, 100 px par case, police des numéros embarquée. */
-export function exportSvg(ctx: ExportContext): Blob {
-  const svg = renderLevel(ctx.level, ctx.params.seed, ctx.render, { pxPerCell: 100, embedFont: true, retouches: ctx.retouches });
-  return new Blob([svg], { type: 'image/svg+xml' });
+/** Un SVG par niveau, du plus haut au plus bas, 100 px par case, police embarquée, tous sur le cadre commun. */
+export function exportSvg(ctx: ExportContext): LevelFile[] {
+  const frame = commonFrame(ctx);
+  return ctx.levels.map((e) => ({ floor: e.floor, blob: new Blob([levelImageSvg(e, frame, 100)], { type: 'image/svg+xml' }) }));
 }

@@ -13,7 +13,7 @@ import { normalizeRender } from '../src/render/options';
 import { renderLevel } from '../src/render/svg';
 import { computeView, planKey } from '../src/ui/app';
 import { roomHasPillars } from '../src/render/parts/pillars';
-import { levelOf } from './helpers';
+import { levelOf, singleExport } from './helpers';
 import { buildGeometry } from '../src/render/geometry';
 import { decorLayout } from '../src/render/parts/decor';
 import { shapeCells } from '../src/core/shapes';
@@ -155,10 +155,10 @@ test('export SVG : contient les piliers', async () => {
   const lv = generate(params).levels[0]!;
   const room = lv.rooms.find(canHavePillars)!;
   const render = normalizeRender({ style: 'blueprint' });
-  const text = await exportSvg({ level: lv, params, render, retouches: retouches([room.id]) }).text();
+  const text = await exportSvg(singleExport(lv, params, render, retouches([room.id])))[0]!.blob.text();
   expect(text).toContain('class="pillars"');
   expect(text).toContain('fill="#1b3f7a"');
-  const none = await exportSvg({ level: lv, params, render, retouches: NO_RETOUCHES }).text();
+  const none = await exportSvg(singleExport(lv, params, render, NO_RETOUCHES))[0]!.blob.text();
   expect(none).not.toContain('class="pillars"');
 });
 

@@ -22,9 +22,12 @@ const BLUE_HATCH = 0.05;
  * géométrie (`buildGeometry`). Page de salle masquée (`floorFilter`) : rien, la page ne montre que le sol de la
  * salle. Chaque vide est un `<g class="feature <kind>" data-rect="x y w h">`. Puis l'escalier de chaque cage
  * (`Room.stairs`, spec §6 bis) : `<g class="stairs" data-room="n" data-rect="x y w h">`, dessiné aussi sur la page
- * de sa salle.
+ * de sa salle. Les cages `stairCages` (zones d'un escalier entre niveaux) n'ont pas cet escalier : le leur est
+ * dessiné à part (`stairsSvg`).
  */
-export function featuresSvg(level: Level, palette: StylePalette, style: RenderStyle, floorFilter?: ReadonlySet<string>): string {
+export function featuresSvg(
+  level: Level, palette: StylePalette, style: RenderStyle, floorFilter?: ReadonlySet<string>, stairCages?: ReadonlySet<number>,
+): string {
   let out = '';
   if (!floorFilter) {
     for (const { kind, rect } of level.features ?? []) {
@@ -33,7 +36,7 @@ export function featuresSvg(level: Level, palette: StylePalette, style: RenderSt
     }
   }
   for (const room of level.rooms) {
-    if (!room.stairs) continue;
+    if (!room.stairs || stairCages?.has(room.id)) continue;
     const r = room.shape.rect;
     if (floorFilter && !rectCells(r).every((c) => floorFilter.has(`${c.x},${c.y}`))) continue;
     out += `<g class="stairs" data-room="${room.id}" data-rect="${r.x} ${r.y} ${r.w} ${r.h}">${stairsSvg(r, level.bounds, palette, style)}</g>`;

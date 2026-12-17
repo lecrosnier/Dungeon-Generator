@@ -1,11 +1,11 @@
-import type { Point, Rect } from '../../core/geometry';
+import type { Point, Rect, Side } from '../../core/geometry';
 import type { GenerationParams } from '../../core/model';
 import type { Rng } from '../../core/rng';
 import { shapeCells } from '../../core/shapes';
 import { FloorMap } from '../floormap';
 import type { Draft, DraftConnection, DraftDoor, DraftRoom } from '../layout';
 import { axisShape, drawAxisShapes, hallFits, middleFits, shapeFits, steerBands, type AxisShapes } from './axis';
-import { cutHalf, cutOnce, MIN_SIDE, type Region, type Work } from './cut';
+import { cutHalf, cutOnce, ImposedError, MIN_SIDE, type Region, type Work } from './cut';
 import { doorGraph, isSmall, placeDoors, reach, type Part } from './doors';
 import { bandRects, MIN_COURT, MIN_HW, pickFootprint, resolveFootprint, sidePieces, type Band } from './footprint';
 import { entranceSide, orientDraft } from './orient';
@@ -23,6 +23,8 @@ const HALL_FULL_BELOW = 6;
 const MAX_VOIDS = 3;
 const PIECES_PER_VOID = 3;
 const VOID_KINDS = ['secret', 'stairwell', 'solid', 'empty'] as const;
+/** Donjon à plusieurs niveaux : aucune cage d'escalier ne mène nulle part (spec multi-niveaux §6.1). */
+const VOID_KINDS_MULTI = ['secret', 'solid', 'empty'] as const;
 /** Découpes essayées (flux distincts) avant de relâcher les règles de portes. */
 const CUT_TRIES = 6;
 /** Dernières découpes : rotondes et octogones de l'axe redeviennent rectangulaires (plus d'emplacements de porte). */
@@ -36,7 +38,27 @@ export interface ImposedFootprint {
    * restes trop minces autour d'elles sont des massifs.
    */
   stairwells?: Rect[];
+  /**
+   * Faux : seules les cages données sont des cages, le reflet d'une cage seule est une pièce ordinaire (escaliers
+   * entre niveaux, spec multi-niveaux §6.1 ; l'escalier d'honneur donne ses deux zones). Vrai par défaut.
+   */
+  mirrorStairwell?: boolean;
+  /**
+   * Cage d'arrivée (l'une des `stairwells`) d'un niveau hors du rez-de-chaussée : salle d'entrée du niveau. Si elle
+   * borde la galerie d'axe, la largeur de la galerie est choisie pour la toucher et la cage y est ouverte en premier
+   * (si une porte y passe) ; sinon elle est ouverte depuis une pièce voisine, comme toute cage.
+   */
+  arrival?: Rect;
+  /** Faux : pas de porte extérieure (niveau hors du rez-de-chaussée). Vrai par défaut. */
+  outsideDoor?: boolean;
+  /** Donjon à plusieurs niveaux : les vides tirés ne sont jamais des cages d'escalier. */
+  multi?: boolean;
+  /** Bord d'entrée imposé ; sinon tiré d'après `params.entrance`. */
+  side?: Side;
 }
+
+/** Options de construction d'un plan, hors emprise. */
+type BuildOptions = Omit<ImposedFootprint, 'bands' | 'stairwells' | 'side'>;
 
 /**
  * Bâtiment symétrique (spec §5.1–5.3) : quelques tentatives, emprise agrandie si les pièces manquent, la
@@ -83,11 +105,13 @@ export function growBuilding(rng: Rng, params: GenerationParams, imposed?: Impos
   const picked = axisPlan(rng, params, imposed?.bands ?? pickFootprint(rng.fork('footprint'), params.footprint, params.roomCount), imposed ? 0 : undefined);
   // Cage imposée : pas de pièce d'axe au milieu (elle rétrécirait les ailes où la cage est placée).
   if (stairwells.length) delete picked.shapes.middle;
-  const draft = buildOn(rng, params, picked.bands, stairwells, picked.shapes);
-  return orientDraft(draft, entranceSide(rng.fork('orientation'), params.entrance));
+  const draft = buildOn(rng, params, picked.bands, stairwells, picked.shapes, imposed);
+  return orientDraft(draft, imposed?.side ?? entranceSide(rng.fork('orientation'), params.entrance));
 }
 
-function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], stairwells: readonly Rect[], shapes: AxisShapes): Draft {
+function buildOn(
+  rng: Rng, params: GenerationParams, bands: readonly Band[], stairwells: readonly Rect[], shapes: AxisShapes, opts: BuildOptions = {},
+): Draft {
   if (bands.length < 2) throw new Error('growBuilding: il faut au moins deux bandes');
   if (bands.some((b) => b.h < MIN_SIDE) || bands.slice(1).some((b) => b.hw < MIN_HW) || bands[0]!.hw < 1) {
     throw new Error('growBuilding: bande trop petite');
@@ -119,15 +143,29 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
    */
   const courtRect: Rect | undefined = isU ? { x: X - lastBand.court! + 1, y: last.y, w: 2 * lastBand.court! - 1, h: last.h } : undefined;
   const mirror = (r: Rect): Rect => ({ x: 2 * X - (r.x + r.w - 1), y: r.y, w: r.w, h: r.h });
+  const rectKey = (r: Rect) => `${r.x},${r.y},${r.w},${r.h}`;
+  const right = (r: Rect) => r.x + r.w - 1;
 
-  // Cages imposées : ramenées sur la moitié gauche ; leur reflet est une cage aussi.
+  // Cages imposées : ramenées sur la moitié gauche ; leur reflet est une cage aussi, sauf `mirrorStairwell` faux :
+  // le reflet d'une cage donnée seule reste alors une pièce ordinaire (`plain`).
   const holes = new Map<string, Rect>();
+  const given = new Set(stairwells.map(rectKey));
+  const plain = new Set<string>();
   for (const s of stairwells) {
-    if (s.x <= X && s.x + s.w - 1 >= X) throw new Error('growBuilding: cage d\'escalier imposée sur l\'axe (non prise en charge)');
+    if (s.x <= X && right(s) >= X) throw new ImposedError('growBuilding: cage d\'escalier imposée sur l\'axe (non prise en charge)');
     const h = s.x > X ? mirror(s) : s; // une cage et son reflet imposés tous deux : une seule cage à isoler
-    holes.set(`${h.x},${h.y},${h.w},${h.h}`, h);
+    holes.set(rectKey(h), h);
   }
-  const entranceDoor: DraftDoor = { at: { x: X, y: bounds.y + bounds.h - 1 }, orientation: 'h', outside: true };
+  const imposed = new Set([...holes.values()].flatMap((h) => [rectKey(h), rectKey(mirror(h))]));
+  if (opts.mirrorStairwell === false) {
+    for (const h of holes.values()) for (const r of [h, mirror(h)]) if (!given.has(rectKey(r))) plain.add(rectKey(r));
+  }
+  // Cage d'arrivée : sa cage isolée sur la moitié gauche, et la demi-largeur de galerie d'axe qui la toucherait.
+  if (opts.arrival && !given.has(rectKey(opts.arrival))) throw new Error('growBuilding: cage d\'arrivée hors des cages imposées');
+  const arrivalHole = opts.arrival && (opts.arrival.x > X ? mirror(opts.arrival) : opts.arrival);
+  const touching = arrivalHole ? X - 2 - right(arrivalHole) : -1;
+  const entranceDoor: DraftDoor = { at: { x: X, y: bounds.y + bounds.h - 1 }, orientation: 'h' };
+  if (opts.outsideDoor !== false) entranceDoor.outside = true;
   const loops = Math.round(params.loopRate * params.roomCount);
   // Emprise bâtie, cour exclue (au sol extérieur hors du souterrain) : un vide sans explication ne la touche jamais,
   // ni l'extérieur.
@@ -153,8 +191,10 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
     const shaped = k < CUT_TRIES - PLAIN_TRIES;
     // Galerie d'axe : 1 ou 3 cases, continue de la bande sous la grande salle (ou la pièce d'axe) jusqu'au mur
     // d'entrée (en U : jusqu'au mur nord de la cour, s'il y a des bandes entre la grande salle et la cour).
-    const wide = galleryBands.every((b) => b.hw >= MIN_HW + 1);
-    const g = wide && cut.chance(WIDE_GALLERY_PROBABILITY) ? 1 : 0;
+    // Une cage imposée contre la galerie d'axe d'une case l'interdit à 3 cases ; la cage d'arrivée qui la borde la
+    // fixe (spec multi-niveaux §6.1 : la galerie d'axe part de l'escalier d'arrivée).
+    const wide = galleryBands.every((b) => b.hw >= MIN_HW + 1) && [...holes.values()].every((h) => right(h) <= X - 3);
+    const g = touching === 0 || (touching === 1 && wide) ? touching : wide && cut.chance(WIDE_GALLERY_PROBABILITY) ? 1 : 0;
     // Grande salle : carrée si sa forme le demande ; sinon toute la bande du fond si elle est étroite ou si les
     // ailes du corps suffisent déjà.
     const hallHw = hallHalf ?? (hw0 < HALL_FULL_BELOW || body.length >= target
@@ -173,7 +213,7 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
     });
     for (const h of holes.values()) {
       if (!regions.some((reg) => h.x >= reg.rect.x && h.y >= reg.rect.y && h.x + h.w <= reg.rect.x + reg.rect.w && h.y + h.h <= reg.rect.y + reg.rect.h)) {
-        throw new Error('growBuilding: cage d\'escalier imposée hors des ailes');
+        throw new ImposedError('growBuilding: cage d\'escalier imposée hors des ailes');
       }
     }
     const half = cutHalf(cut, regions, target, [...holes.values()]);
@@ -205,9 +245,10 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
       return parts;
     };
     const fixed = mid || (courtRect && rects[firstGallery]!.y < last.y) ? 3 : 2;
-    drawVoids(rng.fork(label('voids')), cut, half, assemble, X, entranceDoor.at, target, fixed, onPerimeter);
+    drawVoids(rng.fork(label('voids')), cut, half, assemble, X, entranceDoor.at, target, fixed, onPerimeter, opts.multi === true);
     const parts = assemble();
-    const doors = placeDoors(rng.fork(label('doors')), parts, X, entranceDoor.at, loops, k === CUT_TRIES - 1);
+    const first = arrivalHole ? parts.findIndex((p) => p.stairs && rectKey(p.rect) === rectKey(arrivalHole)) : -1;
+    const doors = placeDoors(rng.fork(label('doors')), parts, X, entranceDoor.at, loops, k === CUT_TRIES - 1, first < 0 ? undefined : first);
     return doors && { parts, doors };
   };
   let made: ReturnType<typeof plan> = null;
@@ -215,29 +256,34 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
   const { parts, doors } = made!;
 
   // Salles du plan : morceaux atteints (un morceau isolé par une cage imposée devient un vide). Une cage imposée
-  // inaccessible serait un point d'ancrage perdu : erreur.
+  // (ou son reflet) inaccessible ferait perdre un escalier : `ImposedError`, la tentative échoue. L'entrée (clé 0)
+  // est la galerie d'axe ou la cour, ou la cage d'arrivée (`opts.arrival`), quelle que soit la pièce qui l'ouvre.
+  const entry = opts.arrival ? parts.findIndex((p) => p.stairs && rectKey(p.rect) === rectKey(opts.arrival!)) : 0;
+  if (entry < 0) throw new Error('growBuilding: cage d\'arrivée introuvable');
+  const order = [entry, ...[...parts.keys()].filter((i) => i !== entry)];
   const keyOf = new Map<number, number>();
   const rooms: DraftRoom[] = [];
-  parts.forEach((p, i) => {
-    if (p.kind === 'void') return;
+  for (const i of order) {
+    const p = parts[i]!;
+    if (p.kind === 'void') continue;
     if (!doors.reached.has(i)) {
-      if (p.stairs && stairwells.length) throw new Error('growBuilding: cage d\'escalier imposée inaccessible');
-      return;
+      if (p.stairs && imposed.has(rectKey(p.rect))) throw new ImposedError('growBuilding: cage d\'escalier imposée inaccessible');
+      continue;
     }
     keyOf.set(i, rooms.length);
-    const room: DraftRoom = { key: rooms.length, shape: axisShape(p.shape, p.rect), isEntrance: i === 0 };
+    const room: DraftRoom = { key: rooms.length, shape: axisShape(p.shape, p.rect), isEntrance: i === entry };
     if (p.kind === 'gallery') room.gallery = true;
     if (p.kind === 'court') room.court = true;
-    if (p.stairs) room.stairs = true;
+    if (p.stairs && !plain.has(rectKey(p.rect))) room.stairs = true;
     rooms.push(room);
-  });
+  }
   const connections: DraftConnection[] = doors.links.map((l) => ({
     a: keyOf.get(l.a)!, b: keyOf.get(l.b)!, kind: 'direct', doors: [l.door], isLoop: l.isLoop,
   }));
 
   const map = new FloorMap(bounds);
   for (const r of rooms) map.place(shapeCells(r.shape), []);
-  map.place([], [entranceDoor.at, ...connections.map((c) => c.doors[0]!.at)]);
+  map.place([], [...(entranceDoor.outside ? [entranceDoor.at] : []), ...connections.map((c) => c.doors[0]!.at)]);
 
   // Vides : massifs dessinés (tirés, ou restes trop minces autour d'une cage imposée) ; vides sans explication
   // (`void`) rendus en roche pleine.
@@ -256,6 +302,7 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
     building: {
       axis: X,
       side: 's',
+      bands: bands.map((b) => ({ ...b })),
       footprint,
       voids: parts.filter((p, i) => p.kind === 'void' || !doors.reached.has(i)).map((p) => p.rect),
       empty,
@@ -273,14 +320,14 @@ function buildOn(rng: Rng, params: GenerationParams, bands: readonly Band[], sta
  * contre une galerie si possible. Un vide sans explication ne touche jamais le pourtour (`onPerimeter` : mur
  * extérieur ou cour). Une cage ou un vide sans sol retire une salle du compte : une coupe de plus la rend (la pièce
  * secrète, elle, compte comme salle). `fixed` : nombre de morceaux de l'axe en tête du plan complet (le morceau
- * gauche `i` de `half` y est en `fixed + 2i`).
+ * gauche `i` de `half` y est en `fixed + 2i`). `multi` : donjon à plusieurs niveaux, jamais de cage tirée.
  */
 function drawVoids(
   rng: Rng, cut: Rng, half: Work[], assemble: () => Part[], X: number, entrance: Point, target: number, fixed: number,
-  onPerimeter: (r: Rect) => boolean,
+  onPerimeter: (r: Rect) => boolean, multi: boolean,
 ): void {
   const n = rng.int(0, Math.min(MAX_VOIDS, Math.round(target / PIECES_PER_VOID)));
-  const kinds = Array.from({ length: n }, () => rng.pick(VOID_KINDS));
+  const kinds = Array.from({ length: n }, () => rng.pick(multi ? VOID_KINDS_MULTI : VOID_KINDS));
   for (const kind of kinds) {
     const parts = assemble();
     const g = doorGraph(parts, X, entrance);

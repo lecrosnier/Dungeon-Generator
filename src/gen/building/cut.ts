@@ -11,6 +11,12 @@ const CROSS_PROBABILITY = 0.5;
 /** Préférence pour couper le plus grand côté. */
 const LONG_SIDE_BIAS = 0.75;
 
+/**
+ * Cage d'escalier imposée impossible à tenir dans ce plan (sur l'axe, hors des ailes, chevauchante, inaccessible) :
+ * un échec de tentative, que la génération sous contraintes rattrape (nouvelle tentative, puis secours).
+ */
+export class ImposedError extends Error {}
+
 /** Zone de la moitié gauche à découper : le côté d'une bande, contre la galerie d'axe ou la grande salle. */
 export interface Region {
   rect: Rect;
@@ -102,7 +108,7 @@ function startHalf(regions: readonly Region[], holes: readonly Rect[]): Work[] {
     let rects: { rect: Rect; axisEdge: boolean }[] = [{ rect: reg.rect, axisEdge: true }];
     for (const s of mine) {
       const host = rects.findIndex((x) => contains(x.rect, s));
-      if (host < 0) throw new Error('cutHalf: vides imposés qui se chevauchent');
+      if (host < 0) throw new ImposedError('cutHalf: vides imposés qui se chevauchent');
       const h = rects[host]!;
       const { hole, around } = isolate(h.rect, s);
       rects.splice(host, 1);

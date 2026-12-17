@@ -1,15 +1,15 @@
-import { paramsToQuery } from './core/params';
-import { functionMenu, setFunction } from './decor/names';
-import { cycleDoorRetouche, retouchesToQuery, togglePillars, type Retouches } from './core/retouches';
-import { getTheme } from './decor/themes';
-import { renderToQuery } from './render/options';
-import { roomHasPillars } from './render/parts/pillars';
+import { setFunction } from './decor/names';
+import { cycleDoorRetouche, type Retouches } from './core/retouches';
 import { t } from './i18n';
-import { tryComputeView, type View } from './ui/app';
+import {
+  addLevelQuery, exportContext, functionMenuAt, levelChangeQuery, newDungeonQuery, removeLevelQuery, rerollQuery, retouchesChangeQuery,
+  selectFloorQuery, togglePillarsAt, tryComputeView, type View,
+} from './ui/app';
 import { popDraw, pushDraw, type DrawHistory } from './ui/history';
 import { mountExportPanel } from './ui/exportPanel';
 import { closeFunctionMenu, openFunctionMenu } from './ui/functionMenu';
-import { mountPanel } from './ui/panel';
+import { levelTabs, mountLevelTabs } from './ui/levelTabs';
+import { mountPanel, panelLevel } from './ui/panel';
 import { randomSeed } from './ui/seed';
 import './style.css';
 
@@ -19,7 +19,8 @@ const preview = document.getElementById('preview');
 const panelRoot = document.getElementById('panel');
 const messages = document.getElementById('messages');
 const help = document.getElementById('preview-help');
-if (!preview || !panelRoot || !messages || !help) throw new Error('Conteneurs manquants dans index.html');
+const tabsRoot = document.getElementById('level-tabs');
+if (!preview || !panelRoot || !messages || !help || !tabsRoot) throw new Error('Conteneurs manquants dans index.html');
 help.textContent = t('help.preview');
 const helpBtn = document.getElementById('help-btn');
 if (!helpBtn) throw new Error('Bouton d\'aide manquant dans index.html');
@@ -48,8 +49,21 @@ let current: View | null = null;
 /** Nombre de salles rondes du plan, montré grisé dans le panneau quand « Salles rondes » est en Auto. */
 const roundCount = (v: View): number | null => v.dungeon.levels[0]?.rooms.filter((r) => r.shape.kind === 'round').length ?? null;
 let panel: ReturnType<typeof mountPanel> | null = null;
-// Tirages précédents (refonte UI §6) : seul « Autre tirage » empile ; ◀ dépile.
+// États précédents du donjon entier (spec multi-niveaux §10) : « Autre tirage », « Nouveau donjon », ajout et retrait
+// d'un niveau empilent ; ◀ dépile.
 let draws: DrawHistory = [];
+
+const tabs = mountLevelTabs(tabsRoot, {
+  onSelect(floor) {
+    if (current && floor !== current.floor) showLevel(tryComputeView(selectFloorQuery(current, floor), randomSeed));
+  },
+  onRemove(floor) {
+    if (current) drawn(tryComputeView(removeLevelQuery(current, floor), randomSeed));
+  },
+  onAdd(direction) {
+    if (current) drawn(tryComputeView(addLevelQuery(current, direction), randomSeed));
+  },
+});
 
 function show(result: View | { error: string }): void {
   if ('error' in result) {
@@ -62,31 +76,51 @@ function show(result: View | { error: string }): void {
   history.replaceState(null, '', `?${result.query}`);
   preview!.innerHTML = result.svg;
   showMessages(result.messages);
+  tabs.update(levelTabs(result.stack, result.floor));
   panel?.showRoundCount(roundCount(result));
 }
 
-/** Vue recalculée avec d'autres retouches, sans régénérer (même plan : `computeView` les garde). */
-function showRetouches(view: View, r: Retouches): void {
-  const rq = retouchesToQuery(r);
-  show(tryComputeView(`${paramsToQuery(view.params)}&${renderToQuery(view.render)}${rq ? `&${rq}` : ''}`, randomSeed));
+/** Vue d'un autre niveau ou d'une autre pile : le panneau reprend les réglages du niveau affiché. */
+function showLevel(result: View | { error: string }): void {
+  show(result);
+  if ('error' in result) return;
+  panel?.set(result.params, result.render, panelLevel(result.stack, result.floor));
 }
 
-// Clics dans l'aperçu (§6, §7.3, 3b §7.4) : une porte ou un emplacement de passage change de type (cycle de
-// passage ou de 3a selon `nextKindFor`), une salle taillée gagne ou perd ses piliers ; avec un thème, le numéro
-// d'une salle ouvre le menu de ses fonctions (5a §8).
+/** Nouvel état du donjon (tirage, ajout, retrait) : l'état affiché avant est empilé pour ◀. */
+function drawn(result: View | { error: string }): void {
+  const before = current;
+  showLevel(result);
+  if ('error' in result || !before || result.query === before.query) return;
+  draws = pushDraw(draws, before.query);
+  panel?.setBackEnabled(draws.length > 0);
+}
+
+/** Vue recalculée avec d'autres retouches du niveau affiché, sans régénérer (même plan : `computeView` les garde). */
+function showRetouches(view: View, r: Retouches): void {
+  show(tryComputeView(retouchesChangeQuery(view, r), randomSeed));
+}
+
+// Clics dans l'aperçu (§6, §7.3, 3b §7.4) : un escalier affiche son niveau d'arrivée (multi-niveaux §8) ; une porte ou
+// un emplacement de passage change de type (cycle de passage ou de 3a selon `nextKindFor`), une salle taillée gagne
+// ou perd ses piliers (jamais gagnés dans la salle d'un escalier) ; avec un thème, le numéro d'une salle ouvre le
+// menu de ses fonctions (5a §8).
 preview.addEventListener('click', (e) => {
   const view = current;
   const level = view?.dungeon.levels[0];
-  const target = e.target instanceof Element ? e.target.closest('[data-label-room], [data-door], [data-room]') : null;
+  const target = e.target instanceof Element ? e.target.closest('[data-target-floor], [data-label-room], [data-door], [data-room]') : null;
   if (!view || !level || !target) return;
+  const stairTo = target.getAttribute('data-target-floor');
   const label = target.getAttribute('data-label-room');
   const door = target.getAttribute('data-door');
   const room = target.getAttribute('data-room');
-  const theme = view.render.theme;
+  if (stairTo !== null) {
+    showLevel(tryComputeView(selectFloorQuery(view, Number(stairTo)), randomSeed));
+    return;
+  }
   if (label !== null) {
-    if (theme === 'none') return;
     const roomId = Number(label);
-    const menu = functionMenu(level, getTheme(theme), view.params.seed, view.retouches, roomId);
+    const menu = functionMenuAt(view, roomId);
     if (!menu) return;
     openFunctionMenu(target, menu, (id) => {
       // `current` peut avoir changé entre-temps : le menu se ferme à chaque rendu, donc c'est encore `view`.
@@ -97,7 +131,7 @@ preview.addEventListener('click', (e) => {
   }
   const next = door !== null
     ? cycleDoorRetouche(view.retouches, level, Number(door))
-    : room !== null ? togglePillars(view.retouches, level, Number(room), roomHasPillars) : view.retouches;
+    : room !== null ? togglePillarsAt(view, Number(room)) : view.retouches;
   if (next !== view.retouches) showRetouches(view, next);
 });
 
@@ -106,42 +140,34 @@ show(initial);
 if ('error' in initial) throw new Error(initial.error);
 panel = mountPanel(
   panelRoot,
-  { params: initial.params, render: initial.render },
+  { params: initial.params, render: initial.render, level: panelLevel(initial.stack, initial.floor) },
   (p, r) => {
     // Une seed vide ne peut pas être générée (le champ en tire une au `change`) : on garde le plan précédent.
-    if (p.seed === '') return;
+    if (p.seed === '' || !current) return;
     // Retouches en cours transmises : `computeView` les garde si le plan ne change pas, les vide sinon.
-    const rq = current ? retouchesToQuery(current.retouches) : '';
-    show(tryComputeView(`${paramsToQuery(p)}&${renderToQuery(r)}${rq ? `&${rq}` : ''}`, randomSeed));
+    // Le panneau n'est pas resynchronisé : les règles du niveau affiché ne dépendent pas de ses propres réglages.
+    show(tryComputeView(levelChangeQuery(current, p, r), randomSeed));
   },
   {
     onReroll() {
-      if (!current) return;
-      const before = current;
-      // Nouvelle seed, mêmes réglages et même rendu ; le plan change, donc pas de retouches.
-      const result = tryComputeView(`${paramsToQuery({ ...before.params, seed: randomSeed() })}&${renderToQuery(before.render)}`, randomSeed);
-      show(result);
-      if ('error' in result) return;
-      draws = pushDraw(draws, before.query);
-      panel?.set(result.params, result.render);
-      panel?.setBackEnabled(draws.length > 0);
+      // Nouvelle seed pour le niveau affiché, mêmes réglages et même rendu ; son plan change, donc pas de retouches.
+      if (current) drawn(tryComputeView(rerollQuery(current, randomSeed()), randomSeed));
+    },
+    onNewDungeon() {
+      if (current) drawn(tryComputeView(newDungeonQuery(current, randomSeed()), randomSeed));
     },
     onBack() {
       const popped = popDraw(draws);
       if (!popped) return;
-      // Rouvert comme un lien : retouches du tirage restauré comprises (`fresh`).
+      // Rouvert comme un lien : retouches de l'état restauré comprises (`fresh`).
       const result = tryComputeView(popped.query, randomSeed, { fresh: true });
-      show(result);
+      showLevel(result);
       if ('error' in result) return;
       draws = popped.history;
-      panel?.set(result.params, result.render);
       panel?.setBackEnabled(draws.length > 0);
     },
   },
 );
 panel.showRoundCount(roundCount(initial));
 panel.setBackEnabled(false);
-mountExportPanel(panel.exportRoot, () => {
-  const level = current?.dungeon.levels[0];
-  return current && level ? { level, params: current.params, render: current.render, retouches: current.retouches } : null;
-});
+mountExportPanel(panel.exportRoot, () => (current ? exportContext(current) : null));

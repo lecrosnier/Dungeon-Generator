@@ -3,6 +3,8 @@ import type { Theme } from '../types';
 export const castle: Theme = {
   id: 'castle',
   floodCorridors: false,
+  // spec §6.2 : cuisine, cellier, salle des gardes ; le château n'a ni cuisine ni cellier : la réserve tient lieu de cellier
+  stairFunctions: ['storeroom', 'guard-room'],
   functions: [
     { id: 'guard-room', place: ['E'], repeat: false, recipe: [
       { prop: 'barrel', rule: 'wall', count: [2, 4] },

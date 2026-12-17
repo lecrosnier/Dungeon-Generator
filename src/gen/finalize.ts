@@ -71,10 +71,13 @@ export function finalize(draft: Draft, params: GenerationParams, warnings: Gener
       }
     }
   }
-  // La porte extérieure prend l'identifiant qui suit les portes des connexions.
-  addDoor(draft.entranceDoor);
+  // La porte extérieure prend l'identifiant qui suit les portes des connexions (aucune hors du rez-de-chaussée).
+  if (draft.entranceDoor.outside) addDoor(draft.entranceDoor);
 
   const level: Level = { index: 0, bounds: draft.bounds, rooms, corridors, doors, connections };
   if (draft.features) level.features = draft.features.map((f) => ({ kind: f.kind, rect: { ...f.rect } }));
+  if (draft.building) {
+    level.building = { bands: draft.building.bands.map((b) => ({ ...b })), side: draft.building.side, origin: { x: draft.bounds.x, y: draft.bounds.y } };
+  }
   return { generatorVersion: GENERATOR_VERSION, params, levels: [level], warnings };
 }

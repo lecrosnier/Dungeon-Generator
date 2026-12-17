@@ -13,7 +13,7 @@ const MIN_DISTANCE = 3;
 /** Écart (en cases) au-delà duquel aucun couloir de boucle ne peut relier deux salles. */
 const MAX_GAP = CORRIDOR_LENGTH[1] + 2;
 
-interface LoopPlacement {
+export interface LoopPlacement {
   kind: ConnectionKind;
   doors: DraftDoor[];
   corridor?: Point[];
@@ -130,6 +130,15 @@ function firstPlacement(map: FloorMap, a: RoomGeom, b: RoomGeom, order: readonly
   return null;
 }
 
+/**
+ * Première liaison (directe ou par couloir, dans l'ordre `order`) qui peut relier deux salles posées sur la carte,
+ * sans la poser ; null si elles sont trop loin ou qu'aucune ne se loge.
+ */
+export function linkBetween(map: FloorMap, a: RoomShape, b: RoomShape, order: readonly ConnectionKind[]): LoopPlacement | null {
+  const ga = roomGeom(a), gb = roomGeom(b);
+  return tooFar(ga, gb) ? null : firstPlacement(map, ga, gb, order);
+}
+
 function tooFar(ra: RoomGeom, rb: RoomGeom): boolean {
   const a = ra.bounds, b = rb.bounds;
   const gx = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
@@ -158,7 +167,8 @@ export function addLoops(rng: Rng, draft: Draft, count: number, kinds: KindChoos
     for (let j = i + 1; j < n; j++) {
       const a = geomOf(i);
       const b = geomOf(j);
-      if (tooFar(a, b)) continue;
+      // pièce d'un colimaçon : une seule porte (multi-niveaux §6.1 bis)
+      if (tooFar(a, b) || rooms[i]?.stairs || rooms[j]?.stairs) continue;
       directOk[i * n + j] = firstDirect(map, a, b) !== null;
       corridorOk[i * n + j] = firstCorridor(map, a, b) !== null;
     }

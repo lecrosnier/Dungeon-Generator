@@ -1,4 +1,4 @@
-import type { Side } from '../../core/geometry';
+import { OPPOSITE_SIDE, type Side } from '../../core/geometry';
 import type { Rng } from '../../core/rng';
 import type { Mark } from '../../decor/marks';
 import type { PlacedProp } from '../../decor/place';
@@ -1019,3 +1019,168 @@ export const MARKS: Record<Mark['kind'], (m: Mark, ink: string, paper: string, s
   torch: torchSvg,
   barricade: barricadeMarkSvg,
 };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Escaliers entre niveaux (spec multi-niveaux §7)
+
+/**
+ * Symbole d'une extrémité d'escalier, en cases : rectangle dessiné `(x, y, w, h)` (dans sa zone 3×3), sens de la
+ * marche `dir` (de l'entrée de la volée vers son autre bout : on y va pour changer de niveau), extrémité (`both` :
+ * niveau du milieu d'une tour, traversé par le colimaçon) et palier d'un escalier d'honneur, au bout de la volée
+ * côté entrée (`near`) ou à l'autre bout (`far`).
+ */
+export interface StairDraw {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  dir: Side;
+  end: 'top' | 'bottom' | 'both';
+  landing?: 'near' | 'far';
+}
+
+/** Volée : écart des marches, retrait des limons, longueur du palier, flèche (bouts, pointe, halo). */
+const STEP_GAP = 0.34;
+const STRINGER = 0.08;
+const LANDING = 0.75;
+const STAIR_ARROW_W = 0.26;
+const STAIR_ARROW_L = 0.38;
+const STAIR_HALO = 0.18;
+/** Rampe : écart des hachures de pente, longueurs longue et courte (part de la longueur de la rampe). */
+const HACHURE_GAP = 0.24;
+const HACHURE_LONG = 0.55;
+const HACHURE_SHORT = 0.28;
+
+/** Flèche le long de l'axe de la volée, de `v0` à `v1` (pointe en `v1`), au milieu de la largeur. */
+function runArrow(s: Pen, v0: number, v1: number): void {
+  const u = s.W / 2, k = v1 > v0 ? 1 : -1;
+  const base = v1 - k * STAIR_ARROW_L;
+  const shaft = s.poly([[u, v0], [u, base]], false);
+  const head = s.poly([[u, v1], [u + STAIR_ARROW_W, base], [u - STAIR_ARROW_W, base]]);
+  s.path(shaft + head, `fill="${s.paper}" stroke="${s.paper}" stroke-width="${f(STAIR_HALO)}"`);
+  s.line(shaft, false, `stroke-width="${f(s.sw * 1.6)}"`);
+  s.path(head, `fill="${s.ink}"`);
+}
+
+/**
+ * Volée droite (`ramp` : rampe) dans le repère du crayon : `u` en travers, `v` dans le sens de la marche. En haut
+ * (`top`), la volée s'enfonce : aplats de plus en plus sombres vers son bout ; en bas (`bottom`), elle est coupée par
+ * le plan, trait de coupe en zigzag, marches au-delà omises (sauf vers un palier d'honneur). Rampe : hachures de
+ * pente depuis son bord haut (côté entrée en haut, au bout en bas).
+ */
+function flight(s: Pen, end: StairDraw['end'], landing: StairDraw['landing'], ramp: boolean): void {
+  const W = s.W, H = s.H, m = STRINGER;
+  s.path(s.rectD(0, 0, W, H), 'stroke="none"');
+  const [l0, l1] = landing === 'near' ? [0, LANDING] : landing === 'far' ? [H - LANDING, H] : [0, 0];
+  const [r0, r1] = landing === 'near' ? [LANDING, H] : landing === 'far' ? [0, H - LANDING] : [0, H];
+  const cut = end === 'bottom' && landing === undefined ? r0 + (r1 - r0) * 0.62 : null;
+  if (end === 'top') {
+    // la volée descend vers son bout : trois aplats de plus en plus sombres
+    const len = (r1 - r0) * 0.6;
+    for (let i = 0; i < 3; i++) s.tone(s.rectD(m, r1 - len + (i * len) / 3, W - 2 * m, len / 3), 0.07 * (i + 1));
+  }
+  const stop = cut ?? r1;
+  let d = '';
+  if (ramp) {
+    const high = end === 'bottom' ? r1 : r0, k = end === 'bottom' ? -1 : 1;
+    let i = 0;
+    for (let u = m + HACHURE_GAP / 2; u < W - m; u += HACHURE_GAP, i++) {
+      const len = (r1 - r0) * (i % 2 ? HACHURE_SHORT : HACHURE_LONG);
+      const a = high, b = high + k * len;
+      if (cut !== null && Math.max(a, b) > cut) continue;
+      d += s.poly([[u, a], [u, b]], false);
+    }
+  } else {
+    const n = Math.max(3, Math.round((r1 - r0) / STEP_GAP));
+    for (let i = 1; i < n; i++) {
+      const v = r0 + ((r1 - r0) * i) / n;
+      if (v < stop - 0.05) d += s.poly([[m, v], [W - m, v]], false);
+    }
+  }
+  if (d) s.line(d, !ramp);
+  // limons (bords de la volée) et palier
+  s.line(s.poly([[m, r0], [m, stop]], false) + s.poly([[W - m, r0], [W - m, stop]], false));
+  if (landing) s.line(s.poly([[m, landing === 'near' ? l1 : l0], [W - m, landing === 'near' ? l1 : l0]], false), false, `stroke-width="${f(s.sw * 1.6)}"`);
+  if (cut !== null) {
+    const j = 0.16;
+    s.line(s.poly([[0, cut + 0.18], [W * 0.42, cut + 0.18], [W * 0.47, cut - j], [W * 0.53, cut + j], [W * 0.58, cut - 0.18], [W, cut - 0.18]], false));
+  }
+  const v0 = 0.28, v1 = (cut ?? H) - 0.3;
+  runArrow(s, v0, Math.max(v0 + STAIR_ARROW_L + 0.2, v1));
+}
+
+/** Colimaçon (3×3, rond) : marches rayonnantes autour du noyau, palier en haut ; flèche de la montée (en bas) ou de la descente (en haut). */
+function spiral(s: Pen, end: StairDraw['end']): void {
+  const c = s.W / 2, R = c - 0.12, core = 0.24;
+  s.circle(c, c, R);
+  let d = '';
+  for (let a = -60; a <= 240; a += 25) {
+    const t = (a * Math.PI) / 180;
+    d += s.poly([polar(c, c, core, t), polar(c, c, R, t)], false);
+  }
+  s.line(d, true);
+  s.circle(c, c, core, `fill="${s.ink}"`);
+  if (end === 'both') return;
+  const pts = arcPts(c, c, R * 0.62, (-40 * Math.PI) / 180, (215 * Math.PI) / 180, 14);
+  const run = end === 'bottom' ? pts : [...pts].reverse();
+  const tip = run[run.length - 1]!, prev = run[run.length - 2]!;
+  const a = Math.atan2(tip[1] - prev[1], tip[0] - prev[0]);
+  const head: Pt[] = [polar(tip[0], tip[1], 0.16, a), polar(tip[0], tip[1], 0.4, a + Math.PI * 0.84), polar(tip[0], tip[1], 0.4, a - Math.PI * 0.84)];
+  const shaft = s.poly(run.slice(0, -1), false);
+  s.path(shaft, `fill="none" stroke="${s.paper}" stroke-width="${f(STAIR_HALO * 1.4)}"`);
+  s.path(s.poly(head), `fill="${s.paper}" stroke="${s.paper}" stroke-width="${f(STAIR_HALO)}"`);
+  s.line(shaft, false, `stroke-width="${f(s.sw * 2.2)}"`);
+  s.path(s.poly(head), `fill="${s.ink}"`);
+}
+
+/** Échelle (1×1) : en haut, trappe ouverte (abattant rabattu côté `v < 0`) sur le vide ; en bas, échelle sous la trappe, en pointillés. */
+function ladder(s: Pen, end: StairDraw['end']): void {
+  if (end === 'bottom') {
+    s.path(s.rectD(0.06, 0.06, 0.88, 0.88), `fill="none" stroke-dasharray="0.12 0.08" ${s.thin()}`);
+  } else {
+    const lid = s.rectD(0.12, -0.74, 0.76, 0.7);
+    s.path(lid);
+    s.line(s.poly([[0.37, -0.7], [0.37, -0.08]], false) + s.poly([[0.63, -0.7], [0.63, -0.08]], false), true);
+    s.path(s.rectD(0.1, 0.06, 0.8, 0.84), `stroke-width="${f(s.sw * 1.5)}"`);
+    s.tone(s.rectD(0.1, 0.06, 0.8, 0.84), 0.4);
+  }
+  const w = `stroke-width="${f(s.sw * 1.4)}"`;
+  s.line(s.poly([[0.32, 0.1], [0.32, 0.9]], false) + s.poly([[0.68, 0.1], [0.68, 0.9]], false), false, w);
+  s.line([0.3, 0.5, 0.7].map((v) => s.poly([[0.32, v], [0.68, v]], false)).join(''), false, w);
+}
+
+/** Puits (2×2) : en haut, gouffre et corde attachée à un piquet au bord ; en bas, éboulis au pied, bout de corde, bord du trou en pointillés. */
+function shaft(s: Pen, end: StairDraw['end']): void {
+  const n = CHASM_R.length;
+  const rim = CHASM_R.map((r, i): Pt => polar(1, 1, r * 1.1, (i / n) * 2 * Math.PI));
+  if (end === 'bottom') {
+    s.path(s.blobD(rim), `fill="none" stroke-dasharray="0.14 0.1" ${s.thin()}`);
+    for (const stone of RUBBLE_STONES) {
+      const d = s.poly(stone.map(([u, v]): Pt => [0.45 + u * 1.1, 0.5 + v * 1.1]));
+      s.path(d);
+      s.tone(d, 0.2);
+    }
+    s.line(s.poly([[1.25, 0.25], [1.32, 0.5], [1.22, 0.72], [1.36, 0.95]], false), false, `stroke-width="${f(s.sw * 1.3)}"`);
+    s.circle(1.4, 1.05, 0.1, 'fill="none"');
+    return;
+  }
+  const d = s.blobD(rim);
+  s.path(d).tone(d, 0.45);
+  s.tone(s.blobD(rim.map(([u, v]): Pt => [1 + (u - 1) * 0.55, 1 + (v - 1) * 0.55])), 0.35);
+  // piquet au bord nord, corde qui pend dans le gouffre
+  s.line(s.poly([[1, -0.06], [1.06, 0.3], [0.96, 0.6], [1.04, 0.95]], false), false, `stroke-width="${f(s.sw * 1.3)}"`);
+  s.circle(1, -0.06, 0.09, `fill="${s.ink}"`);
+}
+
+/** Dessin d'une extrémité d'escalier selon sa forme (spec multi-niveaux §7), dans les 4 styles. */
+export function stairSymbolSvg(kind: 'stairs' | 'spiral' | 'ladder' | 'shaft' | 'ramp', d: StairDraw, ink: string, paper: string, stroke: number, rng: Rng | null): string {
+  const s = penOver(d.x, d.y, d.w, d.h, OPPOSITE_SIDE[d.dir], ink, paper, stroke, rng);
+  switch (kind) {
+    case 'stairs': flight(s, d.end, d.landing, false); break;
+    case 'ramp': flight(s, d.end, d.landing, true); break;
+    case 'spiral': spiral(s, d.end); break;
+    case 'ladder': ladder(s, d.end); break;
+    case 'shaft': shaft(s, d.end); break;
+  }
+  return s.toString();
+}

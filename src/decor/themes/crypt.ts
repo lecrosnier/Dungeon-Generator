@@ -3,6 +3,7 @@ import type { Theme } from '../types';
 export const crypt: Theme = {
   id: 'crypt',
   floodCorridors: false,
+  stairFunctions: ['entrance-chapel'],
   functions: [
     { id: 'entrance-chapel', place: ['E'], repeat: false, recipe: [
       { prop: 'altar', rule: 'center', count: [1, 1] },

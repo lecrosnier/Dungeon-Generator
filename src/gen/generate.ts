@@ -15,7 +15,7 @@ import { countRooms, growBuildingAttempts } from './building/build';
 const ATTEMPTS = 4;
 const GROWTH_FACTOR = 1.25;
 /** Mixte : part des salles taillées (3b §5.3, valeur fixe en 3b). */
-const MIXED_CARVED_RATIO = 0.35;
+export const MIXED_CARVED_RATIO = 0.35;
 
 /** Génère un donjon ; fonction pure de `params` (normalisés ici : sans effet s'ils le sont déjà). */
 export function generate(input: GenerationParams): Dungeon {
@@ -66,10 +66,11 @@ function growCaveAttempts(params: GenerationParams, root: Rng): Draft {
  * Avertissements, finalisation et types de portes. `target` : nombre de couloirs visé (null : auto, ou
  * modes de grotte, où « Nombre de couloirs » est ignoré et `corridors-off` jamais émis).
  */
-function finish(params: GenerationParams, root: Rng, draft: Draft, target: number | null): Dungeon {
+export function finish(params: GenerationParams, root: Rng, draft: Draft, target: number | null): Dungeon {
   const warnings: GenerationWarning[] = [];
   // Plan symétrique : les galeries ne comptent pas dans le nombre de salles (spec §5.1).
-  const placed = params.symmetric ? countRooms(draft) : draft.rooms.length;
+  // Pièces des colimaçons (multi-niveaux §6.1 bis) : hors du nombre de salles elles aussi.
+  const placed = countRooms(draft);
   if (placed < params.roomCount) {
     warnings.push({ code: 'rooms-short', placed, requested: params.roomCount });
   }
@@ -80,7 +81,7 @@ function finish(params: GenerationParams, root: Rng, draft: Draft, target: numbe
   // Salles rondes : salles taillées seulement (en Mixte, §5.3 ; jamais en Grottes ni en Caverne).
   // Plan symétrique : « Salles rondes » et « Grandes salles » sont ignorés (spec §4).
   if (!params.symmetric && params.roundRooms !== 'auto' && (!CAVE_MODES.has(params.roomShapes) || params.roomShapes === 'mixed')) {
-    const rounds = draft.rooms.filter((r) => r.shape.kind === 'round').length;
+    const rounds = draft.rooms.filter((r) => r.shape.kind === 'round' && !r.stairs).length;
     if (rounds < params.roundRooms) warnings.push({ code: 'round-short', placed: rounds, requested: params.roundRooms });
   }
   const bigs = draft.bigRooms?.length ?? 0;
