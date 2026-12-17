@@ -103,7 +103,7 @@ export function generateStack(stack: DungeonStack): StackResult {
   for (const spec of order) {
     const free = done.has(spec.floor);
     const c = free ? undefined : constraints(spec.floor, contours.get(spec.floor), stairways, orientation, spec.kept);
-    planIdentities.set(spec.floor, JSON.stringify([planKey(spec.params), c ?? null]));
+    planIdentities.set(spec.floor, JSON.stringify([planKey(spec.params), c ? identityConstraints(c) : null]));
     const d = done.get(spec.floor) ?? cachedLevel(spec.params, c);
     done.set(spec.floor, d);
     const lv = d.levels[0]!;
@@ -178,7 +178,8 @@ export function rerollLevel(stack: DungeonStack, floor: number, seed: string): D
  * qui contiennent ses escaliers s'il le devient (à défaut, la zone reste et la génération peut passer en secours).
  * Un étage non symétrique au-dessus d'un bâtiment prend les bandes de celui-ci : son sol reste dans leur sol
  * (`floorIn` de la génération), donc dans l'emprise du dessous (choix B : sa symétrie ne suit que son réglage).
- * Les retouches ne sont pas touchées ici (l'interface les traite comme aujourd'hui, d'après `planKey`).
+ * Les retouches ne sont pas touchées ici : l'interface les vide pour un niveau dont l'identité du plan
+ * (`StackResult.planIdentities`) change.
  */
 export function updateLevel(stack: DungeonStack, floor: number, params: GenerationParams, ambiance: LevelSpec['ambiance']): DungeonStack {
   const spec = stack.levels.find((l) => l.floor === floor);
@@ -432,6 +433,17 @@ function constraints(
     multi: true,
     ...(orientation && floor !== 0 ? { orientation } : {}),
   };
+}
+
+/**
+ * Contraintes vues par l'identité d'un plan : le bord d'une zone n'agit sur la génération qu'à travers `orientation`
+ * (déjà dans les contraintes) ; il est retiré pour qu'un bord seulement écrit (`withSide`, lien d'avant) ne change pas
+ * l'identité.
+ */
+function identityConstraints(c: LevelConstraints): LevelConstraints {
+  if (c.contour?.kind !== 'zone') return c;
+  const { side: _side, ...zone } = c.contour;
+  return { ...c, contour: zone };
 }
 
 /** Escaliers retenus d'une pile, avant génération (voir `generateStack`). */

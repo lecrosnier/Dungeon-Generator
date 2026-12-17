@@ -3,6 +3,7 @@ import { normalizeParams, paramsFromQuery, paramsToQuery } from '../src/core/par
 import { canHavePillars, cycleDoorRetouche, isRetouchable, NO_RETOUCHES, retouchesFromQuery, togglePillars, type Retouches } from '../src/core/retouches';
 import { stackToQuery } from '../src/core/stackQuery';
 import { setFunction } from '../src/decor/names';
+import { contourRect } from '../src/gen/fallback';
 import { shapeCells } from '../src/core/shapes';
 import { GENERATOR_VERSION } from '../src/core/version';
 import { assignFunctions, stairRooms } from '../src/decor/assign';
@@ -295,6 +296,40 @@ describe('retouches conservées sans état global (améliorations de fond §1)',
     expect(empty(retouchesFromQuery(old, moved!.dungeon.levels[0]!, roomHasPillars, castle))).toBe(false);
     expect(empty(moved!.retouches)).toBe(true);
     expect(moved!.levelRetouches.get(0)).toEqual(both.levelRetouches.get(0));
+  });
+
+  test('lien d\'avant (zone symétrique sans bord) : le rez-de-chaussée change, le voisin garde ses retouches', () => {
+    // rez-de-chaussée symétrique (bâtiment) et sous-sol symétrique dans une zone sans bord : il suit celui du rez-de-chaussée
+    const g = at('seed=mn&rooms=8&th=castle&sym=1');
+    const d = at(addLevelQuery(g, 'down'), g);
+    const lower = d.stack.levels.find((l) => l.floor === -1)!;
+    expect(lower.params.symmetric).toBe(true);
+    const zone = { kind: 'zone' as const, rect: contourRect(lower.contour!) };
+    const old = { ...d.stack, levels: d.stack.levels.map((l) => (l.floor === -1 ? { ...l, contour: zone } : l)) };
+    const opened = retouch(at(`${stackToQuery(old, d.common)}&lv=-1`));
+    expect(opened.stack.levels.find((l) => l.floor === -1)!.contour).toEqual(zone);
+    expect(full(opened.retouches)).toBe(true);
+    const g0 = at(selectFloorQuery(opened, 0), opened);
+    const c = at(levelChangeQuery(g0, { ...g0.params, roomCount: g0.params.roomCount + 2 }, g0.render), g0);
+    // le bord suivi est désormais écrit dans la zone, sans changer la génération du sous-sol
+    const after = c.stack.levels.find((l) => l.floor === -1)!.contour;
+    expect(after).toMatchObject({ kind: 'zone', side: expect.any(String) });
+    expect(c.levels.get(-1)).toEqual(opened.levels.get(-1));
+    expect(c.levelRetouches.get(-1)).toEqual(opened.retouches);
+  });
+
+  test('retrait d\'un niveau dont l\'escalier était une ancre du voisin : le voisin garde ses retouches', () => {
+    const g = at(G);
+    const d1 = at(addLevelQuery(g, 'down'), g);
+    const d2 = at(addLevelQuery(d1, 'down'), d1);
+    const s1 = at(selectFloorQuery(d2, -1), d2);
+    // le sous-sol 1 régénéré : l'escalier vers le sous-sol 2 devient une ancre de sa génération
+    const regen = retouch(at(levelChangeQuery(s1, { ...s1.params, roomCount: s1.params.roomCount + 1 }, s1.render), s1));
+    expect(full(regen.retouches)).toBe(true);
+    const removed = at(removeLevelQuery(regen, -2), regen);
+    expect(removed.stack.levels.find((l) => l.floor === -1)!.kept).toHaveLength(1);
+    expect(removed.levels.get(-1)).toEqual(regen.levels.get(-1));
+    expect(removed.levelRetouches.get(-1)).toEqual(regen.retouches);
   });
 
   test('deux appels sans vue précédente ne s\'influencent pas', () => {
