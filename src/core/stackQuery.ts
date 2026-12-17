@@ -197,7 +197,8 @@ export function stackFromQuery(q: string): { stack: DungeonStack; common: Render
         ...(kept ? { kept } : {}),
       };
     }
-    own.set('seed', own.get('seed') ?? derivedSeed(ground.seed, floor));
+    // Une seed absente ou vide (`e1.seed=`) est dérivée : une seed vide ne peut pas être générée.
+    if (!own.get('seed')) own.set('seed', derivedSeed(ground.seed, floor));
     const r = renderFromQuery(own.toString());
     return {
       floor,

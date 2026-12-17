@@ -104,3 +104,12 @@ test('contour de zone : bord figé d\'un niveau symétrique, lien d\'avant sans 
   expect(stackFromQuery('seed=a&nv=0,-1&s1.ct=z:1,2,30,28').stack.levels[1]!.contour).toEqual({ kind: 'zone', rect: { x: 1, y: 2, w: 30, h: 28 } });
   expect(stackFromQuery('seed=a&nv=0,-1&s1.ct=z:1,2,30,28:q').stack.levels[1]!.contour).toBeUndefined();
 });
+
+test('seed de niveau vide ou absente : dérivée de la seed du rez-de-chaussée, seed explicite gardée', () => {
+  const seedOf = (q: string) => stackFromQuery(q).stack.levels.find((l) => l.floor === 1)!.params.seed;
+  expect(seedOf('seed=test&nv=1,0&e1.seed=')).toBe('test-e1');
+  expect(seedOf('seed=test&nv=1,0')).toBe('test-e1');
+  expect(seedOf('seed=test&nv=1,0&e1.seed=autre')).toBe('autre');
+  expect(stackToQuery(stackFromQuery('seed=test&nv=1,0&e1.seed=').stack, stackFromQuery('seed=test&nv=1,0').common)).not.toContain('seed=&');
+  expect(stackToQuery(stackFromQuery('seed=test&nv=1,0&e1.seed=').stack, stackFromQuery('seed=test&nv=1,0').common)).not.toMatch(/e1\.seed=(&|$)/);
+});

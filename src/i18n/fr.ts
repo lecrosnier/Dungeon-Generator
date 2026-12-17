@@ -140,6 +140,7 @@ export const fr = {
   'warning.bigShort': '{requested} grandes salles demandées, {placed} posées',
   'warning.stairFallback': 'Plan de secours : ce niveau n\'a pas pu être construit autour de ses escaliers',
   'format.percent': '{value} %',
+  'message.linkInvalid': 'Le lien n\'a pas pu être ouvert, un donjon par défaut est affiché. {message}',
   'error.generation': 'La génération a échoué : {message}',
   'level.ground': 'Rez-de-chaussée',
   'level.upper': 'Étage {n}',
