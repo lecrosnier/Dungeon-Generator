@@ -22,7 +22,7 @@
 
 ## Installation rapide
 
-Il faut [Node.js](https://nodejs.org/) 22 (ou plus récent) et Git.
+Il faut [Node.js](https://nodejs.org/) 22.12 ou plus récent, et Git. Si ce n'est pas encore le cas, voir « Installer Node.js et Git sous Linux » plus bas.
 
 ```bash
 git clone https://github.com/lecrosnier/Dungeon-Generator.git
@@ -34,6 +34,45 @@ npm run dev
 Ouvrez ensuite l'adresse affichée dans le terminal (par défaut http://localhost:5173). Arrêtez le serveur avec `Ctrl+C`.
 
 > Vous utilisez nvm ? Lancez `nvm use 22` avant `npm install`.
+
+<details>
+<summary>Installer Node.js et Git sous Linux</summary>
+
+Vérifiez d'abord ce qui est déjà installé :
+
+```bash
+node --version   # doit afficher v22.12 ou plus récent
+npm --version
+git --version
+```
+
+**Git** : installez-le avec le gestionnaire de paquets de votre distribution.
+
+```bash
+sudo apt install git      # Debian, Ubuntu
+sudo dnf install git      # Fedora
+sudo pacman -S git        # Arch
+```
+
+**Node.js** : le plus simple est [nvm](https://github.com/nvm-sh/nvm). Il s'installe sans `sudo` et fournit une version récente quelle que soit la distribution.
+
+```bash
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+```
+
+Fermez puis rouvrez le terminal, et lancez :
+
+```bash
+nvm install 22
+nvm use 22
+node --version
+```
+
+Autres possibilités : le paquet `nodejs` de votre distribution (attention, sous Debian et Ubuntu il est souvent trop ancien, vérifiez avec `node --version`), ou les dépôts NodeSource et les binaires officiels de [nodejs.org](https://nodejs.org/).
+
+Sous Windows et macOS, installez simplement Node.js depuis [nodejs.org](https://nodejs.org/) et Git depuis [git-scm.com](https://git-scm.com/).
+
+</details>
 
 Pour une version statique, à héberger n'importe où :
 
