@@ -383,10 +383,16 @@ export function mountPanel(
   // Pendant la saisie (`input`), on régénère sans réécrire les champs texte/nombre ;
   // la resynchronisation sur les valeurs normalisées se fait au `change`.
   const scheduler = createScheduler(150);
-  const emit = (resync: boolean, clampCorridors = false, clampRound = false, deferred = !resync): void => {
+  // Réglages lus dans les champs au moment de l'appel (les champs sont la source de vérité).
+  const readParams = (clampCorridors: boolean, clampRound: boolean): GenerationParams => {
     const p = levelParams(normalizeParams(read()), level);
     if (clampCorridors && p.corridorCount !== 'auto') p.corridorCount = Math.min(p.corridorCount, maxCorridors(p));
     if (clampRound && p.roundRooms !== 'auto') p.roundRooms = Math.min(p.roundRooms, p.roomCount);
+    return p;
+  };
+  const emit = (resync: boolean, opts: { clampCorridors?: boolean; clampRound?: boolean; deferred?: boolean } = {}): void => {
+    const { clampCorridors = false, clampRound = false, deferred = !resync } = opts;
+    const p = readParams(clampCorridors, clampRound);
     if (resync) sync(p);
     else {
       loopsValue.textContent = t('format.percent', { value: Math.round(p.loopRate * 100) });
@@ -397,10 +403,10 @@ export function mountPanel(
       syncLocks(p);
       environment.disabled = !p.symmetric;
     }
-    const run = (): void => onChange(p, readRender());
-    // `input` : on attend une pause ; `change` : tout de suite, l'attente en cours est annulée.
-    if (deferred) scheduler.later(run);
-    else scheduler.now(run);
+    // `input` : on attend une pause, puis réglages et rendu sont relus ensemble sur le niveau alors affiché ;
+    // `change` : tout de suite, l'attente en cours est annulée.
+    if (deferred) scheduler.later(() => onChange(readParams(clampCorridors, clampRound), readRender()));
+    else scheduler.now(() => onChange(p, readRender()));
   };
 
   seed.addEventListener('input', () => {
@@ -413,8 +419,8 @@ export function mountPanel(
     emit(true);
   });
   for (const c of [rooms, corr, bigCount]) {
-    c.addEventListener('input', () => emit(false, c === corr));
-    c.addEventListener('change', () => emit(true, c === corr));
+    c.addEventListener('input', () => emit(false, { clampCorridors: c === corr }));
+    c.addEventListener('change', () => emit(true, { clampCorridors: c === corr }));
   }
   for (const c of [pref, auto, entrance, loops, shapes, bigSize, symmetric, footprint]) c.addEventListener('change', () => emit(true));
   passage.addEventListener('input', () => emit(false));
@@ -423,8 +429,8 @@ export function mountPanel(
     if (!roundAuto.checked) round.value = String(roundValue ?? roundCount ?? 0);
     emit(true);
   });
-  round.addEventListener('input', () => emit(false, false, true));
-  round.addEventListener('change', () => emit(true, false, true));
+  round.addEventListener('input', () => emit(false, { clampRound: true }));
+  round.addEventListener('change', () => emit(true, { clampRound: true }));
   for (const k of DOOR_MIX_KEYS) {
     mix[k].range.addEventListener('input', () => {
       clampMix(k);
@@ -437,7 +443,7 @@ export function mountPanel(
   }
   roomsRange.addEventListener('input', () => {
     rooms.value = roomsRange.value;
-    emit(true, false, false, true);
+    emit(true, { deferred: true });
   });
   editSeed.addEventListener('click', () => {
     seedRow.hidden = !seedRow.hidden;
@@ -462,7 +468,7 @@ export function mountPanel(
     c.addEventListener('change', () => {
       const r = readRender();
       syncRender(r);
-      onChange(levelParams(normalizeParams(read()), level), r);
+      scheduler.now(() => onChange(levelParams(normalizeParams(read()), level), r));
     });
   }
 
@@ -567,6 +573,8 @@ export function mountPanel(
 
   return {
     set(p, r, l) {
+      // une saisie en attente visait la vue qu'on remplace : elle ne s'appliquerait plus qu'à la mauvaise
+      scheduler.cancel();
       if (l) {
         level = l;
         syncLevel();

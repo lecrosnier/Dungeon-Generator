@@ -41,3 +41,18 @@ test('cancel annule l\'attente', () => {
   vi.advanceTimersByTime(1000);
   expect(run).not.toHaveBeenCalled();
 });
+
+// Même montage que le panneau : `set()` (appelé à chaque nouvelle vue affichée) annule la saisie en attente.
+test('une saisie en attente est abandonnée quand le panneau est remis à jour (set)', () => {
+  const s = createScheduler(150);
+  const applied = vi.fn();
+  const set = (): void => s.cancel();
+  s.later(applied);
+  vi.advanceTimersByTime(100);
+  set();
+  vi.advanceTimersByTime(1000);
+  expect(applied).not.toHaveBeenCalled();
+  s.later(applied);
+  vi.advanceTimersByTime(150);
+  expect(applied).toHaveBeenCalledTimes(1);
+});
