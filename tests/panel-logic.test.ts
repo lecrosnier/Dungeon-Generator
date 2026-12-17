@@ -3,7 +3,7 @@ import { normalizeParams } from '../src/core/params';
 import type { DungeonStack as Stack } from '../src/core/stack';
 import { doorMixCaps } from '../src/ui/doorMix';
 import { levelTabs } from '../src/ui/levelTabs';
-import { levelVisibility, panelLevel, panelRoomShapes } from '../src/ui/panel';
+import { entranceDisplay, levelVisibility, panelLevel, panelRoomShapes } from '../src/ui/panel';
 import { applyPlacePreset, levelParams } from '../src/ui/placePresets';
 
 test('doorMixCaps : maximum de chaque curseur = 100 − somme des autres', () => {
@@ -160,6 +160,20 @@ describe('multi-niveaux : onglets et réglages par niveau (spec multi-niveaux §
     expect(levelVisibility({ ...base, floor: 1 })).toEqual({ entrance: false, environment: true, footprint: true });
     expect(levelVisibility({ ...base, floor: -1 })).toEqual({ entrance: false, environment: false, footprint: true });
     expect(levelVisibility({ ...base, floor: 0, contourFrozen: true }).footprint).toBe(false);
+  });
+  test('Entrée grisée et côté réel affiché quand le contour du rez-de-chaussée est figé avec un côté', () => {
+    const s = stack([1, 0], { 0: { symmetric: true } });
+    s.levels.find((l) => l.floor === 0)!.contour = { kind: 'bands', bands: [], side: 'e', origin: { x: 0, y: 0 } };
+    const lv = panelLevel(s, 0);
+    expect(lv.frozenSide).toBe('e');
+    expect(entranceDisplay(lv, 'edge-n')).toEqual({ value: 'edge-e', locked: true });
+    // zone sans côté : comportement actuel
+    const z = stack([0]);
+    z.levels[0]!.contour = { kind: 'zone', rect: { x: 0, y: 0, w: 20, h: 20 } };
+    expect(entranceDisplay(panelLevel(z, 0), 'edge-n')).toEqual({ value: 'edge-n', locked: false });
+    // non figé, ou étage : inchangé
+    expect(entranceDisplay(panelLevel(stack([0]), 0), 'center')).toEqual({ value: 'center', locked: false });
+    expect(panelLevel(s, 1).frozenSide).toBeUndefined();
   });
   test('modes en grottes masqués sur un étage', () => {
     const at = (floor: number) => ({ floor, contourFrozen: false, multiLevel: true });

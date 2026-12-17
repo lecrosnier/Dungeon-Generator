@@ -20,6 +20,7 @@ export const fr = {
   'label.corridorCount': 'Nombre de couloirs',
   'label.corridorAuto': 'Auto',
   'label.entrance': 'Entrée',
+  'hint.entranceFrozen': 'Fixée par le bâtiment',
   'option.edge-n': 'Bord nord',
   'option.edge-s': 'Bord sud',
   'option.edge-e': 'Bord est',

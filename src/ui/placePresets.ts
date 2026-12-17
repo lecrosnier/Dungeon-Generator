@@ -1,4 +1,5 @@
 import { CAVE_MODES, type GenerationParams } from '../core/model';
+import type { Side } from '../core/geometry';
 import type { ThemeId } from '../decor/ids';
 
 /** Les sept réglages de forme du plan qu'un lieu écrase (spec refonte UI §5). */
@@ -33,6 +34,8 @@ export interface PanelLevel {
   floor: number;
   contourFrozen: boolean;
   multiLevel: boolean;
+  /** Côté d'entrée du contour figé du rez-de-chaussée, quand il en porte un : Entrée n'agit plus. */
+  frozenSide?: Side;
 }
 
 /** Rez-de-chaussée d'un donjon à un seul niveau : aucune règle de niveau. */
