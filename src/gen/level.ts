@@ -103,7 +103,7 @@ function buildingAttempts(p: GenerationParams, c: LevelConstraints, root: Rng): 
   let best: { draft: Draft; origin: Point; n: number } | null = null;
   for (let k = 0; k < ATTEMPTS; k++) {
     const rng = root.fork(k === 0 ? 'level' : `level#${k + 1}`);
-    const frame = frameOf(rng, p, c, arrival, k);
+    const frame = frameOf(rng, p, c, k);
     if (!frame) continue;
     const { bounds } = bandRects(frame.bands);
     const back = canonicalRect(frame.side, bounds.w, bounds.h);
@@ -197,18 +197,28 @@ export function workSide(p: GenerationParams): number {
  * `c.orientation`, ou (hors du rez-de-chaussée, dans une zone) vers le bord de la zone le plus proche de l'arrivée,
  * ou d'après `params.entrance`. Dans une zone, le plan est centré ; null s'il n'y tient pas.
  */
-function frameOf(rng: Rng, p: GenerationParams, c: LevelConstraints, arrival: Rect | undefined, k: number): Frame | null {
+function frameOf(rng: Rng, p: GenerationParams, c: LevelConstraints, k: number): Frame | null {
   const contour = c.contour;
   if (contour?.kind === 'bands') return { bands: contour.bands, side: contour.side, origin: contour.origin };
   const zone = contour?.kind === 'zone' ? contour.rect : undefined;
   const bands = pickFootprint(rng.fork('footprint'), p.footprint, p.roomCount, zone ? 1 : GROWTH_FACTOR ** k);
-  const side = c.orientation
-    ?? (c.floor !== 0 && zone && arrival ? nearestSide(zone, arrival) : entranceSide(rng.fork('orientation'), p.entrance));
+  const side = effectiveOrientation(c) ?? entranceSide(rng.fork('orientation'), p.entrance);
   if (!zone) return { bands, side, origin: { x: 0, y: 0 } };
   const { bounds } = bandRects(bands);
   const [w, h] = side === 'e' || side === 'w' ? [bounds.h, bounds.w] : [bounds.w, bounds.h];
   if (w > zone.w || h > zone.h) return null;
   return { bands, side, origin: { x: zone.x + Math.floor((zone.w - w) / 2), y: zone.y + Math.floor((zone.h - h) / 2) } };
+}
+
+/**
+ * Bord vers lequel `frameOf` tourne un plan symétrique sans le tirer au hasard : `c.orientation`, sinon (hors du
+ * rez-de-chaussée, dans une zone) le bord de la zone le plus proche de l'arrivée ; undefined s'il est tiré.
+ */
+export function effectiveOrientation(c: LevelConstraints): Side | undefined {
+  if (c.orientation) return c.orientation;
+  const zone = c.contour?.kind === 'zone' ? c.contour.rect : undefined;
+  const arrival = c.anchors.find((a) => a.arrival)?.at[0];
+  return c.floor !== 0 && zone && arrival ? nearestSide(zone, arrival) : undefined;
 }
 
 /** Bord de `zone` le plus proche de `r` (sud, nord, est, ouest à égalité). */

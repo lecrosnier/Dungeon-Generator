@@ -18,7 +18,7 @@ import { MIN_SIDE } from '../gen/building/cut';
 import { bandRects, MIN_COURT, MIN_HW, pickFootprint } from '../gen/building/footprint';
 import { canonicalRect, entranceSide } from '../gen/building/orient';
 import { around, contourRect } from '../gen/fallback';
-import { contourOf, generateLevel, nearestSide, workSide, type LevelConstraints } from '../gen/level';
+import { contourOf, effectiveOrientation, generateLevel, nearestSide, workSide, type LevelConstraints } from '../gen/level';
 import { allowedZone, contourHolds, drawUpperBands, placeStairway, reachableRooms } from '../gen/stairPlacement';
 import { pointKey, rectCells, rectInside, rectsOverlap, sameRect, type Point, type Rect, type Side } from './geometry';
 import { CAVE_MODES, type Dungeon, type GenerationParams, type GenerationWarning, type Level } from './model';
@@ -438,12 +438,15 @@ function constraints(
 /**
  * Contraintes vues par l'identité d'un plan : le bord d'une zone n'agit sur la génération qu'à travers `orientation`
  * (déjà dans les contraintes) ; il est retiré pour qu'un bord seulement écrit (`withSide`, lien d'avant) ne change pas
- * l'identité.
+ * l'identité. L'orientation est celle que la génération suit vraiment (`effectiveOrientation`) : une zone sans bord
+ * (rez-de-chaussée sans bord à suivre) se tourne déjà vers le bord le plus proche de son arrivée, celui que `withSide`
+ * écrit ensuite.
  */
 function identityConstraints(c: LevelConstraints): LevelConstraints {
   if (c.contour?.kind !== 'zone') return c;
   const { side: _side, ...zone } = c.contour;
-  return { ...c, contour: zone };
+  const orientation = effectiveOrientation(c);
+  return { ...c, contour: zone, ...(orientation ? { orientation } : {}) };
 }
 
 /** Escaliers retenus d'une pile, avant génération (voir `generateStack`). */

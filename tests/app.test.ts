@@ -318,6 +318,28 @@ describe('retouches conservées sans état global (améliorations de fond §1)',
     expect(c.levelRetouches.get(-1)).toEqual(opened.retouches);
   });
 
+  test('lien d\'avant (zone symétrique sans bord), rez-de-chaussée sans bord : le rez-de-chaussée change, le voisin garde ses retouches', () => {
+    // rez-de-chaussée non symétrique (aucun bord à suivre) ; sous-sol symétrique dans une zone sans bord : sa génération
+    // se tourne vers le bord de la zone le plus proche de son arrivée, celui que `withSide` écrit ensuite
+    const g = at('seed=mn&rooms=8&th=castle');
+    const d = at(addLevelQuery(g, 'down'), g);
+    const sym = at(levelChangeQuery(d, { ...d.params, symmetric: true }, d.render), d);
+    const lower = sym.stack.levels.find((l) => l.floor === -1)!;
+    expect(lower.params.symmetric).toBe(true);
+    expect(sym.stack.levels.find((l) => l.floor === 0)!.params.symmetric).toBe(false);
+    const zone = { kind: 'zone' as const, rect: contourRect(lower.contour!) };
+    const old = { ...sym.stack, levels: sym.stack.levels.map((l) => (l.floor === -1 ? { ...l, contour: zone } : l)) };
+    const opened = retouch(at(`${stackToQuery(old, sym.common)}&lv=-1`));
+    expect(opened.stack.levels.find((l) => l.floor === -1)!.contour).toEqual(zone);
+    expect(full(opened.retouches)).toBe(true);
+    const g0 = at(selectFloorQuery(opened, 0), opened);
+    const c = at(levelChangeQuery(g0, { ...g0.params, roomCount: g0.params.roomCount + 2 }, g0.render), g0);
+    // le bord est désormais écrit dans la zone (orientation explicite), sans changer la génération du sous-sol
+    expect(c.stack.levels.find((l) => l.floor === -1)!.contour).toMatchObject({ kind: 'zone', side: expect.any(String) });
+    expect(c.levels.get(-1)).toEqual(opened.levels.get(-1));
+    expect(c.levelRetouches.get(-1)).toEqual(opened.retouches);
+  });
+
   test('retrait d\'un niveau dont l\'escalier était une ancre du voisin : le voisin garde ses retouches', () => {
     const g = at(G);
     const d1 = at(addLevelQuery(g, 'down'), g);
