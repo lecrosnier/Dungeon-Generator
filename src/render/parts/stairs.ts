@@ -25,6 +25,8 @@ export interface StairEnd {
   kind: StairKind;
   end: 'top' | 'bottom';
   target: number;
+  /** L'escalier est un colimaçon (`Stairway.spiral`, fixé à sa création) : il peut partager sa zone avec un autre. */
+  spiral?: true;
 }
 
 /**
@@ -34,8 +36,9 @@ export interface StairEnd {
 export function stairEnds(stack: DungeonStack, stairways: readonly Stairway[], floor: number): StairEnd[] {
   const spec = (f: number) => stack.levels.find((l) => l.floor === f)!;
   return stairways.flatMap((s): StairEnd[] => {
-    if (s.upper === floor) return [{ at: s.at, label: s.id, kind: stairKind(spec(s.upper)), end: 'top', target: s.lower }];
-    if (s.lower === floor) return [{ at: s.at, label: s.id, kind: stairKind(spec(s.upper)), end: 'bottom', target: s.upper }];
+    const flag = s.spiral ? { spiral: true as const } : {};
+    if (s.upper === floor) return [{ at: s.at, label: s.id, kind: stairKind(spec(s.upper)), end: 'top', target: s.lower, ...flag }];
+    if (s.lower === floor) return [{ at: s.at, label: s.id, kind: stairKind(spec(s.upper)), end: 'bottom', target: s.upper, ...flag }];
     return [];
   });
 }
@@ -115,7 +118,8 @@ function touched(r: Rect): { x: number; y: number }[] {
 
 /**
  * Disposition des escaliers `stairs` sur `level` (spec multi-niveaux §6.1, §7, §8) :
- * - un symbole par zone, une seule fois pour deux colimaçons qui la partagent (seuls à pouvoir la partager) ; forme
+ * - un symbole par zone, une seule fois pour deux colimaçons qui la partagent (seuls à pouvoir la partager : marque
+ *   `spiral` des deux escaliers, alors dessinés en colimaçon, sinon forme `spiral` des deux extrémités) ; forme
  *   selon `kind` : volée de 3×3 dans une cage (`Room.stairs` de la taille de la zone, marche depuis sa porte) ou
  *   pour chaque zone d'un escalier d'honneur (volées symétriques vers le palier commun, côté axe), volée ou rampe
  *   de 2×3 contre le mur le plus plein de la zone ailleurs (dessinée dans la salle, sans cage), colimaçon 3×3,
@@ -130,10 +134,14 @@ export function stairLayout(level: Level, stairs: readonly StairEnd[]): StairLay
   const symbols: StairSymbol[] = [];
   for (const end of stairs) {
     for (const zone of end.at) {
-      // seuls deux colimaçons partagent un symbole
-      const g = end.kind === 'spiral' ? symbols.find((s) => s.kind === 'spiral' && sameRect(s.zone, zone)) : undefined;
-      if (g) g.ends.push(end);
-      else symbols.push({ kind: end.kind, zone, draw: { ...zone, dir: 's', end: end.end }, ends: [end] });
+      // seuls deux colimaçons partagent un symbole : marqués `spiral` tous deux (dessiné en colimaçon, quelle que soit
+      // la forme actuelle du lieu), ou, lien d'avant sans marque, dessinés tous deux en colimaçon
+      const g = symbols.find((s) => sameRect(s.zone, zone)
+        && ((end.spiral && s.ends.every((e) => e.spiral)) || (end.kind === 'spiral' && s.kind === 'spiral')));
+      if (g) {
+        if (end.spiral && g.ends.every((e) => e.spiral)) g.kind = 'spiral';
+        g.ends.push(end);
+      } else symbols.push({ kind: end.kind, zone, draw: { ...zone, dir: 's', end: end.end }, ends: [end] });
     }
   }
   const cages = new Set<number>();

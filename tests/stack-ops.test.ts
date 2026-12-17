@@ -439,6 +439,19 @@ describe('symétrie d\'un étage : son propre réglage seulement (choix B)', () 
     }
   });
 
+  test('même pile : une retouche du plan de l\'étage 1 (piliers) ou son Autre tirage ne change pas l\'étage 2', () => {
+    for (const seed of ['review', 'r1', 'r2', 'r3']) {
+      const s = addLevel(review(seed), 'up', seedFor(seed));
+      const before = hashes(s).get(2);
+      const pillars = { ...s, levels: s.levels.map((l) => (l.floor === 1 ? { ...l, retouchesQuery: 'pil=1' } : l)) };
+      for (const [tag, t] of [['piliers', pillars], ['autre tirage', rerollLevel(s, 1, `tirage-${seed}`)]] as const) {
+        expect(spec(t, 1).params.symmetric, `${seed} ${tag}`).toBe(false);
+        expect(hashes(t).get(2), `${seed} ${tag}`).toBe(before);
+        expect(checkStackInvariants(t, generateStack(t)), `${seed} ${tag}`).toEqual([]);
+      }
+    }
+  });
+
   test('décocher Symétrique sur un étage au-dessus d\'un château : l\'étage reste dans l\'emprise du dessous', () => {
     for (let i = 0; i < 8; i++) {
       const s0 = ground({ seed: `ch${i}`, symmetric: true }, 'castle');

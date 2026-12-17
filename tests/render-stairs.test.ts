@@ -326,6 +326,34 @@ describe('partage de zone : seuls deux colimaçons (revue Codex)', () => {
     }
   });
 
+  test('tour dont le rez-de-chaussée devient symétrique : le colimaçon commun reste un seul symbole (marque `spiral`)', () => {
+    for (let i = 0; i < 20; i++) {
+      const seedFor = (f: number) => `w${i}-${f}`;
+      let stack = stackFromQuery(`seed=w${i}&th=wizard&shapes=varied&round=3`).stack;
+      stack = addLevel(addLevel(stack, 'up', seedFor), 'down', seedFor);
+      const g = stack.levels.find((l) => l.floor === 0)!;
+      stack = updateLevel(stack, 0, { ...g.params, symmetric: true }, g.ambiance);
+      expect(stack.stairways.every((st) => st.spiral === true)).toBe(true);
+      const gen = generateStack(stack);
+      const st = ends(stack, gen, 0);
+      expect(st.map((e) => e.kind).sort(), `w${i}`).toEqual(['spiral', 'stairs']);
+      const layout = stairLayout(gen.levels.get(0)!.levels[0]!, st);
+      expect(layout.symbols.map((s) => `${s.kind}|${s.draw.end}`), `w${i}`).toEqual(['spiral|both']);
+      const svg = renderLevel(gen.levels.get(0)!.levels[0]!, 's', normalizeRender({ theme: 'wizard' }), { stairs: st });
+      expect((svg.match(/class="stairway"/g) ?? []).length).toBe(1);
+      expect(svg).toContain('data-label="A▲"');
+      expect(svg).toContain('data-label="B▼"');
+    }
+  });
+
+  test('marque `spiral` des deux escaliers : fusion en colimaçon, quelle que soit la forme dessinée', () => {
+    const flagged = (kind: (typeof KINDS)[number], e: 'top' | 'bottom', label: string): StairEnd => ({ ...end(kind, e, label), spiral: true });
+    const one = stairLayout(level, [flagged('spiral', 'bottom', 'A'), flagged('stairs', 'top', 'B')]).symbols;
+    expect(one.map((g) => `${g.kind}|${g.draw.end}`)).toEqual(['spiral|both']);
+    const two = stairLayout(level, [flagged('stairs', 'bottom', 'A'), end('stairs', 'top', 'B')]).symbols;
+    expect(two).toHaveLength(2);
+  });
+
   test('séquence de la revue : au rez-de-chaussée, deux zones distinctes dessinées chacune', () => {
     const seedFor = (f: number) => `review-${f}`;
     let stack = stackFromQuery('seed=review&shapes=varied&round=3').stack;

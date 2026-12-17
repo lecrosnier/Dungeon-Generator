@@ -276,6 +276,20 @@ describe('grand format : tuiles et décor extérieur', () => {
     });
   }
 
+  test('terre battue : ni arbre ni dallage, mêmes tuiles qu\'avec la seule règle du sol et de la roche', () => {
+    const params = normalizeParams({ seed: 'review', symmetric: true, roomCount: 30 });
+    const render = normalizeRender({ environment: 'dirt', theme: 'castle' });
+    const level = generate(params).levels[0]!;
+    const geom = buildGeometry(level, undefined, frameMargin(level, render));
+    const lay = exteriorLayout(level, geom, 'dirt', new Rng(params.seed).fork('render').fork('exterior'));
+    expect(lay.cells.length).toBeGreaterThan(0);
+    expect(lay.trees).toEqual([]);
+    expect(lay.paving).toEqual([]);
+    const old = tilePages(geom.frame, 'a4', 40, (x, y) =>
+      geom.dist(x, y) <= WOVEN_FILL_DISTANCE || (geom.closedPocketSize(x, y) ?? Infinity) <= WOVEN_MAX_POCKET);
+    expect(tileViews(singleExport(level, params, render, NO_RETOUCHES))).toEqual(old.tiles.map((t) => t.view));
+  });
+
   test('souterrain : même liste de tuiles qu\'avec la seule règle du sol et de la roche', () => {
     for (let i = 0; i < 10; i++) {
       const params = normalizeParams({ seed: `sous-${i}`, roomCount: 12 });
