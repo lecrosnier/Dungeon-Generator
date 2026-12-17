@@ -295,12 +295,14 @@ function insertLevel(stack: DungeonStack, direction: 'up' | 'down', asked: Gener
   const params = { ...asked };
   if (direction === 'up' && CAVE_MODES.has(params.roomShapes)) params.roomShapes = 'varied';
   const spiral = stairKind(direction === 'up' ? { floor, params, ambiance, retouchesQuery: '' } : n) === 'spiral';
+  const onN = [...gen.stairways.filter((s) => s.upper === n.floor || s.lower === n.floor), ...(n.kept ?? [])];
   const at = placeStairway(nLevel, {
     theme,
     direction,
     spiral,
     functions: theme === 'none' ? new Map() : assignFunctions(nLevel, getTheme(theme), n.params.seed, retouches.functions),
-    existing: [...gen.stairways.filter((s) => s.upper === n.floor || s.lower === n.floor).flatMap((s) => s.at), ...(n.kept ?? []).flatMap((g) => g.at)],
+    existing: onN.flatMap((s) => s.at),
+    spiralZones: onN.filter((s) => s.spiral).flatMap((s) => s.at),
     pillarRooms: retouches.pillars,
     contour: nContour,
   });
@@ -406,12 +408,14 @@ function constraints(
     ...keptOk.map((g) => ({ at: g.at, arrival: false, spiral: g.spiral === true })),
   ].sort((a, b) => Number(b.arrival) - Number(a.arrival) || a.at[0]!.y - b.at[0]!.y || a.at[0]!.x - b.at[0]!.x);
   const anchors: LevelConstraints['anchors'] = [];
-  const taken: Rect[] = [];
+  const taken: { rect: Rect; spiral: boolean }[] = [];
   for (const g of groups) {
-    if (g.at.some((r) => taken.some((t) => !sameRect(t, r) && rectsOverlap(t, r)))) continue;
-    // colimaçon d'une tour : la même zone porte les deux escaliers d'un niveau du milieu
-    const at = g.at.filter((r) => !taken.some((t) => sameRect(t, r))).map((r) => ({ ...r }));
-    taken.push(...at);
+    // colimaçon d'une tour : la même zone porte les deux escaliers d'un niveau du milieu ; seuls deux colimaçons
+    // partagent une zone
+    const clash = (t: { rect: Rect; spiral: boolean }, r: Rect) => rectsOverlap(t.rect, r) && !(sameRect(t.rect, r) && t.spiral && g.spiral);
+    if (g.at.some((r) => taken.some((t) => clash(t, r)))) continue;
+    const at = g.at.filter((r) => !taken.some((t) => sameRect(t.rect, r))).map((r) => ({ ...r }));
+    taken.push(...at.map((rect) => ({ rect, spiral: g.spiral })));
     if (at.length > 0) anchors.push(g.spiral ? { at, arrival: g.arrival, kind: 'spiral' } : { at, arrival: g.arrival });
   }
   return {

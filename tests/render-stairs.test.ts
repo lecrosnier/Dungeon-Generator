@@ -4,7 +4,8 @@ import type { GenerationParams } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { shapeCells } from '../src/core/shapes';
 import type { DungeonStack } from '../src/core/stack';
-import { addLevel, generateStack, type StackResult } from '../src/core/stackOps';
+import { addLevel, generateStack, updateLevel, type StackResult } from '../src/core/stackOps';
+import { stackFromQuery } from '../src/core/stackQuery';
 import { assignFunctions } from '../src/decor/assign';
 import { STATE_IDS, type StateId, type ThemeId } from '../src/decor/ids';
 import { getTheme } from '../src/decor/themes';
@@ -308,5 +309,36 @@ describe('fonctions préférées près de l\'escalier descendant', () => {
       }
     }
     expect(checked).toBeGreaterThan(0);
+  });
+});
+
+describe('partage de zone : seuls deux colimaçons (revue Codex)', () => {
+  const level = levelOf([{ x: 0, y: 0, w: 12, h: 10 }], [], []);
+  const zone: Rect = { x: 4, y: 3, w: 3, h: 3 };
+  const end = (kind: (typeof KINDS)[number], e: 'top' | 'bottom', label: string): StairEnd => ({ at: [zone], label, kind, end: e, target: e === 'top' ? -1 : 1 });
+
+  test('deux colimaçons sur une zone : un seul symbole ; formes différentes : un symbole chacun', () => {
+    expect(stairLayout(level, [end('spiral', 'bottom', 'A'), end('spiral', 'top', 'B')]).symbols).toHaveLength(1);
+    for (const kind of KINDS.filter((k) => k !== 'spiral')) {
+      const symbols = stairLayout(level, [end(kind, 'bottom', 'A'), end('spiral', 'top', 'B')]).symbols;
+      expect(symbols.map((g) => `${g.kind}:${g.draw.end}`).sort()).toEqual([`${kind}:bottom`, 'spiral:top'].sort());
+      expect(stairLayout(level, [end(kind, 'bottom', 'A'), end(kind, 'top', 'B')]).symbols).toHaveLength(2);
+    }
+  });
+
+  test('séquence de la revue : au rez-de-chaussée, deux zones distinctes dessinées chacune', () => {
+    const seedFor = (f: number) => `review-${f}`;
+    let stack = stackFromQuery('seed=review&shapes=varied&round=3').stack;
+    stack = addLevel(stack, 'down', seedFor);
+    const g = stack.levels.find((l) => l.floor === 0)!;
+    stack = updateLevel(stack, 0, g.params, { ...g.ambiance, theme: 'wizard' });
+    stack = addLevel(stack, 'up', seedFor);
+    const gen = generateStack(stack);
+    const st = ends(stack, gen, 0);
+    expect(st).toHaveLength(2);
+    const layout = stairLayout(gen.levels.get(0)!.levels[0]!, st);
+    expect(layout.symbols).toHaveLength(2);
+    expect(rectsOverlap(layout.symbols[0]!.zone, layout.symbols[1]!.zone)).toBe(false);
+    expect(layout.symbols.map((s) => s.ends.length)).toEqual([1, 1]);
   });
 });

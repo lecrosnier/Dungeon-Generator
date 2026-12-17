@@ -115,11 +115,11 @@ function touched(r: Rect): { x: number; y: number }[] {
 
 /**
  * Disposition des escaliers `stairs` sur `level` (spec multi-niveaux §6.1, §7, §8) :
- * - un symbole par zone, une seule fois pour les extrémités qui la partagent ; forme selon `kind` : volée de 3×3
- *   dans une cage (`Room.stairs` de la taille de la zone, marche depuis sa porte) ou pour chaque zone d'un escalier
- *   d'honneur (volées symétriques vers le palier commun, côté axe), volée ou rampe de 2×3 contre le mur le plus
- *   plein de la zone ailleurs (dessinée dans la salle, sans cage), colimaçon 3×3, échelle 1×1 et puits 2×2 au
- *   centre ;
+ * - un symbole par zone, une seule fois pour deux colimaçons qui la partagent (seuls à pouvoir la partager) ; forme
+ *   selon `kind` : volée de 3×3 dans une cage (`Room.stairs` de la taille de la zone, marche depuis sa porte) ou
+ *   pour chaque zone d'un escalier d'honneur (volées symétriques vers le palier commun, côté axe), volée ou rampe
+ *   de 2×3 contre le mur le plus plein de la zone ailleurs (dessinée dans la salle, sans cage), colimaçon 3×3,
+ *   échelle 1×1 et puits 2×2 au centre ;
  * - le numéro d'une salle qu'une zone recouvre est déplacé dans sa salle (`movedLabel`), celui de la pièce ronde d'un
  *   colimaçon compris (sur son bord) ;
  * - chaque extrémité porte son étiquette sur chacune de ses zones, près d'elle : dans la zone hors du symbole, sinon
@@ -127,17 +127,16 @@ function touched(r: Rect): { x: number; y: number }[] {
  */
 export function stairLayout(level: Level, stairs: readonly StairEnd[]): StairLayout {
   const owners = floorOwners(level);
-  const groups = new Map<string, StairSymbol>();
+  const symbols: StairSymbol[] = [];
   for (const end of stairs) {
     for (const zone of end.at) {
-      const key = `${zone.x},${zone.y},${zone.w},${zone.h}`;
-      const g = groups.get(key);
+      // seuls deux colimaçons partagent un symbole
+      const g = end.kind === 'spiral' ? symbols.find((s) => s.kind === 'spiral' && sameRect(s.zone, zone)) : undefined;
       if (g) g.ends.push(end);
-      else groups.set(key, { kind: end.kind, zone, draw: { ...zone, dir: 's', end: end.end }, ends: [end] });
+      else symbols.push({ kind: end.kind, zone, draw: { ...zone, dir: 's', end: end.end }, ends: [end] });
     }
   }
   const cages = new Set<number>();
-  const symbols = [...groups.values()];
   for (const g of symbols) {
     const ends = new Set(g.ends.map((e) => e.end));
     const end = ends.size > 1 ? 'both' : g.ends[0]!.end;

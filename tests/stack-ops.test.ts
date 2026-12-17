@@ -13,7 +13,7 @@ import { assignFunctions } from '../src/decor/assign';
 import { getTheme } from '../src/decor/themes';
 import { placeStairway } from '../src/gen/stairPlacement';
 import { checkStackInvariants } from './invariants';
-import { pointKey, rectCells } from '../src/core/geometry';
+import { pointKey, rectCells, rectsOverlap } from '../src/core/geometry';
 import { doorApproach, floorOwners } from '../src/decor/openings';
 
 type Ambiance = LevelSpec['ambiance'];
@@ -598,5 +598,43 @@ describe('colimaçon de la tour (§6.1 bis) : pièce ronde dédiée ou coin, jam
     const ordinary = lv.rooms.filter((r) => !r.stairs).length;
     if (short && short.code === 'rooms-short') expect(short.placed).toBe(ordinary);
     else expect(ordinary).toBeGreaterThanOrEqual(spec(s, 1).params.roomCount);
+  });
+});
+
+describe('partage de zone : seuls deux colimaçons (revue Codex)', () => {
+  /** Séquence de la revue : + sous-sol, rez-de-chaussée → Tour de sorcier, + étage. */
+  function review(seed: string): DungeonStack {
+    const seedFor = (f: number) => `${seed}-${f}`;
+    let s = stackFromQuery(`seed=${seed}&shapes=varied&round=3`).stack;
+    s = addLevel(s, 'down', seedFor);
+    s = updateLevel(s, 0, spec(s, 0).params, { ...spec(s, 0).ambiance, theme: 'wizard' });
+    return addLevel(s, 'up', seedFor);
+  }
+
+  test('un rez-de-chaussée devenu Tour de sorcier : le nouvel escalier a sa propre zone ; lien aller-retour', () => {
+    for (const seed of ['review', 'review2', 'review3', 'review4']) {
+      const s = review(seed);
+      const gen = generateStack(s);
+      expect(checkStackInvariants(s, gen), seed).toEqual([]);
+      const down = s.stairways.find((st) => st.upper === 0)!;
+      const up = s.stairways.find((st) => st.lower === 0)!;
+      expect(down.spiral, seed).toBeUndefined();
+      expect(up.spiral, seed).toBe(true);
+      expect(gen.stairways).toHaveLength(2);
+      for (const a of up.at) for (const b of down.at) expect(rectsOverlap(a, b), seed).toBe(false);
+      const back = stackFromQuery(stackToQuery(s, DEFAULT_RENDER)).stack;
+      expect(back).toEqual(s);
+      expect(hashes(back)).toEqual(hashes(s));
+    }
+  });
+
+  test('non-régression : une tour créée en Tour de sorcier partage un seul colimaçon sur 3 niveaux', () => {
+    for (let i = 0; i < 6; i++) {
+      const s0 = ground({ seed: `share${i}`, roomShapes: 'varied', roundRooms: 3 }, 'wizard');
+      const s = addLevel(addLevel(s0, 'up', seedFor(`share${i}`)), 'down', seedFor(`share${i}`));
+      expect(checkStackInvariants(s, generateStack(s))).toEqual([]);
+      expect(s.stairways.every((st) => st.spiral === true)).toBe(true);
+      expect(s.stairways[0]!.at).toEqual(s.stairways[1]!.at);
+    }
   });
 });
