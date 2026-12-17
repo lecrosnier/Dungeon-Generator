@@ -11,7 +11,7 @@ import { canonicalRect, entranceSide } from './building/orient';
 import { growCavernAround } from './caves/cavern';
 import { caveWorkAreaSide, growCavesAround } from './caves/chain';
 import { KindChooser } from './connectionKind';
-import { around, contourRect, fallbackLevel, plantOf } from './fallback';
+import { around, contourFloors, contourRect, fallbackLevel, plantOf } from './fallback';
 import { finish, generate, MIXED_CARVED_RATIO } from './generate';
 import { coversRect, growLayoutAround, workAreaSide, type Draft } from './layout';
 import { addLoops } from './loops';
@@ -138,11 +138,16 @@ function buildingAttempts(p: GenerationParams, c: LevelConstraints, root: Rng): 
 function classicAttempts(p: GenerationParams, c: LevelConstraints, root: Rng): Built | null {
   const planned = Math.round(p.loopRate * p.roomCount);
   const target = p.corridorCount === 'auto' ? null : p.corridorCount;
+  // contour de bandes (étage classique au-dessus d'un bâtiment) : sol dans celui des bandes, carte élargie d'une case
+  // pour qu'il puisse toucher leur bord
+  const floorIn = c.contour?.kind === 'bands' ? contourFloors(c.contour) : undefined;
   let best: { draft: Draft; kinds: KindChooser } | null = null;
   for (let k = 0; k < ATTEMPTS; k++) {
     const rng = root.fork(k === 0 ? 'level' : `level#${k + 1}`);
     const kinds = new KindChooser(rng.fork('kinds'), p, p.roomCount - 1 + planned, target, planned);
-    const draft = growLayoutAround(rng, p, workArea(p, c, k), kinds, plantOf(c));
+    const area = workArea(p, c, k);
+    const grown = floorIn ? growLayoutAround(rng, p, dilate(area), kinds, { ...plantOf(c), floorIn }) : growLayoutAround(rng, p, area, kinds, plantOf(c));
+    const draft = grown && floorIn ? { ...grown, bounds: area } : grown;
     if (!draft) continue;
     if (!best || countRooms(draft) > countRooms(best.draft)) best = { draft, kinds };
     if (countRooms(draft) >= p.roomCount) break;
@@ -177,6 +182,8 @@ function workArea(p: GenerationParams, c: LevelConstraints, k: number): Rect {
   if (c.contour) return contourRect(c.contour);
   return around(c.anchors.flatMap((a) => a.at), Math.round(workSide(p) * GROWTH_FACTOR ** k));
 }
+
+const dilate = (r: Rect): Rect => ({ x: r.x - 1, y: r.y - 1, w: r.w + 2, h: r.h + 2 });
 
 /** Côté de la zone de travail habituelle d'un niveau non symétrique, selon son mode. */
 export function workSide(p: GenerationParams): number {

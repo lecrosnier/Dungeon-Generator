@@ -110,7 +110,10 @@ export function generateStack(stack: DungeonStack): StackResult {
   return { levels, warnings, stairways };
 }
 
-/** Ajoute un étage (`up`) ou un sous-sol (`down`) au bout de la pile ; 5 niveaux au plus. */
+/**
+ * Ajoute un étage (`up`) ou un sous-sol (`down`) au bout de la pile ; 5 niveaux au plus. Il reprend les réglages du
+ * voisin : un étage au-dessus d'un niveau symétrique est donc symétrique par défaut (le MJ peut le décocher).
+ */
 export function addLevel(stack: DungeonStack, direction: 'up' | 'down', seedFor: (floor: number) => string): DungeonStack {
   if (stack.levels.length >= MAX_LEVELS) return stack;
   const n = edge(stack, direction);
@@ -166,6 +169,8 @@ export function rerollLevel(stack: DungeonStack, floor: number, seed: string): D
  * (`planKey`) d'un niveau qui a des voisins (ou un contour) le régénère dans son contour, autour de tous ses
  * escaliers (§5.3) : bandes → rectangle englobant s'il n'est plus symétrique ; zone → bandes tirées dans la zone et
  * qui contiennent ses escaliers s'il le devient (à défaut, la zone reste et la génération peut passer en secours).
+ * Un étage non symétrique au-dessus d'un bâtiment prend les bandes de celui-ci : son sol reste dans leur sol
+ * (`floorIn` de la génération), donc dans l'emprise du dessous (choix B : sa symétrie ne suit que son réglage).
  * Les retouches ne sont pas touchées ici (l'interface les traite comme aujourd'hui, d'après `planKey`).
  */
 export function updateLevel(stack: DungeonStack, floor: number, params: GenerationParams, ambiance: LevelSpec['ambiance']): DungeonStack {
@@ -178,7 +183,9 @@ export function updateLevel(stack: DungeonStack, floor: number, params: Generati
   const stairways = anchored(gen.stairways, floor);
   let contour = usableContour(spec.contour) ?? contourOf(gen.levels.get(floor)!);
   const symmetric = normalizeParams(params).symmetric;
-  if (contour.kind === 'bands' && !symmetric) contour = { kind: 'zone', rect: contourRect(contour) };
+  const below = floor > 0 ? contourBelow(stack, gen, floor) : undefined;
+  if (!symmetric && below?.kind === 'bands') contour = allowedZone(below, 'up');
+  else if (contour.kind === 'bands' && !symmetric) contour = { kind: 'zone', rect: contourRect(contour) };
   else if (contour.kind === 'zone' && symmetric) contour = bandsFor(stack, gen, floor, contour.rect, params, stairways) ?? contour;
   contour = withSide(stack, gen, floor, contour, params);
   const { kept: _cleared, ...rest } = spec;
@@ -188,6 +195,12 @@ export function updateLevel(stack: DungeonStack, floor: number, params: Generati
     levels: stack.levels.map((l) => (l.floor !== 0 && l.contour ? { ...l, contour: withSide(stack, gen, l.floor, l.contour, l.params) } : l)),
   };
   return { levels: replace(others, { ...rest, params, ambiance, contour }), stairways };
+}
+
+/** Contour du niveau sous l'étage `floor` (enregistré, sinon celui de son plan) ; undefined sans niveau dessous. */
+function contourBelow(stack: DungeonStack, gen: StackResult, floor: number): FrozenContour | undefined {
+  const spec = stack.levels.find((l) => l.floor === floor - 1);
+  return spec && (usableContour(spec.contour) ?? contourOf(gen.levels.get(spec.floor)!));
 }
 
 /**
@@ -232,7 +245,8 @@ function bandsFor(
 /**
  * Nouveau donjon : nouvelles seeds pour tous les niveaux (mêmes réglages et ambiances, retouches effacées), puis
  * escaliers et contours reconstruits en ajoutant les niveaux un par un : rez-de-chaussée, étages en montant,
- * sous-sols en descendant.
+ * sous-sols en descendant. Chaque niveau garde sa symétrie (choix B) : la règle « symétrique par défaut » d'un
+ * nouvel étage (`addLevel`) ne s'applique pas ici.
  */
 export function newDungeon(stack: DungeonStack, seedFor: (floor: number) => string): DungeonStack {
   const ground = stack.levels.find((l) => l.floor === 0) ?? stack.levels[0]!;
@@ -267,8 +281,7 @@ export function stairKind(upper: LevelSpec): StairKind {
  * Ajoute au bout de la pile un niveau de réglages `params` (§5.5) : zone de l'escalier choisie sur le voisin sans le
  * modifier (`placeStairway`, fonctions et piliers actuels ; colimaçon, `Stairway.spiral`, si le niveau du haut est
  * alors une Tour de sorcier : fixé ici, jamais recalculé), contour tiré dans la zone permise (§6.3) et qui contient
- * cette zone. Un étage au-dessus d'un bâtiment est
- * symétrique ; un étage n'est jamais en grottes (→ Variées).
+ * cette zone. Un étage n'est jamais en grottes (→ Variées) ; sa symétrie est celle de `asked` (choix B).
  */
 function insertLevel(stack: DungeonStack, direction: 'up' | 'down', asked: GenerationParams, ambiance: LevelSpec['ambiance']): DungeonStack {
   const gen = generateStack(stack);
@@ -281,7 +294,6 @@ function insertLevel(stack: DungeonStack, direction: 'up' | 'down', asked: Gener
   const retouches = retouchesFromQuery(n.retouchesQuery, nLevel, canHavePillars, theme === 'none' ? undefined : getTheme(theme));
   const params = { ...asked };
   if (direction === 'up' && CAVE_MODES.has(params.roomShapes)) params.roomShapes = 'varied';
-  if (direction === 'up' && nContour.kind === 'bands') params.symmetric = true;
   const spiral = stairKind(direction === 'up' ? { floor, params, ambiance, retouchesQuery: '' } : n) === 'spiral';
   const at = placeStairway(nLevel, {
     theme,
@@ -307,8 +319,9 @@ function insertLevel(stack: DungeonStack, direction: 'up' | 'down', asked: Gener
 /**
  * Contour d'un nouveau niveau : symétrique, des bandes (au-dessus d'un bâtiment, tirées dans ses bandes par
  * `drawUpperBands` ; sinon tirées dans la zone permise, orientées comme le rez-de-chaussée symétrique ou vers la zone
- * d'arrivée), la première qui tient l'escalier sans génération de secours ; sinon la zone de travail habituelle du
- * mode centrée sur l'escalier, rognée à la zone permise.
+ * d'arrivée), la première qui tient l'escalier sans génération de secours ; non symétrique au-dessus d'un bâtiment,
+ * ses bandes (le sol de l'étage y reste, `floorIn`) ; sinon la zone de travail habituelle du mode centrée sur
+ * l'escalier, rognée à la zone permise.
  */
 function newContour(
   stack: DungeonStack, gen: StackResult, nContour: FrozenContour, direction: 'up' | 'down', floor: number, params: GenerationParams, stair: Stairway,
@@ -325,6 +338,7 @@ function newContour(
     const chosen = firstHolding(unique, (c) => constraints(floor, c, [stair], orientation), params);
     if (chosen) return chosen;
   }
+  if (!params.symmetric && direction === 'up' && nContour.kind === 'bands') return allowedZone(nContour, 'up');
   // pièce ronde d'un colimaçon : hors du nombre de salles, elle prend la place d'autres salles (§6.1 bis)
   const sized = stair.spiral ? { ...params, roomCount: params.roomCount + SPIRAL_ROOMS } : params;
   const rect = clip(around(stair.at, Math.round(workSide(sized))), allowed);

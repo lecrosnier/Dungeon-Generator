@@ -380,6 +380,64 @@ describe('limites et réglages par défaut', () => {
   });
 });
 
+describe('symétrie d\'un étage : son propre réglage seulement (choix B)', () => {
+  /** Séquence de la revue : + étage sur un rez-de-chaussée classique, puis rez-de-chaussée → symétrique. */
+  const review = (seed: string): DungeonStack => groundSymmetric(addLevel(ground({ seed }), 'up', seedFor(seed)), true);
+
+  test('séquence de la revue : l\'étage reste classique à chaque étape, Nouveau donjon compris', () => {
+    for (const seed of ['review', 'r1', 'r2', 'r3', 'r4', 'r5']) {
+      const added = addLevel(ground({ seed }), 'up', seedFor(seed));
+      expect(spec(added, 1).params.symmetric).toBe(false);
+      const sym = review(seed);
+      expect(spec(sym, 0).params.symmetric).toBe(true);
+      expect(spec(sym, 1).params.symmetric).toBe(false);
+      expectValid(sym);
+      const n = newDungeon(sym, seedFor(`neuf-${seed}`));
+      expect(spec(n, 1).params.symmetric).toBe(false);
+      expect(spec(n, 0).params.symmetric).toBe(true);
+      expectValid(n);
+      const again = newDungeon(n, seedFor(`encore-${seed}`));
+      expect(spec(again, 1).params.symmetric).toBe(false);
+      expectValid(again);
+    }
+  });
+
+  test('un nouvel étage au-dessus d\'un niveau symétrique est symétrique par défaut', () => {
+    const s = removeLevel(review('review'), 1);
+    const up = spec(addLevel(s, 'up', seedFor('de-nouveau')), 1);
+    expect(up.params.symmetric).toBe(true);
+    expect(up.contour?.kind).toBe('bands');
+  });
+
+  test('lien avec un étage classique au-dessus d\'un symétrique : se régénère à l\'identique, dans le contour du dessous', () => {
+    for (const seed of ['review', 'r1', 'r2']) {
+      for (const s of [review(seed), newDungeon(review(seed), seedFor(`neuf-${seed}`))]) {
+        const back = stackFromQuery(stackToQuery(s, DEFAULT_RENDER)).stack;
+        expect(back).toEqual(s);
+        expect(hashes(back)).toEqual(hashes(s));
+        expect(spec(back, 1).params.symmetric).toBe(false);
+        expectValid(back);
+      }
+    }
+  });
+
+  test('décocher Symétrique sur un étage au-dessus d\'un château : l\'étage reste dans l\'emprise du dessous', () => {
+    for (let i = 0; i < 8; i++) {
+      const s0 = ground({ seed: `ch${i}`, symmetric: true }, 'castle');
+      const s = addLevel(addLevel(s0, 'up', seedFor(`ch${i}`)), 'up', seedFor(`ch${i}`));
+      const before = hashes(s);
+      const classic = updateLevel(s, 1, { ...spec(s, 1).params, symmetric: false }, spec(s, 1).ambiance);
+      expect(spec(classic, 1).params.symmetric).toBe(false);
+      expect(hashes(classic).get(0)).toBe(before.get(0));
+      expect(hashes(classic).get(2)).toBe(before.get(2));
+      expectValid(classic);
+      const n = newDungeon(classic, seedFor(`neuf-ch${i}`));
+      expect(spec(n, 1).params.symmetric).toBe(false);
+      expectValid(n);
+    }
+  });
+});
+
 describe('forme des escaliers', () => {
   const level = (theme: ThemeId | 'none', p: Partial<GenerationParams> = {}, state: StateId = 'active'): LevelSpec => ({
     floor: 0, params: normalizeParams({ seed: 'k', ...p }), retouchesQuery: '',

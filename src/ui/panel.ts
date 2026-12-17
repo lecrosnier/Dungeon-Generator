@@ -67,16 +67,13 @@ export function panelVisibility(p: GenerationParams): Record<PanelFieldId, boole
 export type { PanelLevel };
 
 /**
- * Règles du niveau `floor` de la pile pour le panneau (spec multi-niveaux §5.3, §6.3) : Symétrique verrouillée sur un
- * étage tant que le niveau du dessous est symétrique ; contour figé dès que le niveau a un voisin ou qu'il en a gardé
- * un (`LevelSpec.contour`).
+ * Règles du niveau `floor` de la pile pour le panneau (spec multi-niveaux §5.3, §6.3) : contour figé dès que le niveau
+ * a un voisin ou qu'il en a gardé un (`LevelSpec.contour`). Symétrique n'est jamais verrouillée (choix B).
  */
 export function panelLevel(stack: DungeonStack, floor: number): PanelLevel {
   const spec = stack.levels.find((l) => l.floor === floor);
-  const below = stack.levels.find((l) => l.floor === floor - 1);
   return {
     floor,
-    symmetricLocked: floor > 0 && below !== undefined && normalizeParams(below.params).symmetric,
     contourFrozen: stack.levels.length > 1 || spec?.contour !== undefined,
     multiLevel: stack.levels.length > 1,
   };
@@ -320,7 +317,7 @@ export function mountPanel(
     bigCount.disabled = locked.big;
     bigSize.disabled = locked.big || p.bigRooms === 0;
     passage.disabled = locked.passage;
-    symmetric.disabled = locked.symmetric || level.symmetricLocked;
+    symmetric.disabled = locked.symmetric;
     footprint.disabled = locked.symmetric || !p.symmetric;
     corr.disabled = connection || p.corridorCount === 'auto';
     // Réglage sans effet dans le mode courant : masqué, libellé compris (refonte UI §8).
