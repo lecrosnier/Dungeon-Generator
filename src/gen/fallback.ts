@@ -1,4 +1,4 @@
-import { rectCells, type Rect, type Side } from '../core/geometry';
+import { rectCells, type Point, type Rect, type Side } from '../core/geometry';
 import type { GenerationParams, RoomShape } from '../core/model';
 import type { Rng } from '../core/rng';
 import type { FrozenContour } from '../core/stack';
@@ -20,7 +20,8 @@ const AROUND = 4;
  * quel que soit le mode. Les bornes sont le rectangle du contour (celui des bandes pour un bâtiment) et le sol
  * reste dedans. Une zone collée au bord du contour garde son sol contre ce bord : sa salle n'a alors pas de mur
  * dans la zone (seul écart à la marge d'une case). Dernier recours, et toujours pour le rez-de-chaussée d'un
- * bâtiment symétrique (porte extérieure sur l'axe) : une seule salle couvrant toutes les zones.
+ * bâtiment symétrique (porte extérieure sur l'axe) : une seule salle couvrant toutes les zones, ou, dans un
+ * bâtiment dont les zones sont dans des bandes différentes, une salle par bande (`singleRoom`).
  */
 export function fallbackLevel(params: GenerationParams, c: LevelConstraints, rng: Rng): Draft {
   const plant = plantOf(c);
@@ -44,7 +45,8 @@ export function fallbackLevel(params: GenerationParams, c: LevelConstraints, rng
     const draft = growLayoutAround(r, lp, grown, kinds, { ...plant, minSide: 3, ...(floorIn ? { floorIn } : {}) });
     if (draft) return { ...draft, bounds: area };
   }
-  return singleRoom(params, plant, area);
+  const inBands = c.contour?.kind === 'bands' ? { floors: floorIn!, walls: contourInnerWalls(c.contour), zones: anchorRects(c) } : undefined;
+  return singleRoom(params, plant, area, inBands);
 }
 
 const dilate = (r: Rect): Rect => ({ x: r.x - 1, y: r.y - 1, w: r.w + 2, h: r.h + 2 });
@@ -57,21 +59,45 @@ const dilate = (r: Rect): Rect => ({ x: r.x - 1, y: r.y - 1, w: r.w + 2, h: r.h 
 export function plantOf(c: LevelConstraints, dx = 0, dy = 0): Plant {
   const arrival = c.floor !== 0 ? c.anchors.find((a) => a.arrival) : undefined;
   const shift = (r: Rect): Rect => ({ ...r, x: r.x + dx, y: r.y + dy });
-  const rects = [...(arrival?.at ?? []), ...c.anchors.filter((a) => a !== arrival).flatMap((a) => a.at)];
-  const plant: Plant = { zones: clusterZones(rects.map(shift)), arrival: arrival !== undefined };
+  const plant: Plant = { zones: clusterZones(anchorRects(c).map(shift)), arrival: arrival !== undefined };
   const spirals = c.anchors.filter((a) => a.kind === 'spiral').flatMap((a) => a.at.map(shift));
   if (spirals.length > 0) plant.spirals = spirals;
   return plant;
 }
 
+/** Zones imposées de `c`, non regroupées : hors du rez-de-chaussée, celles de l'arrivée en tête. */
+function anchorRects(c: LevelConstraints): Rect[] {
+  const arrival = c.floor !== 0 ? c.anchors.find((a) => a.arrival) : undefined;
+  return [...(arrival?.at ?? []), ...c.anchors.filter((a) => a !== arrival).flatMap((a) => a.at)];
+}
+
 /** Sol des bandes d'un contour de bâtiment, dans le repère commun. */
 export function contourFloors(contour: FrozenContour & { kind: 'bands' }): Rect[] {
   const { rects, bounds } = bandRects(contour.bands);
+  return rects.map(toCommon(contour, bounds));
+}
+
+/**
+ * Rangées de mur intérieures d'un contour de bâtiment, dans le repère commun : entre deux bandes contiguës, sur les
+ * colonnes communes aux deux (la galerie d'axe du bâtiment les traverse). Ni le mur extérieur ni les coins d'un T
+ * ou d'une croix. Le sol des bandes et ces rangées forment l'intérieur du bâtiment, où un étage peut poser son sol.
+ */
+export function contourInnerWalls(contour: FrozenContour & { kind: 'bands' }): Rect[] {
+  const { rects, bounds } = bandRects(contour.bands);
+  return rects.slice(1).map((b, i) => {
+    const a = rects[i]!;
+    const x = Math.max(a.x, b.x);
+    return { x, y: a.y + a.h, w: Math.min(a.x + a.w, b.x + b.w) - x, h: 1 };
+  }).map(toCommon(contour, bounds));
+}
+
+/** Passage du repère canonique d'un contour de bâtiment (emprise `bounds`) au repère commun. */
+function toCommon(contour: FrozenContour & { kind: 'bands' }, bounds: Rect): (q: Rect) => Rect {
   const orient = orientRect(contour.side, bounds.w, bounds.h);
-  return rects.map((q) => {
+  return (q) => {
     const o = orient(q);
     return { ...o, x: o.x + contour.origin.x, y: o.y + contour.origin.y };
-  });
+  };
 }
 
 /** Rectangle d'un contour figé dans le repère commun (englobant des bandes pour un bâtiment). */
@@ -96,16 +122,31 @@ function union(a: Rect, b: Rect): Rect {
 }
 
 /**
- * Dernier recours : une salle rectangulaire couvrant toutes les zones, bornes = zone de travail. Au
+ * Bâtiment du dernier recours : sol (`floors`, dans l'ordre des bandes), murs entre bandes contiguës (`walls[k]`
+ * entre `k` et `k + 1`) et zones imposées non regroupées (deux zones de part et d'autre d'un mur entre bandes le
+ * sont dans `Plant.zones`), l'arrivée en tête.
+ */
+type InBands = { floors: readonly Rect[]; walls: readonly Rect[]; zones: readonly Rect[] };
+
+/**
+ * Dernier recours : une salle rectangulaire couvrant toutes les zones, bornes = zone de travail. Dans un bâtiment
+ * (`inBands`), si les zones tombent dans des bandes différentes, une salle par bande, de la première à la dernière
+ * bande touchée, reliées par une porte au milieu du mur entre deux bandes : le sol reste dans celui des bandes. Au
  * rez-de-chaussée, la salle s'étend jusqu'à la ligne intérieure d'un côté libre (celui demandé d'abord ; au centre,
  * elle couvre aussi le centre) et la porte extérieure est sur le bord, au milieu de la salle, ou sur l'axe pour un
  * bâtiment symétrique (bornes réduites d'une case au besoin pour un axe entier). Si la salle touche les quatre bords,
  * la porte reste à une case hors des bornes : seul cas où le contour est dépassé.
  */
-function singleRoom(params: GenerationParams, plant: Plant, area: Rect): Draft {
+function singleRoom(params: GenerationParams, plant: Plant, area: Rect, inBands?: InBands): Draft {
   // sans zone imposée (rez-de-chaussée resté figé sans voisin) : salle de 3×3 au centre
   const box = plant.zones.length > 0 ? plant.zones.reduce(union)
     : { x: area.x + Math.floor(area.w / 2) - 1, y: area.y + Math.floor(area.h / 2) - 1, w: 3, h: 3 };
+  // zones dans des bandes différentes : cases à couvrir par une salle de leur bande (zones, puis côté entrée)
+  const split = inBands && bandOf(inBands, inBands.zones) ? inBands : undefined;
+  const cover: Rect[] = [...(split?.zones ?? plant.zones)];
+  const reaches = (p: Point) => !split || split.floors.some((q) => inside({ ...p, w: 1, h: 1 }, q));
+  /** Case de la salle d'entrée (une salle par bande) : l'arrivée, ou contre la porte extérieure. */
+  let entry: Rect | undefined = cover[0];
   let bounds = area;
   let room = box;
   let entranceDoor: DraftDoor = { at: { x: box.x, y: box.y }, orientation: 'h' };
@@ -123,25 +164,94 @@ function singleRoom(params: GenerationParams, plant: Plant, area: Rect): Draft {
         : (params.symmetric ? b.y + (b.h - 1) / 2 : Math.min(Math.max(box.y + Math.floor(box.h / 2), b.y + 1), b.y + b.h - 2));
       const at = { n: { x: along, y: b.y }, s: { x: along, y: b.y + b.h - 1 }, w: { x: b.x, y: along }, e: { x: b.x + b.w - 1, y: along } }[side];
       const inner = { x: at.x - DIRS[side].x, y: at.y - DIRS[side].y };
+      if (!reaches(inner)) continue;
       room = union(room, { ...inner, w: 1, h: 1 });
-      if (params.entrance === 'center' && !params.symmetric) room = union(room, { x: b.x + Math.floor(b.w / 2), y: b.y + Math.floor(b.h / 2), w: 1, h: 1 });
+      cover.push({ ...inner, w: 1, h: 1 });
+      entry = { ...inner, w: 1, h: 1 };
+      const center = { x: b.x + Math.floor(b.w / 2), y: b.y + Math.floor(b.h / 2) };
+      if (params.entrance === 'center' && !params.symmetric && reaches(center)) {
+        room = union(room, { ...center, w: 1, h: 1 });
+        cover.push({ ...center, w: 1, h: 1 });
+      }
       bounds = b;
       door = { at, side };
       break;
     }
     if (!door) {
       const side = order[0] as Side;
-      const at = { n: { x: box.x + Math.floor(box.w / 2), y: box.y - 1 }, s: { x: box.x + Math.floor(box.w / 2), y: box.y + box.h },
-        w: { x: box.x - 1, y: box.y + Math.floor(box.h / 2) }, e: { x: box.x + box.w, y: box.y + Math.floor(box.h / 2) } }[side];
+      // une salle par bande : porte contre la salle la plus avancée de ce côté
+      const r = split ? edgeRoom(bandRooms(split, cover).rooms, side) : box;
+      entry = r;
+      const at = { n: { x: r.x + Math.floor(r.w / 2), y: r.y - 1 }, s: { x: r.x + Math.floor(r.w / 2), y: r.y + r.h },
+        w: { x: r.x - 1, y: r.y + Math.floor(r.h / 2) }, e: { x: r.x + r.w, y: r.y + Math.floor(r.h / 2) } }[side];
       door = { at, side };
     }
     entranceDoor = { at: door.at, orientation: door.side === 'n' || door.side === 's' ? 'h' : 'v', outside: true };
   }
-  const shape: RoomShape = { kind: 'rect', rect: room };
   const map = new FloorMap(dilate(bounds));
+  if (split) {
+    const { rooms, doors } = bandRooms(split, cover);
+    // la salle d'entrée, puis les autres dans l'ordre des bandes
+    const first = rooms.findIndex((r) => inside(entry!, r));
+    const order = [first, ...rooms.keys()].filter((i, k, a) => a.indexOf(i) === k);
+    const key = (i: number) => order.indexOf(i);
+    rooms.forEach((r) => map.place(rectCells(r), []));
+    map.place([], [...doors.map((d) => d.at), ...(entranceDoor.outside ? [entranceDoor.at] : [])]);
+    return {
+      bounds,
+      map,
+      rooms: order.map((i) => ({ key: key(i), shape: { kind: 'rect', rect: rooms[i]! }, isEntrance: key(i) === 0 })),
+      connections: doors.map((d, i) => ({ a: key(i), b: key(i + 1), kind: 'direct', doors: [d], isLoop: false })),
+      entranceDoor,
+    };
+  }
+  const shape: RoomShape = { kind: 'rect', rect: room };
   map.place(rectCells(room), entranceDoor.outside ? [entranceDoor.at] : []);
   return { bounds, map, rooms: [{ key: 0, shape, isEntrance: true }], connections: [], entranceDoor };
 }
+
+/**
+ * Indices des bandes de `inBands` tenant chaque rectangle de `rects` ; null si tous sont dans une même bande ou si
+ * l'un n'est dans aucune (une seule salle, comme sans bâtiment).
+ */
+function bandOf(inBands: InBands, rects: readonly Rect[]): number[] | null {
+  const idx = rects.map((r) => inBands.floors.findIndex((q) => inside(r, q)));
+  return idx.some((i) => i < 0) || new Set(idx).size < 2 ? null : idx;
+}
+
+/**
+ * Une salle par bande, de la première à la dernière bande tenant un rectangle de `cover` (tous dans une bande) :
+ * l'englobant des rectangles de sa bande et des cases contre les portes ; une porte au milieu du mur entre deux
+ * bandes consécutives (`doors[k]` entre `rooms[k]` et `rooms[k + 1]`).
+ */
+function bandRooms(inBands: InBands, cover: readonly Rect[]): { rooms: Rect[]; doors: DraftDoor[] } {
+  const idx = cover.map((r) => inBands.floors.findIndex((q) => inside(r, q)));
+  const lo = Math.min(...idx), hi = Math.max(...idx);
+  const parts: Rect[][] = [];
+  for (let k = lo; k <= hi; k++) parts.push(cover.filter((_, i) => idx[i] === k));
+  const doors: DraftDoor[] = [];
+  for (let k = lo; k < hi; k++) {
+    const w = inBands.walls[k]!;
+    const across = w.h === 1; // mur horizontal (bâtiment ouvert au nord ou au sud)
+    const at = across ? { x: w.x + Math.floor(w.w / 2), y: w.y } : { x: w.x, y: w.y + Math.floor(w.h / 2) };
+    const d = across ? { x: 0, y: 1 } : { x: 1, y: 0 };
+    const sides = [{ x: at.x - d.x, y: at.y - d.y }, { x: at.x + d.x, y: at.y + d.y }];
+    for (const p of sides) {
+      const band = inside({ ...p, w: 1, h: 1 }, inBands.floors[k]!) ? k : k + 1;
+      parts[band - lo]!.push({ ...p, w: 1, h: 1 });
+    }
+    doors.push({ at, orientation: across ? 'h' : 'v' });
+  }
+  return { rooms: parts.map((p) => p.reduce(union)), doors };
+}
+
+/** Salle de `rooms` qui avance le plus du côté `side`. */
+function edgeRoom(rooms: readonly Rect[], side: Side): Rect {
+  const reach = (r: Rect) => ({ n: -r.y, s: r.y + r.h, w: -r.x, e: r.x + r.w }[side]);
+  return rooms.reduce((a, b) => (reach(b) > reach(a) ? b : a));
+}
+
+const inside = (r: Rect, q: Rect): boolean => r.x >= q.x && r.y >= q.y && r.x + r.w <= q.x + q.w && r.y + r.h <= q.y + q.h;
 
 /**
  * Bornes d'un bâtiment symétrique dont l'axe (perpendiculaire au côté `side`) tombe sur une case : la zone, ou

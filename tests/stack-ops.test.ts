@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import type { GenerationParams } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
-import type { DungeonStack, LevelSpec, Stairway } from '../src/core/stack';
+import type { DungeonStack, FrozenContour, LevelSpec, Stairway } from '../src/core/stack';
 import { addLevel, generateStack, newDungeon, removeLevel, rerollLevel, stairKind, updateLevel } from '../src/core/stackOps';
 import { stackFromQuery, stackToQuery } from '../src/core/stackQuery';
 import type { StateId, ThemeId } from '../src/decor/ids';
 import { hashDungeon } from '../src/gen/generate';
 import { contourOf } from '../src/gen/level';
+import { contourFloors } from '../src/gen/fallback';
+import { shapeCells } from '../src/core/shapes';
 import { DEFAULT_RENDER } from '../src/render/options';
 import { canHavePillars } from '../src/core/retouches';
 import { assignFunctions } from '../src/decor/assign';
@@ -421,6 +423,22 @@ describe('symétrie d\'un étage : son propre réglage seulement (choix B)', () 
     }
   });
 
+  test('étage 2 au-dessus d\'un étage 1 classique sur un rez-de-chaussée symétrique : un réglage de l\'étage 1 ne change pas l\'étage 2', () => {
+    for (const seed of ['review', 'r1', 'r2', 'r3']) {
+      const s = addLevel(review(seed), 'up', seedFor(seed));
+      expect(spec(s, 1).params.symmetric).toBe(false);
+      expectValid(s);
+      const before = hashes(s).get(2);
+      const p1 = spec(s, 1).params;
+      for (const change of [{ roomCount: p1.roomCount + 3 }, { loopRate: p1.loopRate > 0 ? 0 : 0.3 }, { roomShapes: 'varied' as const }]) {
+        const t = updateLevel(s, 1, { ...p1, ...change }, spec(s, 1).ambiance);
+        expect(spec(t, 1).params.symmetric, `${seed} ${JSON.stringify(change)}`).toBe(false);
+        expect(hashes(t).get(2), `${seed} ${JSON.stringify(change)}`).toBe(before);
+        expect(checkStackInvariants(t, generateStack(t)), `${seed} ${JSON.stringify(change)}`).toEqual([]);
+      }
+    }
+  });
+
   test('décocher Symétrique sur un étage au-dessus d\'un château : l\'étage reste dans l\'emprise du dessous', () => {
     for (let i = 0; i < 8; i++) {
       const s0 = ground({ seed: `ch${i}`, symmetric: true }, 'castle');
@@ -636,5 +654,41 @@ describe('partage de zone : seuls deux colimaçons (revue Codex)', () => {
       expect(s.stairways.every((st) => st.spiral === true)).toBe(true);
       expect(s.stairways[0]!.at).toEqual(s.stairways[1]!.at);
     }
+  });
+});
+
+describe('un étage reste dans le bâtiment du dessous', () => {
+  /** Château symétrique de trois niveaux (rez-de-chaussée et deux étages) sur l'emprise `footprint`. */
+  const castle = (footprint: GenerationParams['footprint'], i: number): DungeonStack => {
+    const seed = `${footprint}${i}`;
+    const s0 = ground({ seed, symmetric: true, footprint }, 'castle');
+    return addLevel(addLevel(s0, 'up', seedFor(seed)), 'up', seedFor(seed));
+  };
+
+  test('balayage : 160 piles symétriques (rect, T, croix, U) et 80 avec un étage classique, dans les bandes', () => {
+    const failed: string[] = [];
+    for (const footprint of ['rect', 't', 'cross', 'u'] as const) {
+      for (let i = 0; i < 40; i++) {
+        const s = castle(footprint, i);
+        const states: [string, DungeonStack][] = [[`${footprint}${i}`, s]];
+        if (i % 2 === 1) {
+          const floor = i % 4 === 1 ? 1 : 2;
+          states.push([`${footprint}${i} étage ${floor} classique`, updateLevel(s, floor, { ...spec(s, floor).params, symmetric: false }, spec(s, floor).ambiance)]);
+        }
+        for (const [label, t] of states) {
+          const g = generateStack(t);
+          const errors = checkStackInvariants(t, g);
+          // étage classique dans un bâtiment : son sol reste dans celui de ses bandes (croix 29 : dernier recours)
+          for (const l of t.levels.filter((x) => !x.params.symmetric && x.contour?.kind === 'bands')) {
+            const floors = new Set(contourFloors(l.contour as FrozenContour & { kind: 'bands' }).flatMap((r) => rectCells(r).map(pointKey)));
+            const lv = g.levels.get(l.floor)!.levels[0]!;
+            const cells = [...lv.rooms.flatMap((r) => shapeCells(r.shape)), ...lv.corridors.flatMap((c) => c.cells)];
+            if (cells.some((c) => !floors.has(pointKey(c)))) errors.push(`niveau ${l.floor} : sol hors de ses bandes`);
+          }
+          if (errors.length > 0) failed.push(`${label} : ${errors.join(' ; ')}`);
+        }
+      }
+    }
+    expect(failed).toEqual([]);
   });
 });

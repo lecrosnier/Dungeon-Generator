@@ -3,9 +3,9 @@ import { CAVE_MODES, type Door, type Dungeon, type GenerationParams, type Level 
 import { shapeBounds, shapeCells, shapeDoorSlots } from '../src/core/shapes';
 import type { DungeonStack, FrozenContour } from '../src/core/stack';
 import type { StackResult } from '../src/core/stackOps';
-import { contourRect } from '../src/gen/fallback';
+import { contourFloors, contourInnerWalls, contourRect } from '../src/gen/fallback';
 import { contourOf } from '../src/gen/level';
-import { contourHolds, reachableRooms } from '../src/gen/stairPlacement';
+import { reachableRooms } from '../src/gen/stairPlacement';
 
 const N4: readonly Point[] = [{ x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }];
 const N8: readonly Point[] = [...N4, { x: -1, y: -1 }, { x: 1, y: -1 }, { x: -1, y: 1 }, { x: 1, y: 1 }];
@@ -400,7 +400,8 @@ const inBox = (p: Point, r: Rect) => p.x >= r.x && p.y >= r.y && p.x < r.x + r.w
  * Invariants d'une pile générée (spec multi-niveaux §12), en plus de `checkInvariants` sur chaque niveau : un
  * escalier et un seul entre deux voisins ; chaque zone d'escalier couverte par le sol d'une seule salle accessible,
  * sur ses deux niveaux (mêmes zones : un seul `Stairway`) ; pas de porte extérieure hors du rez-de-chaussée ; chaque
- * niveau dans son contour figé, un étage dans celui du dessous (dans le sol de ses bandes pour un bâtiment) ; une cage `stairs` porte un escalier, sauf sur un
+ * niveau dans son contour figé, un étage dans celui du dessous (dans le sol de ses bandes et les murs entre bandes
+ * contiguës pour un bâtiment) ; une cage `stairs` porte un escalier, sauf sur un
  * rez-de-chaussée non régénéré depuis l'ajout de son premier voisin (sans contour enregistré) ; une zone gardée
  * d'escalier retiré (`LevelSpec.kept`) compte comme un escalier.
  */
@@ -432,9 +433,10 @@ export function checkStackInvariants(stack: DungeonStack, gen: StackResult): str
     }
     const below = contours.get(spec.floor - 1);
     if (spec.floor > 0 && below) {
-      // bâtiment : dans le sol de ses bandes (son emprise) ; zone : dans son rectangle
+      // bâtiment : dans son intérieur (sol des bandes et murs entre bandes contiguës) ; zone : dans son rectangle
       const box = contourRect(below);
-      const held = (c: Point) => (below.kind === 'bands' ? contourHolds(below, { ...c, w: 1, h: 1 }) : inBox(c, box));
+      const inner = below.kind === 'bands' ? [...contourFloors(below), ...contourInnerWalls(below)] : [box];
+      const held = (c: Point) => inner.some((q) => inBox(c, q));
       if (cells.some((c) => !held(c))) errors.push(`${tag} : sol hors du contour du dessous`);
     }
     const reach = reachableRooms(lv);
