@@ -153,6 +153,12 @@ export function levelChangeQuery(view: View, params: GenerationParams, render: R
   return linkOf(updateLevel(view.stack, view.floor, params, ambianceOf(render)), render, view.floor);
 }
 
+/** Vue après un changement de réglages, ou `null` si le lien calculé est celui de la vue affichée (rien à recalculer). */
+export function levelChangeView(view: View, params: GenerationParams, render: RenderOptions, fallbackSeed: () => string): View | { error: string } | null {
+  const query = levelChangeQuery(view, params, render);
+  return query === view.query ? null : tryComputeView(query, fallbackSeed, view);
+}
+
 /** Retouches du niveau sélectionné remplacées par `r` (même plan). */
 export function retouchesChangeQuery(view: View, r: Retouches): string {
   const levels = view.stack.levels.map((l) => (l.floor === view.floor ? { ...l, retouchesQuery: retouchesToQuery(r) } : l));

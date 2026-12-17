@@ -197,3 +197,11 @@ describe('multi-niveaux : onglets et réglages par niveau (spec multi-niveaux §
     expect(levelParams({ ...p, roomShapes: 'mixed' }, ground)).toEqual({ ...p, roomShapes: 'mixed' });
   });
 });
+
+test('levelChangeView : lien calculé identique à la vue affichée ⇒ null (ni recalcul ni remplacement)', async () => {
+  const { computeView, levelChangeView } = await import('../src/ui/app');
+  const view = computeView('seed=abc&rooms=6', () => 'x');
+  expect(levelChangeView(view, view.params, view.render, () => 'x')).toBeNull();
+  const changed = levelChangeView(view, { ...view.params, seed: 'autre' }, view.render, () => 'x');
+  expect(changed && !('error' in changed) && changed.params.seed).toBe('autre');
+});

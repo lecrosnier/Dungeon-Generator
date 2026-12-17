@@ -2,7 +2,7 @@ import { setFunction } from './decor/names';
 import { cycleDoorRetouche, type Retouches } from './core/retouches';
 import { t } from './i18n';
 import {
-  addLevelQuery, exportContext, functionMenuAt, levelChangeQuery, newDungeonQuery, removeLevelQuery, rerollQuery, retouchesChangeQuery,
+  addLevelQuery, exportContext, functionMenuAt, levelChangeView, newDungeonQuery, removeLevelQuery, rerollQuery, retouchesChangeQuery,
   selectFloorQuery, startView, togglePillarsAt, tryComputeView, type View,
 } from './ui/app';
 import { popDraw, pushDraw, type DrawHistory } from './ui/history';
@@ -147,7 +147,8 @@ panel = mountPanel(
     if (p.seed === '' || !current) return;
     // Retouches en cours transmises : `computeView` les garde si le plan ne change pas, les vide sinon.
     // Le panneau n'est pas resynchronisé : les règles du niveau affiché ne dépendent pas de ses propres réglages.
-    show(tryComputeView(levelChangeQuery(current, p, r), randomSeed, current));
+    const result = levelChangeView(current, p, r, randomSeed);
+    if (result) show(result);
   },
   {
     onReroll() {

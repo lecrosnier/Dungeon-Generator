@@ -9,6 +9,7 @@ import {
 import { resolveSeed } from './app';
 import { DOOR_MIX_KEYS, doorMixCaps } from './doorMix';
 import { applyPlacePreset, levelParams, SINGLE_LEVEL, type PanelLevel } from './placePresets';
+import { createScheduler } from './schedule';
 import { randomSeed } from './seed';
 
 const ENTRANCES: readonly EntrancePosition[] = ['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'];
@@ -381,7 +382,8 @@ export function mountPanel(
 
   // Pendant la saisie (`input`), on régénère sans réécrire les champs texte/nombre ;
   // la resynchronisation sur les valeurs normalisées se fait au `change`.
-  const emit = (resync: boolean, clampCorridors = false, clampRound = false): void => {
+  const scheduler = createScheduler(150);
+  const emit = (resync: boolean, clampCorridors = false, clampRound = false, deferred = !resync): void => {
     const p = levelParams(normalizeParams(read()), level);
     if (clampCorridors && p.corridorCount !== 'auto') p.corridorCount = Math.min(p.corridorCount, maxCorridors(p));
     if (clampRound && p.roundRooms !== 'auto') p.roundRooms = Math.min(p.roundRooms, p.roomCount);
@@ -395,7 +397,10 @@ export function mountPanel(
       syncLocks(p);
       environment.disabled = !p.symmetric;
     }
-    onChange(p, readRender());
+    const run = (): void => onChange(p, readRender());
+    // `input` : on attend une pause ; `change` : tout de suite, l'attente en cours est annulée.
+    if (deferred) scheduler.later(run);
+    else scheduler.now(run);
   };
 
   seed.addEventListener('input', () => {
@@ -432,7 +437,7 @@ export function mountPanel(
   }
   roomsRange.addEventListener('input', () => {
     rooms.value = roomsRange.value;
-    emit(true);
+    emit(true, false, false, true);
   });
   editSeed.addEventListener('click', () => {
     seedRow.hidden = !seedRow.hidden;
