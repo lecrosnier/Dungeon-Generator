@@ -9,7 +9,7 @@ import {
 import { resolveSeed } from './app';
 import { DOOR_MIX_KEYS, doorMixCaps } from './doorMix';
 import { applyPlacePreset, levelParams, SINGLE_LEVEL, type PanelLevel } from './placePresets';
-import { createScheduler } from './schedule';
+import { createPanelRuns } from './schedule';
 import { randomSeed } from './seed';
 
 const ENTRANCES: readonly EntrancePosition[] = ['edge-n', 'edge-s', 'edge-e', 'edge-w', 'edge-any', 'center'];
@@ -382,7 +382,7 @@ export function mountPanel(
 
   // Pendant la saisie (`input`), on régénère sans réécrire les champs texte/nombre ;
   // la resynchronisation sur les valeurs normalisées se fait au `change`.
-  const scheduler = createScheduler(150);
+  const runs = createPanelRuns(onChange, 150);
   // Réglages lus dans les champs au moment de l'appel (les champs sont la source de vérité).
   const readParams = (clampCorridors: boolean, clampRound: boolean): GenerationParams => {
     const p = levelParams(normalizeParams(read()), level);
@@ -405,8 +405,8 @@ export function mountPanel(
     }
     // `input` : on attend une pause, puis réglages et rendu sont relus ensemble sur le niveau alors affiché ;
     // `change` : tout de suite, l'attente en cours est annulée.
-    if (deferred) scheduler.later(() => onChange(readParams(clampCorridors, clampRound), readRender()));
-    else scheduler.now(() => onChange(p, readRender()));
+    if (deferred) runs.deferred(() => readParams(clampCorridors, clampRound), readRender);
+    else runs.now(p, readRender());
   };
 
   seed.addEventListener('input', () => {
@@ -468,7 +468,7 @@ export function mountPanel(
     c.addEventListener('change', () => {
       const r = readRender();
       syncRender(r);
-      scheduler.now(() => onChange(levelParams(normalizeParams(read()), level), r));
+      runs.now(levelParams(normalizeParams(read()), level), r);
     });
   }
 
@@ -574,7 +574,7 @@ export function mountPanel(
   return {
     set(p, r, l) {
       // une saisie en attente visait la vue qu'on remplace : elle ne s'appliquerait plus qu'à la mauvaise
-      scheduler.cancel();
+      runs.cancel();
       if (l) {
         level = l;
         syncLevel();

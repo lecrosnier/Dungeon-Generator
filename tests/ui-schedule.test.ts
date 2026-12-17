@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createScheduler } from '../src/ui/schedule';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createPanelRuns, createScheduler } from '../src/ui/schedule';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -42,17 +42,45 @@ test('cancel annule l\'attente', () => {
   expect(run).not.toHaveBeenCalled();
 });
 
-// Même montage que le panneau : `set()` (appelé à chaque nouvelle vue affichée) annule la saisie en attente.
-test('une saisie en attente est abandonnée quand le panneau est remis à jour (set)', () => {
-  const s = createScheduler(150);
-  const applied = vi.fn();
-  const set = (): void => s.cancel();
-  s.later(applied);
-  vi.advanceTimersByTime(100);
-  set();
-  vi.advanceTimersByTime(1000);
-  expect(applied).not.toHaveBeenCalled();
-  s.later(applied);
-  vi.advanceTimersByTime(150);
-  expect(applied).toHaveBeenCalledTimes(1);
+describe('montage du panneau (createPanelRuns)', () => {
+  test('une saisie en attente est abandonnée quand le panneau est remis à jour (set ⇒ cancel)', () => {
+    const onChange = vi.fn();
+    const runs = createPanelRuns<number, string>(onChange, 150);
+    runs.deferred(() => 1, () => 'a');
+    vi.advanceTimersByTime(100);
+    runs.cancel();
+    vi.advanceTimersByTime(1000);
+    expect(onChange).not.toHaveBeenCalled();
+    // la saisie suivante repart normalement
+    runs.deferred(() => 2, () => 'b');
+    vi.advanceTimersByTime(150);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(2, 'b');
+  });
+
+  test('un appel immédiat (change) annule la saisie en attente', () => {
+    const onChange = vi.fn();
+    const runs = createPanelRuns<number, string>(onChange, 150);
+    runs.deferred(() => 1, () => 'saisie');
+    vi.advanceTimersByTime(50);
+    runs.now(7, 'valide');
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(7, 'valide');
+    vi.advanceTimersByTime(1000);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  test('la saisie différée relit réglages et rendu au déclenchement, pas à l\'appel', () => {
+    const onChange = vi.fn();
+    const runs = createPanelRuns<number, string>(onChange, 150);
+    let params = 1;
+    let render = 'avant';
+    const readParams = vi.fn(() => params);
+    const readRender = vi.fn(() => render);
+    runs.deferred(readParams, readRender);
+    expect(readParams).not.toHaveBeenCalled();
+    expect(readRender).not.toHaveBeenCalled();
+    params = 2;
+    render = 'après';
+    vi.advanceTimersByTime(150);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(2, 'après');
+  });
 });
