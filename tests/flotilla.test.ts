@@ -46,6 +46,30 @@ describe('flottille indépendantiste', () => {
       water.has(pointKey({ x: crane.x + dx!, y: crane.y + dy! })))).toBe(true);
   });
 
+  test('l’eau du quai laisse les deux seuils et un chemin vers la grue au sec', () => {
+    const dock = levelOf([{ x: 2, y: 2, w: 12, h: 8 }], [], [{ x: 1, y: 5 }, { x: 14, y: 7 }]);
+    for (let i = 0; i < 16; i++) {
+      const { props, water } = decorLayout(dock, options, `quai-${i}`, {
+        pillars: [], geom: buildGeometry(dock), functionOverrides: new Map([[0, 'dock']]),
+      });
+      const taken = new Set(props.flatMap(p => rectCells(p).map(pointKey)));
+      const dry = new Set(rectCells(dock.rooms[0]!.shape.rect).map(pointKey).filter(k => !water.has(k) && !taken.has(k)));
+      const queue = [{ x: 2, y: 5 }];
+      const seen = new Set([pointKey(queue[0]!)]);
+      expect(dry.has(pointKey(queue[0]!))).toBe(true);
+      for (const p of queue) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const c = { x: p.x + dx, y: p.y + dy }, key = pointKey(c);
+        if (dry.has(key) && !seen.has(key)) { seen.add(key); queue.push(c); }
+      }
+      expect(seen.has('13,7')).toBe(true);
+      const crane = props.find(p => p.prop === 'dock-crane');
+      const boat = props.find(p => p.prop === 'moored-boat');
+      expect(crane).toBeDefined();
+      expect(boat).toBeDefined();
+      expect(queue.some(p => Math.abs(p.x - crane!.x) + Math.abs(p.y - crane!.y) === 1)).toBe(true);
+    }
+  });
+
   test('blocus : réserves réduites, table de rationnement et lien partageable', () => {
     const active = layout('warehouse'), blocked = layout('warehouse', 'blockade');
     expect(blocked.props.length).toBeLessThan(active.props.length);

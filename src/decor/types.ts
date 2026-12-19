@@ -12,7 +12,7 @@ export type Placement = 'E' | 'F' | 'G' | 'P';
  * d'une table centrale), plus quelques rayonnages contre les murs restés libres ; dans une salle plus petite, comme
  * `wall`.
  */
-export type Rule = 'wall' | 'wall-row' | 'row' | 'center' | 'corner' | 'scatter' | 'stacks' | 'cargo' | 'shore' | 'mooring';
+export type Rule = 'wall' | 'wall-row' | 'row' | 'center' | 'corner' | 'scatter' | 'stacks' | 'cargo' | 'mooring';
 /** Identifiant d'objet du catalogue (tâche 4). */
 export type PropId = string;
 
@@ -25,6 +25,15 @@ export interface RecipeItem {
    * bougies (hors des allées).
    */
   unlessStacks?: boolean;
+  /** Préférer les emplacements proches de cet objet, avec un éventuel intervalle en cases. */
+  near?: PropId | 'entrance';
+  /** Préférer une paroi d'extrémité pour le centre de la procession. */
+  atEnd?: boolean;
+  gap?: number;
+  /** Nombre d'exemplaires par groupe pour une pose dispersée. */
+  cluster?: number;
+  /** Pièce caractéristique, posée avant les autres éléments de la recette. */
+  essential?: boolean;
   /** Mobilier de remplacement dans une salle sous blocus. */
   underBlockade?: PropId;
   /** Garder le nombre prévu, même dans une très grande salle. */
@@ -37,7 +46,7 @@ export interface RecipeItem {
   onlyStacks?: boolean;
 }
 
-export type WaterItem = 'pool' | 'flood';
+export type WaterItem = 'pool' | 'flood' | 'dock' | 'bath';
 
 export interface RoomFunction {
   id: string;
@@ -46,6 +55,10 @@ export interface RoomFunction {
   repeat: boolean;
   recipe: readonly RecipeItem[];
   water?: WaterItem;
+  /** Allée sur le grand axe, ou depuis le devant de l'objet désigné. */
+  aisle?: true | PropId;
+  /** Les salles habitées ou de cérémonie peuvent recevoir un brasero d'appoint. */
+  brazier?: boolean;
 }
 
 export interface Theme {

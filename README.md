@@ -105,11 +105,11 @@ La **Flottille indépendantiste** propose un entrepôt de contrebande, un quai, 
 
 Changer d'état garde exactement le même plan et ne fait que l'habiller autrement :
 
-- **en activité** : stocks pleins, braseros et torches allumés ;
+- **en activité** : stocks pleins, éclairage adapté à la fonction de la salle ;
 - **à l'abandon** : mobilier renversé ou cassé, fissures et gravats ;
 - **envahi par les araignées** : nappes de toile autour d'un repaire, cocons ;
 - **inondé** : l'eau monte avec la profondeur, des débris flottent ;
-- **sous blocus** : stocks raréfiés et table de rationnement dans l’entrepôt de la flottille ;
+- **sous blocus** : stocks raréfiés, éclairage en service et table de rationnement dans l’entrepôt de la flottille ;
 - **occupé par des monstres** : camps, butin entassé, barricades aux portes.
 
 ![Les cinq états sur la même mine](docs/images/etats.gif)

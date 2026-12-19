@@ -55,14 +55,19 @@ function planOf(i: number) {
   const seed = params.seed;
   const functions = assignFunctions(level, theme, seed);
   const pillarRooms = i % 2 === 0 ? level.rooms.filter((r) => roomHasPillars(r, level)).map((r) => r.id) : [];
-  const water = waterCells(level, theme, functions, seed);
+  const water = waterCells(level, theme, functions, seed, undefined, pillarRooms);
   return { level, theme, seed, functions, pillarRooms, water };
 }
 
 /** Une empreinte de la recette (ou sa variante plus petite) tient-elle dans la salle vide ? */
 function recipeFits(level: Level, roomId: number, fn: RoomFunction, pillarRooms: readonly number[], water: ReadonlySet<string>, partial: ReadonlySet<string>): boolean {
   const room = level.rooms.find((r) => r.id === roomId)!;
-  const placer = () => new RoomPlacer(level, room, new Rng('fits'), partial, floorOwners(level), pillarRooms.includes(roomId), water);
+  const placer = () => {
+    const pl = new RoomPlacer(level, room, new Rng('fits'), partial, floorOwners(level), pillarRooms.includes(roomId), water,
+      undefined, undefined, { dryAccess: fn.water === 'dock' || fn.water === 'bath' });
+    if (fn.aisle === true) pl.reserveAisle();
+    return pl;
+  };
   for (const item of fn.recipe) {
     for (let prop: PropId | undefined = item.prop; prop !== undefined; prop = PROP_FOOTPRINT[prop]!.smaller) {
       const pl = placer();
@@ -87,6 +92,19 @@ function footprintFits(
   const wall = (x: number, y: number) => !full.has(`${x},${y}`);
   const pass = new Set(cells.map(pointKey).filter((k) => !pillars.has(k) && (!partial.has(k) || openings.some((o) => pointKey(o) === k))));
   const before = openingComponents(openings, pass);
+  const usesDryPaths = fn.water === 'dock' || fn.water === 'bath';
+  const dryBefore = usesDryPaths ? openingComponents(openings, new Set([...pass].filter(k => !water.has(k)))) : 0;
+  const accessible = (left: Set<string>, footprint: readonly Point[]): boolean => {
+    const queue = openings.filter(o => left.has(pointKey(o)));
+    const reached = new Set(queue.map(pointKey));
+    for (const p of queue) for (const [dx, dy] of N4) {
+      const q = { x: p.x + dx, y: p.y + dy }, key = pointKey(q);
+      if (left.has(key) && !reached.has(key)) { reached.add(key); queue.push(q); }
+    }
+    return footprint.some(p => N4.some(([dx, dy]) => reached.has(pointKey({ x: p.x + dx, y: p.y + dy }))));
+  };
+  const needsAccess = new Set(['bed', 'bedroll', 'chest', 'desk', 'table', 'table-benches', 'round-table', 'round-table-small',
+    'anvil', 'forge', 'cage', 'sarcophagus', 'valve', 'cauldron', 'coins', 'coin-pile', 'table-small', 'leaflet-table-small', 'printing-press', 'hand-press', 'leaflet-table', 'ration-table', 'moored-boat', 'moored-boat-small', 'dock-crane', 'bollard']);
   const xsExtent = Math.max(...cells.map(c => c.x)) - Math.min(...cells.map(c => c.x)) + 1;
   const ysExtent = Math.max(...cells.map(c => c.y)) - Math.min(...cells.map(c => c.y)) + 1;
   const range = (a: number, n: number) => Array.from({ length: n }, (_, j) => a + j);
@@ -111,11 +129,14 @@ function footprintFits(
             if (!(wall(c.x, y + dy) && wall(c.x - 1, y)) && !(wall(c.x + w - 1, y + dy) && wall(c.x + w, y))) continue;
           }
           const keys = ys.flatMap((y) => xs.map((x) => `${x},${y}`));
-          if (item.rule === 'shore' && !N4.some(([dx, dy]) => water.has(pointKey({ x: c.x + dx, y: c.y + dy })))) continue;
           if (!keys.every((k) => ok.has(k))) continue;
-          if (prop === 'moored-boat' ? !keys.every(k => water.has(k)) : prop !== 'grate' && keys.some(k => water.has(k))) continue;
+          if (prop.startsWith('moored-boat') ? !keys.every(k => water.has(k)) : prop !== 'grate' && keys.some(k => water.has(k))) continue;
           const left = new Set(pass);
           for (const k of keys) left.delete(k);
+          const usable = usesDryPaths ? new Set([...left].filter(k => !water.has(k))) : left;
+          if (usesDryPaths && openingComponents(openings, usable) > dryBefore) continue;
+          if (openings.length && needsAccess.has(prop)
+            && !accessible(usable, ys.flatMap(y => xs.map(x => ({ x, y }))))) continue;
           if (openingComponents(openings, left) === before) return `${prop} (${item.rule}, ${rot}°) en ${c.x},${c.y}`;
         }
       }
@@ -138,7 +159,8 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
     const partial = new Set(buildGeometry(level).partialCells.map(pointKey));
     const t0 = performance.now();
     const moved = new Map<number, Rect>();
-    const props = placeDecor(level, theme, functions, pillarRooms, water, seed, partial, undefined, undefined, moved);
+    const aisles = new Set<string>();
+    const props = placeDecor(level, theme, functions, pillarRooms, water, seed, partial, undefined, undefined, moved, undefined, aisles);
     placing += performance.now() - t0;
     total += props.length;
     const occupied = new Set<string>();
@@ -199,12 +221,12 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
         expect(recipeFits(level, room.id, fn, pillarRooms, water, partial), `plan ${i}, salle ${room.id} (${fn.id}) vide`).toBe(false);
         // et, d'après l'oracle qui modélise le repli, il ne reste vraiment aucune place pour la recette
         if (fn.recipe.length > 0) {
-          expect(footprintFits(fn, cells, ban, water, openings, pillars, partial), `plan ${i}, salle ${room.id} (${fn.id}) vide, repli ${relaxed}`).toBeNull();
+          expect(footprintFits(fn, cells, c => ban(c) || aisles.has(pointKey(c)), water, openings, pillars, partial), `plan ${i}, salle ${room.id} (${fn.id}) vide, repli ${relaxed}`).toBeNull();
           emptyRooms++;
         }
       } else if (fn && relaxed) {
         // l'oracle n'est pas vide de sens : il trouve la place des salles repliées qui ont reçu un objet
-        expect(footprintFits(fn, cells, ban, water, openings, pillars, partial), `plan ${i}, salle ${room.id} (${fn.id}) repliée`).not.toBeNull();
+        expect(footprintFits(fn, cells, c => ban(c) || aisles.has(pointKey(c)), water, openings, pillars, partial), `plan ${i}, salle ${room.id} (${fn.id}) repliée`).not.toBeNull();
         relaxedRooms++;
       }
       const fillProps = new Set<string>();
@@ -218,7 +240,7 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
           expect(inRoom.has(k), `${where} : hors salle`).toBe(true);
           expect(partial.has(k), `${where} : case partielle`).toBe(false);
           expect(ban(c), `${where} : case interdite (ouverture, cartouche, pilier ou case partielle)`).toBe(false);
-          if (p.prop !== 'grate') expect(water.has(k), `${where} : eau`).toBe(p.prop === 'moored-boat');
+          if (p.prop !== 'grate') expect(water.has(k), `${where} : eau`).toBe(p.prop.startsWith('moored-boat'));
         }
       }
       // ouvertures reliées : le décor ne sépare aucune ouverture d'une autre

@@ -12,7 +12,7 @@ export const sewer: Theme = {
     ] },
     { id: 'cistern', place: ['G'], repeat: false, water: 'pool', recipe: [] },
     { id: 'valve-room', place: [], repeat: false, recipe: [
-      { prop: 'valve', rule: 'wall', count: [2, 3] },
+      { prop: 'valve', near: 'entrance', gap: 1, rule: 'wall', count: [2, 3] },
     ] },
     { id: 'sewer-workers-store', place: [], repeat: false, recipe: [
       { prop: 'crate', rule: 'wall', count: [2, 5] },
@@ -21,7 +21,7 @@ export const sewer: Theme = {
     { id: 'smugglers-den', place: [], repeat: false, recipe: [
       { prop: 'crate', rule: 'wall', count: [2, 4] },
       { prop: 'barrel', rule: 'wall', count: [2, 3] },
-      { prop: 'table', rule: 'center', count: [1, 1] },
+      { prop: 'table', essential: true, rule: 'center', count: [1, 1] },
     ] },
     { id: 'settling-basin', place: [], repeat: false, water: 'pool', recipe: [] },
     { id: 'beast-lair', place: ['F'], repeat: false, recipe: [

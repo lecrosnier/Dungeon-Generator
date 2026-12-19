@@ -13,6 +13,7 @@ import type { Theme } from '../src/decor/types';
 import type { ThemeId } from '../src/decor/ids';
 import { buildGeometry } from '../src/render/geometry';
 import { pillarCenters, roomHasPillars } from '../src/render/parts/pillars';
+import { decorLayout } from '../src/render/parts/decor';
 import { labelRect } from '../src/render/parts/labels';
 import { normalizeRender } from '../src/render/options';
 import { renderLevel } from '../src/render/svg';
@@ -512,6 +513,28 @@ describe('règle `stacks` des bibliothèques', () => {
     expect(small.size).toBe(0);
   });
 
+  test('les fissures et les cocons évitent le numéro déplacé de la bibliothèque', () => {
+    const level = roomWithWestDoor(BIG);
+    const room = level.rooms[0]!;
+    const ctx = { geom: buildGeometry(level), pillars: [], functionOverrides: new Map([[room.id, 'library']]) };
+    for (const seed of SEEDS.slice(0, 40)) {
+      for (const state of ['ruined', 'webs'] as const) {
+        const layout = decorLayout(level, normalizeRender({ theme: 'wizard', state }), seed, ctx);
+        const label = layout.labels.get(room.id);
+        expect(label).toBeDefined();
+        const blocked = new Set(touchedCells(state === 'ruined' ? label! : {
+          x: label!.x - 0.5, y: label!.y - 0.5, w: label!.w + 1, h: label!.h + 1,
+        }).map(pointKey));
+        const marks = state === 'ruined' ? layout.cracks : layout.webs!.lair!.cocoons;
+        for (const mark of marks) {
+          const key = pointKey({ x: Math.floor(mark.x), y: Math.floor(mark.y) });
+          expect(blocked.has(key), seed + ' ' + state).toBe(false);
+          if (state === 'webs') expect(layout.props.some(p => cellsOf(p).some(c => pointKey(c) === key)), seed).toBe(false);
+        }
+      }
+    }
+  });
+
   test('(h bis) rendu : numéros des bibliothèques et des ateliers déplacés, ailleurs `labelRect`', () => {
     const labelsOf = (svg: string) => [...svg.matchAll(/<g class="label"><rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)"[^>]*\/><text[^>]*>(\d+)<\/text>/g)]
       .map((m) => ({ id: Number(m[4]), x: Number(m[1]), y: Number(m[2]), w: Number(m[3]) }));
@@ -540,7 +563,8 @@ describe('règle `stacks` des bibliothèques', () => {
           // Seules les grandes bibliothèques en travées et les ateliers avec pièce centrale déplacent le numéro.
           const fn = forced ? 'library' : theme === 'none' ? undefined : assignFunctions(level, getTheme(theme), params.seed).get(l.id);
           const workshop = theme === 'flotilla' && ['sail-loft', 'print-shop', 'dry-dock', 'council'].includes(fn ?? '');
-          expect(big.has(l.id) && (workshop || (fn === 'library' && state !== 'occupied')), `${params.seed} ${theme} ${state} salle ${l.id}`).toBe(true);
+          const essential = theme !== 'none' && getTheme(theme).functions.find(f => f.id === fn)?.recipe.some(r => r.essential && r.rule === 'center') && state === 'active';
+          expect(big.has(l.id) && (workshop || essential || (fn === 'library' && state !== 'occupied')), `${params.seed} ${theme} ${state} salle ${l.id}`).toBe(true);
         }
       }
     }

@@ -19,9 +19,9 @@ export const dragon: Theme = {
       { prop: 'chains', rule: 'wall', count: [1, 3] },
     ] },
     { id: 'clutch', place: [], repeat: false, recipe: [
-      { prop: 'eggs', rule: 'scatter', count: [3, 6] },
+      { prop: 'eggs', cluster: 6, fixedCount: true, rule: 'scatter', count: [3, 6] },
     ] },
-    { id: 'dragon-hoard', place: ['G', 'F'], repeat: false, recipe: [
+    { id: 'dragon-hoard', place: ['G', 'F'], repeat: false, aisle: true, recipe: [
       { prop: 'coins', rule: 'center', count: [1, 2] },
       { prop: 'chest', rule: 'scatter', count: [2, 4] },
       { prop: 'scorch', rule: 'scatter', count: [2, 4] },

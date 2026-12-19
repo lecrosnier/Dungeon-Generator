@@ -5,7 +5,7 @@ export const mine: Theme = {
   floodCorridors: false,
   stairFunctions: ['collapsed-shaft'],
   functions: [
-    { id: 'pithead', place: ['E'], repeat: false, recipe: [
+    { id: 'pithead', brazier: true, place: ['E'], repeat: false, recipe: [
       { prop: 'minecart', rule: 'scatter', count: [1, 2] },
       { prop: 'crate', rule: 'wall', count: [2, 4] },
       { prop: 'barrel', rule: 'wall', count: [1, 2] },
@@ -26,14 +26,14 @@ export const mine: Theme = {
       { prop: 'crate', rule: 'wall', count: [2, 3] },
       { prop: 'barrel', rule: 'wall', count: [1, 2] },
     ] },
-    { id: 'miners-dormitory', place: [], repeat: false, recipe: [
+    { id: 'miners-dormitory', brazier: true, place: [], repeat: false, recipe: [
       { prop: 'table', rule: 'center', count: [1, 1] },
       { prop: 'bedroll', rule: 'wall-row', count: [4, 7] },
       { prop: 'chest', rule: 'wall', count: [1, 2] },
     ] },
-    { id: 'foundry', place: [], repeat: false, recipe: [
-      { prop: 'anvil', rule: 'center', count: [1, 1] },
-      { prop: 'forge', rule: 'wall', count: [1, 1] },
+    { id: 'foundry', brazier: true, place: [], repeat: false, recipe: [
+      { prop: 'anvil', near: 'forge', fixedCount: true, gap: 1, rule: 'center', count: [1, 1] },
+      { prop: 'forge', essential: true, fixedCount: true, rule: 'wall', count: [1, 1] },
       { prop: 'barrel', rule: 'wall', count: [2, 3] },
       { prop: 'ore', rule: 'wall', count: [1, 3] },
     ] },

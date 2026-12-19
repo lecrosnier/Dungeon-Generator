@@ -34,7 +34,7 @@ export const goblin: Theme = {
       { prop: 'bones', rule: 'scatter', count: [2, 3] },
     ] },
     { id: 'dungeon', place: ['P'], repeat: false, recipe: [
-      { prop: 'cell-bars', rule: 'wall', count: [2, 4] },
+      { prop: 'cell-bars', essential: true, rule: 'wall', count: [2, 4] },
       { prop: 'chains', rule: 'wall', count: [2, 4] },
       { prop: 'bones', rule: 'scatter', count: [1, 2] },
     ] },
@@ -54,8 +54,8 @@ export const goblin: Theme = {
       { prop: 'bones', rule: 'scatter', count: [3, 5] },
     ] },
     { id: 'loot', place: ['F', 'P'], repeat: false, recipe: [
-      { prop: 'chest', rule: 'wall', count: [2, 4] },
-      { prop: 'coins', rule: 'scatter', count: [2, 3] },
+      { prop: 'chest', rule: 'wall', near: 'coins', count: [2, 4] },
+      { prop: 'coins', essential: true, rule: 'corner', count: [2, 3] },
       { prop: 'crate', rule: 'wall', count: [1, 3] },
       { prop: 'barrel', rule: 'wall', count: [1, 2] },
     ] },

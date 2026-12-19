@@ -3,7 +3,7 @@ import type { Level, Room } from '../core/model';
 import { Rng } from '../core/rng';
 import { shapeBounds, shapeCells } from '../core/shapes';
 import { buildGeometry } from '../render/geometry';
-import { pillarCenters } from '../render/parts/pillars';
+import { pillarCenters, pillarFootprint } from '../render/parts/pillars';
 import { labelRectAt } from '../render/parts/labels';
 import { labelCells } from './label';
 import { floorOwners, openingsOf } from './openings';
@@ -46,16 +46,18 @@ export interface PlacedProp {
  */
 export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: PropId }> = {
   'cargo-bale': { w: 2, h: 1, smaller: 'crate' },
-  'moored-boat': { w: 3, h: 1 },
+  'moored-boat': { w: 3, h: 1, smaller: 'moored-boat-small' },
+  'moored-boat-small': { w: 2, h: 1, smaller: 'bollard' },
+  bollard: { w: 1, h: 1 },
   'dock-crane': { w: 1, h: 1 },
   'sail': { w: 4, h: 3, smaller: 'pennant' },
-  'pennant': { w: 2, h: 1 },
+  'pennant': { w: 2, h: 1, smaller: 'pennant-small' },
   'cloth-roll': { w: 2, h: 1 },
   'printing-press': { w: 2, h: 2, smaller: 'hand-press' },
   'hand-press': { w: 1, h: 1 },
   'type-case': { w: 2, h: 1 },
-  'ration-table': { w: 2, h: 1 },
-  'leaflet-table': { w: 2, h: 1 },
+  'ration-table': { w: 2, h: 1, smaller: 'table-small' },
+  'leaflet-table': { w: 2, h: 1, smaller: 'leaflet-table-small' },
   'careened-hull': { w: 5, h: 2, smaller: 'small-hull' },
   'small-hull': { w: 2, h: 1 },
   'ship-ribs': { w: 2, h: 1 },
@@ -70,11 +72,16 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   bones: { w: 1, h: 1 },
   candles: { w: 1, h: 1 },
   carcass: { w: 2, h: 1, smaller: 'bones' },
-  'cell-bars': { w: 2, h: 2 },
+  'cell-bars': { w: 2, h: 2, smaller: 'cell-bars-small' },
+  'cell-bars-small': { w: 1, h: 1 },
   chains: { w: 1, h: 1 },
   chest: { w: 1, h: 1 },
-  coffin: { w: 1, h: 2 },
+  coffin: { w: 1, h: 2, smaller: 'coffin-niche' },
   coins: { w: 2, h: 2, smaller: 'coin-pile' },
+  'coffin-niche': { w: 1, h: 1 },
+  'table-small': { w: 1, h: 1 },
+  'leaflet-table-small': { w: 1, h: 1 },
+  'pennant-small': { w: 1, h: 1 },
   'coin-pile': { w: 1, h: 1 },
   crate: { w: 1, h: 1 },
   eggs: { w: 1, h: 1 },
@@ -86,7 +93,7 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   shelf: { w: 2, h: 1 },
   skull: { w: 1, h: 1 },
   statue: { w: 1, h: 1 },
-  table: { w: 3, h: 1 },
+  table: { w: 3, h: 1, smaller: 'table-small' },
   'table-benches': { w: 3, h: 3, smaller: 'table' },
   throne: { w: 1, h: 1 },
   urn: { w: 1, h: 1 },
@@ -105,9 +112,11 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   desk: { w: 2, h: 1 },
   well: { w: 1, h: 1 },
   boulder: { w: 1, h: 1 },
-  nest: { w: 2, h: 2, smaller: 'bones' },
+  nest: { w: 2, h: 2, smaller: 'nest-small' },
+  'nest-small': { w: 1, h: 1 },
   mushrooms: { w: 1, h: 1 },
-  chasm: { w: 2, h: 2, smaller: 'boulder' },
+  chasm: { w: 2, h: 2, smaller: 'chasm-small' },
+  'chasm-small': { w: 1, h: 1 },
   crystals: { w: 1, h: 1 },
   pew: { w: 3, h: 1 },
   bed: { w: 1, h: 2, smaller: 'bedroll' },
@@ -116,14 +125,16 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   cage: { w: 1, h: 1 },
   totem: { w: 1, h: 1 },
   cauldron: { w: 1, h: 1 },
-  'summoning-circle': { w: 3, h: 3, smaller: 'candles' },
+  'summoning-circle': { w: 3, h: 3, smaller: 'summoning-circle-small' },
+  'summoning-circle-small': { w: 1, h: 1 },
   telescope: { w: 1, h: 1 },
   minecart: { w: 1, h: 1 },
   ore: { w: 1, h: 1 },
   'tool-rack': { w: 2, h: 1 },
   tree: { w: 1, h: 1 },
   fountain: { w: 2, h: 2, smaller: 'urn' },
-  'round-table': { w: 3, h: 3, smaller: 'table' },
+  'round-table': { w: 3, h: 3, smaller: 'round-table-small' },
+  'round-table-small': { w: 1, h: 1 },
   // stocks pleins et restes (spec lieux et états §11 point 6), à l'empreinte de l'objet
   'barrel-full': { w: 1, h: 1 },
   'barrel-remnant': { w: 1, h: 1 },
@@ -204,6 +215,7 @@ const NOOK_PROPS: ReadonlySet<PropId> = new Set(['lectern', 'library-ladder', 'b
 /** Objets d'appoint multipliés dans une très grande salle (la moitié du facteur de taille) ; le globe non. */
 const NOOK_FILLERS: ReadonlySet<PropId> = new Set(['lectern', 'library-ladder', 'book-pile']);
 /** Seuls la grille d'égout et les débris flottants (Inondé) se posent dans l'eau. */
+const BOATS = new Set(['moored-boat', 'moored-boat-small']);
 const WATER_PROPS: ReadonlySet<PropId> = new Set(['grate', 'flotsam']);
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 const SIDE_VEC = { n: [0, -1], e: [1, 0], s: [0, 1], w: [-1, 0] } as const;
@@ -241,6 +253,36 @@ const rectCellsOf = (r: Rect): Point[] => {
  * interdites aux objets dans tous les cas, repli compris, mais praticables (zones d'escalier et leurs abords,
  * numéro déplacé ; spec multi-niveaux §7).
  */
+function placementGap(a: Rect, b: Rect): number {
+  const dx = Math.max(0, a.x - b.x - b.w + 1, b.x - a.x - a.w + 1);
+  const dy = Math.max(0, a.y - b.y - b.h + 1, b.y - a.y - a.h + 1);
+  return Math.max(0, dx + dy - 1);
+}
+
+/** Mobilier qu'il faut pouvoir atteindre depuis une ouverture, sur au moins un côté. */
+const USABLE_PROPS = new Set([
+  'bed', 'bedroll', 'fur-bedroll', 'chest', 'desk', 'table', 'table-benches',
+  'round-table', 'round-table-small', 'anvil', 'forge', 'printing-press',
+  'hand-press', 'leaflet-table-small', 'table-small', 'cage', 'sarcophagus', 'valve', 'cauldron', 'coins', 'coin-pile', 'leaflet-table', 'ration-table', ...BOATS, 'dock-crane', 'bollard',
+]);
+
+function needsAccess(prop: PropId): boolean {
+  return USABLE_PROPS.has(prop.replace(/-(broken|full|remnant)$/, ''));
+}
+
+function sidesOf(r: Rect): string[] {
+  const sides: string[] = [];
+  for (let x = r.x; x < r.x + r.w; x++) sides.push(`${x},${r.y - 1}`, `${x},${r.y + r.h}`);
+  for (let y = r.y; y < r.y + r.h; y++) sides.push(`${r.x - 1},${y}`, `${r.x + r.w},${y}`);
+  return sides;
+}
+
+interface PlacementConstraints {
+  existing?: readonly PlacedProp[];
+  cocoons?: ReadonlySet<string>;
+  dryAccess?: boolean;
+}
+
 export class RoomPlacer {
   readonly out: PlacedProp[] = [];
   private readonly cells: Point[];
@@ -249,9 +291,16 @@ export class RoomPlacer {
   private readonly free: Set<string>;
   private readonly wetFree: Set<string>;
   private readonly occupied = new Set<string>();
+  private readonly access = new Map<PlacedProp, string[]>();
+  readonly aisle = new Set<string>();
+  private seatingRotation?: Rot;
   private readonly openings: Point[];
   private readonly pass: Set<string>;
   private readonly components: number;
+  private readonly cocoons?: ReadonlySet<string>;
+  private readonly dryAccess: boolean;
+  private readonly dryOpenings: Point[];
+  private readonly dryComponents: number;
   private readonly bounds: Rect;
   readonly freeCount: number;
   /** Cases couvertes par les objets hors éléments `fill`. */
@@ -284,23 +333,19 @@ export class RoomPlacer {
     private readonly water: ReadonlySet<string>,
     occupied: ReadonlySet<string> = new Set(),
     keepFree: ReadonlySet<string> = new Set(),
+    { existing = [], cocoons, dryAccess = false }: PlacementConstraints = {},
   ) {
+    this.cocoons = cocoons;
+    this.dryAccess = dryAccess;
     this.cells = shapeCells(room.shape);
     this.bounds = shapeBounds(room.shape);
     this.full = new Set(this.cells.map(pointKey).filter((k) => !partial.has(k)));
     this.openings = openingsOf(room, owners);
     // cases touchées par un pilier : interdites aux objets ; seule la case de son centre bloque le passage
     // (un pilier d'une demi-case laisse passer à côté de lui dans les cases qu'il ne fait qu'effleurer)
-    const pillarCells = new Set<string>();
-    const pillarCores = new Set<string>();
-    if (pillars) {
-      for (const [cx, cy] of pillarCenters(room, level)) {
-        pillarCores.add(pointKey({ x: Math.floor(cx), y: Math.floor(cy) }));
-        for (const x of [Math.floor(cx - 0.25), Math.floor(cx + 0.25)]) {
-          for (const y of [Math.floor(cy - 0.25), Math.floor(cy + 0.25)]) pillarCells.add(pointKey({ x, y }));
-        }
-      }
-    }
+    const centers = pillars ? pillarCenters(room, level) : [];
+    const pillarCells = pillarFootprint(centers);
+    const pillarCores = new Set(centers.map(([x, y]) => pointKey({ x: Math.floor(x), y: Math.floor(y) })));
     const freeCells = (relaxed: boolean) => {
       const blocked = labelCells(room, relaxed ? 0 : 0.5);
       for (const o of this.openings) {
@@ -319,7 +364,7 @@ export class RoomPlacer {
     const label = labelCells(room);
     for (const c of this.cells) {
       const k = pointKey(c);
-      if (!label.has(k) || !this.full.has(k) || pillarCells.has(k) || keepFree.has(k) || water.has(k)) continue;
+      if (!label.has(k) || !this.full.has(k) || pillarCells.has(k) || keepFree.has(k) || water.has(k) || cocoons?.has(k)) continue;
       if (!this.openings.some((o) => Math.abs(o.x - c.x) + Math.abs(o.y - c.y) <= 1)) this.labelHeld.push(k);
     }
     // la densité se compte sur les cases libres strictes : une salle repliée ne reçoit que ses éléments `fill`
@@ -330,6 +375,10 @@ export class RoomPlacer {
     if (cells.dry.size === 0) cells = freeCells(true);
     this.free = cells.dry;
     this.wetFree = cells.wet;
+    for (const k of cocoons ?? []) {
+      this.free.delete(k);
+      this.wetFree.delete(k);
+    }
     const openingKeys = new Set(this.openings.map(pointKey));
     this.pass = new Set(this.cells.map(pointKey).filter((k) => !pillarCores.has(k) && (!partial.has(k) || openingKeys.has(k))));
     for (const k of occupied) {
@@ -338,13 +387,23 @@ export class RoomPlacer {
       this.pass.delete(k);
     }
     this.components = this.openingComponents();
+    this.dryOpenings = dryAccess ? this.openings.filter(p => !water.has(pointKey(p))) : [];
+    this.dryComponents = this.openingComponents(this.dryOpenings, dryAccess);
+    const usable = existing.filter(p => p.roomId === room.id && needsAccess(p.prop));
+    if (usable.length > 0) {
+      const reached = this.reachable(dryAccess);
+      for (const p of usable) {
+        const sides = sidesOf(p);
+        if (sides.some(k => reached.has(k))) this.access.set(p, sides);
+      }
+    }
   }
 
   /** Nombre de composantes de cases praticables qui contiennent une ouverture. */
-  private openingComponents(): number {
+  private openingComponents(openings = this.openings, dry = false): number {
     const seen = new Set<string>();
     let n = 0;
-    for (const o of this.openings) {
+    for (const o of openings) {
       const k0 = pointKey(o);
       if (seen.has(k0) || !this.pass.has(k0)) continue;
       n++;
@@ -354,7 +413,7 @@ export class RoomPlacer {
         const c = stack.pop()!;
         for (const [dx, dy] of N4) {
           const q = { x: c.x + dx, y: c.y + dy }, k = pointKey(q);
-          if (this.pass.has(k) && !seen.has(k)) { seen.add(k); stack.push(q); }
+          if (this.pass.has(k) && !seen.has(k) && (!dry || !this.water.has(k))) { seen.add(k); stack.push(q); }
         }
       }
     }
@@ -373,21 +432,23 @@ export class RoomPlacer {
   /** Pose l'objet si son empreinte est libre et ne sépare aucune ouverture des autres. */
   tryPlace(prop: PropId, c: Candidate): boolean {
     const keys = rectCellsOf(c).map(pointKey);
-    if (prop === 'moored-boat' && !keys.every(k => this.wetFree.has(k))) return false;
-    const wetOk = WATER_PROPS.has(prop) || prop === 'moored-boat';
+    const boat = BOATS.has(prop);
+    if (boat && !keys.every(k => this.wetFree.has(k))) return false;
+    const wetOk = WATER_PROPS.has(prop) || boat;
     if (!keys.every((k) => !this.occupied.has(k) && (this.free.has(k) || (wetOk && this.wetFree.has(k))))) return false;
-    if (this.openings.length > 1) {
-      for (const k of keys) this.pass.delete(k);
-      if (this.openingComponents() > this.components) {
-        for (const k of keys) this.pass.add(k);
-        return false;
-      }
-    } else {
-      for (const k of keys) this.pass.delete(k);
+    for (const k of keys) this.pass.delete(k);
+    const sides = this.openings.length > 0 && needsAccess(prop) ? sidesOf(c) : undefined;
+    if ((this.openings.length > 1 && this.openingComponents() > this.components)
+      || (this.dryOpenings.length > 1 && this.openingComponents(this.dryOpenings, true) > this.dryComponents)
+      || !this.preservesAccess(sides)) {
+      for (const k of keys) this.pass.add(k);
+      return false;
     }
     for (const k of keys) this.occupied.add(k);
     if (this.countsCover) this.covered += c.w * c.h;
-    this.out.push({ prop, x: c.x, y: c.y, w: c.w, h: c.h, rot: c.rot, roomId: this.room.id });
+    const placed = { prop, x: c.x, y: c.y, w: c.w, h: c.h, rot: c.rot, roomId: this.room.id };
+    this.out.push(placed);
+    if (sides) this.access.set(placed, sides);
     return true;
   }
 
@@ -478,14 +539,40 @@ export class RoomPlacer {
     return out;
   }
 
-  /**
-   * `row` : rangées parallèles au grand côté de la salle, une case d'allée entre deux rangées, objets côte à
+  /** Réserve les cases entières de l'allée, au milieu ou devant l'autel. */
+  reserveAisle(anchor?: PlacedProp): void {
+    const b = this.bounds;
+    const reserve = (x: number, y: number): boolean => {
+      const key = pointKey({ x, y });
+      if (!this.pass.has(key) || this.water.has(key)) return false;
+      this.aisle.add(key);
+      this.free.delete(key);
+      return true;
+    };
+    if (anchor) {
+      const direction = (['n', 'e', 's', 'w'] as const).find(side => SIDE_ROT[side] === anchor.rot)!;
+      const [dx, dy] = SIDE_VEC[direction];
+      const x = anchor.x + (dx < 0 ? anchor.w - 1 : dx > 0 ? 0 : Math.floor((anchor.w - 1) / 2));
+      const y = anchor.y + (dy < 0 ? anchor.h - 1 : dy > 0 ? 0 : Math.floor((anchor.h - 1) / 2));
+      let step = 1;
+      while (reserve(x - dx * step, y - dy * step)) step++;
+      this.seatingRotation = (anchor.rot + 180) % 360 as Rot;
+      return;
+    }
+    const wide = b.w >= b.h;
+    const cross = wide ? b.y + Math.floor(b.h / 2) : b.x + Math.floor(b.w / 2);
+    for (let u = wide ? b.x : b.y; u < (wide ? b.x + b.w : b.y + b.h); u++) {
+      reserve(wide ? u : cross, wide ? cross : u);
+    }
+  }
+
+  /** : rangées parallèles au grand côté de la salle, une case d'allée entre deux rangées, objets côte à
    * côte le long de la rangée. Renvoie le nombre d'objets posés (au plus `max`).
    */
   placeRows(prop: PropId, max: number, allowed: () => boolean): number {
     const b = this.bounds;
-    const horizontal = b.w >= b.h;
-    const rot: Rot = horizontal ? 0 : 90;
+    const rot = (prop === 'pew' ? this.seatingRotation : undefined) ?? (b.w >= b.h ? 0 : 90);
+    const horizontal = rot === 0 || rot === 180;
     const { w, h } = oriented(prop, rot);
     const depth = horizontal ? h : w, step = horizontal ? w : h;
     const [lo, hi] = horizontal ? [b.y, b.y + b.h] : [b.x, b.x + b.w];
@@ -554,9 +641,10 @@ export class RoomPlacer {
   }
 
   /** Retire les `count` derniers objets posés (essai d'une disposition qui n'a pas pu être posée en entier). */
-  private undo(count: number): void {
+  undo(count: number): void {
     for (let i = 0; i < count; i++) {
       const p = this.out.pop()!;
+      this.access.delete(p);
       for (const k of rectCellsOf(p).map(pointKey)) {
         this.occupied.delete(k);
         this.pass.add(k);
@@ -565,7 +653,7 @@ export class RoomPlacer {
     }
   }
 
-  /** Dans un atelier, réserver un angle pour le numéro avant de centrer la pièce principale. */
+  /** Réserver un angle pour le numéro avant de centrer la pièce principale. */
   reserveCornerLabel(): void {
     if (this.minSide < 6 || this.keepsFree || this.labelHeld.length === 0) return;
     const label = this.labelSpot();
@@ -575,11 +663,20 @@ export class RoomPlacer {
     this.label = label;
   }
 
+  private preservesAccess(sides?: readonly string[]): boolean {
+    if (!sides && this.access.size === 0) return true;
+    const reachable = this.reachable(this.dryAccess);
+    const hasAccess = (edge: readonly string[]) => edge.some(k => reachable.has(k));
+    if (sides && !hasAccess(sides)) return false;
+    for (const edge of this.access.values()) if (!hasAccess(edge)) return false;
+    return true;
+  }
+
   /** Cases praticables atteintes depuis les ouvertures. */
-  private reachable(): Set<string> {
+  private reachable(dry = false): Set<string> {
     const seen = new Set<string>();
     const stack: Point[] = [];
-    for (const o of this.openings) {
+    for (const o of dry ? this.dryOpenings : this.openings) {
       const k = pointKey(o);
       if (this.pass.has(k) && !seen.has(k)) { seen.add(k); stack.push(o); }
     }
@@ -587,7 +684,7 @@ export class RoomPlacer {
       const c = stack.pop()!;
       for (const [dx, dy] of N4) {
         const q = { x: c.x + dx, y: c.y + dy }, k = pointKey(q);
-        if (this.pass.has(k) && !seen.has(k)) { seen.add(k); stack.push(q); }
+        if (this.pass.has(k) && !seen.has(k) && (!dry || !this.water.has(k))) { seen.add(k); stack.push(q); }
       }
     }
     return seen;
@@ -1133,7 +1230,9 @@ export class RoomPlacer {
     const usable = (x: number, y: number): boolean => {
       const k = `${x},${y}`;
       if (!this.free.has(k) || this.occupied.has(k)) return false;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (this.isWall(x + dx, y + dy)) return false;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (this.isWall(x + dx, y + dy) || this.cocoons?.has(`${x + dx},${y + dy}`)) return false;
+      }
       return true;
     };
     const corners = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]] as const;
@@ -1151,10 +1250,69 @@ export class RoomPlacer {
     return best?.r ?? null;
   }
 
-  candidates(item: RecipeItem, prop: PropId): Candidate[] {
+  /** La grue et la chaloupe se posent ensemble. Sans paire accessible, une bitte marque le bord du quai. */
+  placeMooring(): void {
+    const shore = this.scatterCandidates('dock-crane').filter(c =>
+      this.free.has(pointKey(c)) && N4.some(([dx, dy]) => this.water.has(pointKey({ x: c.x + dx, y: c.y + dy }))));
+    // La grue consomme une case sèche avant la dernière empreinte, comme pour le reste du mobilier.
+    if (DECOR_DENSITY * this.freeCount >= 1) {
+      for (const prop of BOATS) {
+        for (const boat of this.candidates({ rule: 'mooring' }, prop)) {
+          const alongside = shore.filter(c => boat.w > boat.h
+            ? c.x >= boat.x && c.x < boat.x + boat.w && Math.abs(boat.y - c.y) === 1
+            : c.y >= boat.y && c.y < boat.y + boat.h && Math.abs(boat.x - c.x) === 1);
+          if (alongside.length === 0 || !this.tryPlace(prop, boat)) continue;
+          if (alongside.some(c => this.tryPlace('dock-crane', c))) return;
+          this.undo(1);
+        }
+      }
+    }
+    if (!shore.some(c => this.tryPlace('bollard', c))) {
+      this.wallCandidates('bollard').some(c => this.tryPlace('bollard', c));
+    }
+  }
+
+  /** Classe les poses qui dépendent d'un autre objet après le tirage de leurs candidats. */
+  orderedCandidates(item: RecipeItem, prop: PropId): Candidate[] {
+    const candidates = this.candidates(item, prop);
+    if (item.atEnd) {
+      const wide = this.bounds.w >= this.bounds.h;
+      const cross = wide ? this.bounds.y + this.bounds.h / 2 : this.bounds.x + this.bounds.w / 2;
+      const offset = (c: Candidate) => Math.abs((wide ? c.y + c.h / 2 : c.x + c.w / 2) - cross);
+      const shortWall = (c: Candidate) => (c.rot % 180 === 90) === wide;
+      const distance = (c: Candidate) => this.openings.reduce((d, p) =>
+        Math.min(d, Math.abs(p.x + 0.5 - c.x - c.w / 2) + Math.abs(p.y + 0.5 - c.y - c.h / 2)), Infinity);
+      return candidates.sort((a, b) => Number(shortWall(b)) - Number(shortWall(a)) || offset(a) - offset(b)
+        || (this.openings.length ? distance(b) - distance(a) : 0));
+    }
+    const opening = item.near === 'entrance' ? this.openings[0] : undefined;
+    const anchorProps = new Set<PropId>();
+    for (let prop = item.near; prop && prop !== 'entrance'; prop = PROP_FOOTPRINT[prop]?.smaller) anchorProps.add(prop);
+    const anchor = opening ? { ...opening, w: 1, h: 1 } : this.out.find(p => anchorProps.has(p.prop));
+    const gap = item.gap ?? 0;
+    if (anchor) return candidates.map(c => ({ c, score: Math.abs(placementGap(c, anchor) - gap) }))
+      .sort((a, b) => a.score - b.score).map(({ c }) => c);
+    if (item.prop === 'minecart') {
+      const railLength = (c: Candidate, dx: number, dy: number) => {
+        let length = 1;
+        for (const sign of [-1, 1]) for (let i = 1; i <= 2; i++) {
+          const key = pointKey({ x: c.x + sign * i * dx, y: c.y + sign * i * dy });
+          if (!this.free.has(key) || this.occupied.has(key)) break;
+          length++;
+        }
+        return length;
+      };
+      return candidates.map(c => ({ c, score: Math.max(railLength(c, 1, 0), railLength(c, 0, 1)) }))
+        .sort((a, b) => b.score - a.score).map(({ c }) => c);
+    }
+    return candidates;
+  }
+
+  candidates(item: Pick<RecipeItem, 'rule'>, prop: PropId): Candidate[] {
     switch (item.rule) {
       case 'cargo': return this.cargoCandidates(prop);
       case 'mooring': {
+        if (prop === 'bollard') return this.wallCandidates(prop);
         // Accoster par le flanc qui longe le plus de cases sèches. À égalité, préférer le milieu du bassin.
         const bank = (c: Candidate) => rectCellsOf(c).reduce((sum, p) => {
           const sides = c.w > c.h ? [[0, -1], [0, 1]] as const : [[-1, 0], [1, 0]] as const;
@@ -1165,14 +1323,6 @@ export class RoomPlacer {
         }, 0);
         const wet = this.centerCandidates(prop).filter(c => rectCellsOf(c).every(p => this.wetFree.has(pointKey(p))));
         return wet.map(c => ({ c, bank: bank(c) })).sort((a, b) => b.bank - a.bank).map(({ c }) => c);
-      }
-      case 'shore': {
-        const shore = this.scatterCandidates(prop).filter(c =>
-          N4.some(([dx, dy]) => this.water.has(pointKey({ x: c.x + dx, y: c.y + dy }))));
-        const boat = this.out.find(p => p.prop === 'moored-boat');
-        if (!boat) return shore;
-        const distance = (c: Candidate) => Math.hypot(c.x + 0.5 - boat.x - boat.w / 2, c.y + 0.5 - boat.y - boat.h / 2);
-        return shore.sort((a, b) => distance(a) - distance(b));
       }
       case 'wall':
       case 'wall-row':
@@ -1250,6 +1400,10 @@ export function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allow
     placer.placeStacks(item.prop, n, allowed);
     return;
   }
+  if (item.rule === 'mooring') {
+    if (n > 0 && allowed()) placer.placeMooring();
+    return;
+  }
   if (item.rule === 'row') {
     let prop: PropId | undefined = item.prop;
     while (prop !== undefined && placer.placeRows(prop, n, allowed) === 0) prop = PROP_FOOTPRINT[prop]!.smaller;
@@ -1262,7 +1416,7 @@ export function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allow
     }
   }
   const lists = new Map<PropId, Candidate[]>();
-  const list = (p: PropId) => lists.get(p) ?? lists.set(p, placer.candidates(item, p)).get(p)!;
+  const list = (p: PropId) => lists.get(p) ?? lists.set(p, placer.orderedCandidates(item, p)).get(p)!;
   const mine: Candidate[] = [];
   const fits = (c: Candidate): boolean => {
     if (!spaced || mine.length === 0) return true;
@@ -1273,7 +1427,10 @@ export function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allow
   for (let k = 0; k < n && allowed(); k++) {
     let ok = false;
     for (let prop: PropId | undefined = item.prop; prop !== undefined && !ok; prop = PROP_FOOTPRINT[prop]!.smaller) {
-      const c = list(prop).find((q) => fits(q) && placer.tryPlace(prop!, q));
+      const candidates = list(prop);
+      const group = item.cluster && mine.length % item.cluster ? mine[mine.length - mine.length % item.cluster] : undefined;
+      const ranked = group ? [...candidates].sort((a, b) => placementGap(a, group) - placementGap(b, group)) : candidates;
+      const c = ranked.find(q => fits(q) && placer.tryPlace(prop!, q));
       if (c) { ok = true; mine.push(c); }
     }
     if (!ok) break;
@@ -1310,6 +1467,8 @@ export function placeDecor(
   state?: StateId,
   keepFree?: ReadonlySet<string>,
   labels?: Map<number, Rect>,
+  cocoons?: ReadonlySet<string>,
+  aisles?: Set<string>,
 ): PlacedProp[] {
   const decor = new Rng(seed).fork('decor');
   let owners: Map<string, number> | null = null;
@@ -1320,17 +1479,25 @@ export function placeDecor(
     partial ??= new Set(buildGeometry(level).partialCells.map(pointKey));
     owners ??= floorOwners(level);
     const rng = decor.fork(`room-${room.id}`);
-    const placer = new RoomPlacer(level, room, rng, partial, owners, pillarRooms.includes(room.id), water, undefined, keepFree);
+    const placer = new RoomPlacer(level, room, rng, partial, owners, pillarRooms.includes(room.id), water, undefined, keepFree, {
+      cocoons, dryAccess: fn.water === 'dock' || fn.water === 'bath',
+    });
     placer.ruined = state === 'ruined';
     placer.moveLabel = true;
     const dense = () => placer.covered >= DECOR_DENSITY * placer.freeCount;
     // très grandes salles : facteur de taille ; k = 1 sous 80 cases libres, sans aucun tirage de plus
     const k = Math.max(1, Math.floor(placer.freeCount / CELLS_PER_FACTOR));
     const recipe = stateRecipe(fn.recipe, state);
-    if (theme.id === 'flotilla' && recipe[0]?.rule === 'center') placer.reserveCornerLabel();
-    recipe.forEach((item, i) => {
+    const essential = recipe.find(item => item.essential);
+    if ((essential?.rule === 'center' && labels) || (theme.id === 'flotilla' && recipe[0]?.rule === 'center')) {
+      placer.reserveCornerLabel();
+    }
+    if (fn.aisle === true) placer.reserveAisle();
+    const ordered = recipe.map((item, i) => ({ item, i }));
+    if (essential) ordered.sort((a, b) => Number(!!b.item.essential) - Number(!!a.item.essential));
+    for (const { item, i } of ordered) {
       // objets d'appoint d'une grande bibliothèque : rien, pas même un tirage, sans travées
-      if (item.onlyStacks && !placer.stacked) return;
+      if (item.onlyStacks && !placer.stacked) continue;
       const fill = item.count === 'fill';
       // travées d'une grande bibliothèque : rayonnages posés jusqu'à la densité
       const stacks = item.rule === 'stacks' && placer.minSide >= STACKS_MIN_SIDE;
@@ -1347,11 +1514,13 @@ export function placeDecor(
         : item.onlyStacks ? () => placer.covered < STACKS_DENSITY * placer.freeCount : () => !dense();
       placer.countsCover = !fill;
       const before = placer.out.length;
-      placeItem(placer, item, n, allowed, item.rule === 'center' && factor >= 2);
+      placeItem(placer, item, n, () => allowed() || (!!item.essential && placer.out.length === before),
+        item.rule === 'center' && factor >= 2);
+      if (fn.aisle === item.prop && placer.out[before]) placer.reserveAisle(placer.out[before]);
       // un élément d'angle qui n'a pas trouvé assez d'angles continue le long des murs, jusqu'au nombre tiré
       const left = n - (placer.out.length - before);
       if (item.rule === 'corner' && k >= 2 && left > 0) placeItem(placer, { ...item, rule: 'wall' }, left, allowed);
-    });
+    }
     // au moins un objet par salle : sans limite de densité, un élément après l'autre jusqu'à en poser un ; les
     // éléments dont l'état a changé la règle sont réessayés avec leur règle d'origine
     for (const item of recipe === fn.recipe ? recipe : [...recipe, ...fn.recipe]) {
@@ -1360,6 +1529,7 @@ export function placeDecor(
       placeItem(placer, item, 1, () => true);
     }
     out.push(...placer.out);
+    if (aisles) for (const key of placer.aisle) aisles.add(key);
     if (placer.label) labels?.set(room.id, placer.label);
   }
   return out;

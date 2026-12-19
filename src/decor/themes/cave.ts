@@ -9,13 +9,13 @@ export const cave: Theme = {
       { prop: 'bones', rule: 'scatter', count: [1, 3] },
     ] },
     { id: 'den', place: [], repeat: true, recipe: [
-      { prop: 'nest', rule: 'center', count: [1, 1] },
+      { prop: 'nest', essential: true, rule: 'center', count: [1, 1] },
       { prop: 'bones', rule: 'scatter', count: [3, 5] },
       { prop: 'skull', rule: 'scatter', count: [1, 2] },
       { prop: 'boulder', rule: 'wall', count: [1, 2] },
     ] },
     { id: 'mushroom-farm', place: [], repeat: true, recipe: [
-      { prop: 'mushrooms', rule: 'scatter', count: [6, 10] },
+      { prop: 'mushrooms', cluster: 3, rule: 'scatter', count: [6, 10] },
       { prop: 'boulder', rule: 'wall', count: [1, 2] },
     ] },
     { id: 'underground-lake', place: ['G'], repeat: false, water: 'pool', recipe: [
@@ -23,7 +23,7 @@ export const cave: Theme = {
       { prop: 'mushrooms', rule: 'scatter', count: [1, 2] },
     ] },
     { id: 'chasm', place: [], repeat: false, recipe: [
-      { prop: 'chasm', rule: 'center', count: [1, 1] },
+      { prop: 'chasm', essential: true, rule: 'center', count: [1, 1] },
       { prop: 'boulder', rule: 'scatter', count: [3, 5] },
       { prop: 'bones', rule: 'scatter', count: [1, 2] },
     ] },

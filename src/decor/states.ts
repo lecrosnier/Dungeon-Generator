@@ -63,7 +63,7 @@ export function rubbleProps(
   level: Level,
   occupied: ReadonlySet<string>,
   seed: string,
-  env: { pillarRooms?: readonly number[]; water?: ReadonlySet<string>; partial?: ReadonlySet<string>; keepFree?: ReadonlySet<string> } = {},
+  env: { pillarRooms?: readonly number[]; water?: ReadonlySet<string>; partial?: ReadonlySet<string>; keepFree?: ReadonlySet<string>; props?: readonly PlacedProp[]; dryAccessRooms?: ReadonlySet<number> } = {},
 ): PlacedProp[] {
   const rubble = new Rng(seed).fork('decor').fork('rubble');
   const partial = env.partial ?? new Set(buildGeometry(level).partialCells.map(pointKey));
@@ -75,7 +75,7 @@ export function rubbleProps(
     const rng = rubble.fork(`room-${room.id}`);
     const placer = new RoomPlacer(
       level, room, rng, partial, owners, env.pillarRooms?.includes(room.id) ?? false, env.water ?? new Set(), occupied,
-      env.keepFree,
+      env.keepFree, { existing: env.props, dryAccess: env.dryAccessRooms?.has(room.id) },
     );
     const n = Math.round((placer.freeCount / RUBBLE_CELLS) * (0.5 + rng.next()));
     const list = placer.wallCandidates('rubble');

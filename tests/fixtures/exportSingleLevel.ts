@@ -1,22 +1,23 @@
 /**
  * Empreintes (`tests/exportHarness.ts`) des exports à un niveau des donjons `CASES`, relevées avec le code du commit
  * 61212b4, d'avant les exports multi-niveaux (ancienne forme d'`ExportContext`, même harnais).
+ * Le Château et la Crypte intègrent aussi les objets essentiels, les allées et l’éclairage par fonction.
  */
 export const SINGLE_LEVEL_EXPORTS: Record<string, string> = {
-  'crypt/plan-mj': '2d1490a9ee029d10dbbef94370439715',
-  'crypt/grand-format': '7d4d110fe1a8958d1de7d520e376b621',
-  'crypt/salles': 'cd60b394e542e28abcc57cb6763c1aa4',
-  'crypt/salles-a3': '5e9695333dd9bfe265f5a1224891863a',
-  'crypt/png-false': 'e001777780b94e72de99e36ab3acd395',
-  'crypt/png-true': '2590dec01d424b1d5e9dac6f5cbdfc1f',
-  'crypt/svg': '32e98d6bcaa761bd66718c804f4b24bc',
-  'castle/plan-mj': '2aa854d2aa7e00b0374af0cc6e81af5c',
-  'castle/grand-format': '58b132677bfb0d279e7133ba619a0ec6',
-  'castle/salles': 'ee32f1327978aa1bf409abf4cbf38d11',
-  'castle/salles-a3': 'eac29b288ab414f625e52c3dfee39bf2',
-  'castle/png-false': 'd22df28b3dc478faa66374dafdb20859',
-  'castle/png-true': '018a1abc7fee64a370dbb6092aa79c23',
-  'castle/svg': 'edcced39c1a456d92563787f564693ef',
+  'crypt/plan-mj': 'db1f762873565a00a5b1e5973f526ac8',
+  'crypt/grand-format': '57e810c4a1a4d9fe7d800458af7a43fd',
+  'crypt/salles': '0592adfdfcd059147228803d002767ac',
+  'crypt/salles-a3': '30685ba3af025a39a63d7230d69697f8',
+  'crypt/png-false': '2e35e7bc4280df7b2ff64982229a8dbb',
+  'crypt/png-true': '3227bd82e6576aeff228fb6caaa46042',
+  'crypt/svg': '4dbc74e0f439f5fa1fc61f172b8d5b3c',
+  'castle/plan-mj': '1d2f2860020f19f111955b345bb891b2',
+  'castle/grand-format': 'ea0e440ccaf3439041e4093b7c5781e9',
+  'castle/salles': '7fe6084567ec98989f460af30ad6ccfc',
+  'castle/salles-a3': '99e28acf9e0dc163de177afbad19af2d',
+  'castle/png-false': 'c28fc95ca750fe97aae2b5a679d65d6e',
+  'castle/png-true': 'fe4dfa66666c41b6984600c225c3b890',
+  'castle/svg': '49ef35f5852f732537d6ef5d12fa0e7d',
   'caves/plan-mj': 'af8716fffaf178f93cc2ab529177479a',
   'caves/grand-format': 'df68d535f053ed01e449536632479c6c',
   'caves/salles': 'a44460e2d6e9fb9a06620d7b57cbeedb',

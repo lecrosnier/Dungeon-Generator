@@ -188,6 +188,17 @@ export function pillarCenters(room: Room, level: Level): [number, number][] {
   });
 }
 
+/** Cases touchées par les piliers d'une salle, y compris les quatre cases d'un pilier à un croisement. */
+export function pillarFootprint(centers: readonly [number, number][]): Set<string> {
+  const cells = new Set<string>();
+  for (const [cx, cy] of centers) {
+    for (const x of [Math.floor(cx - HALF), Math.floor(cx + HALF)]) {
+      for (const y of [Math.floor(cy - HALF), Math.floor(cy + HALF)]) cells.add(pointKey({ x, y }));
+    }
+  }
+  return cells;
+}
+
 /**
  * Une salle peut-elle recevoir des piliers ? Vrai seulement si sa disposition en donne au moins un (un L à
  * bras étroits, par exemple, n'en a aucun malgré un englobant ≥ 5×5). Sert à l'info-bulle, au clic et à la

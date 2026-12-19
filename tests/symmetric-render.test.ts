@@ -49,7 +49,8 @@ const court = findLevel('feat-court', { footprint: 'u', roomCount: 20 }, has('vo
 // Tous mis à jour avec les ajouts d'état (tâche 3) : fissures, éboulis et variantes cassées à l'abandon (sans thème
 // compris), os des salles envahies, torches murales en activité. Égouts en activité mis à jour avec les braseros
 // allumés (tâche 4).
-test('plans non symétriques : SVG inchangé (empreintes figées à 1449c4c)', () => {
+// Le Château et le Temple intègrent les accès au mobilier et les réservations pour les cocons.
+test('plans non symétriques : rendus de référence', () => {
   const out: string[] = [];
   for (const [seed, extra] of [['sym-svg-a', { roomCount: 14 }], ['sym-svg-v', { roomCount: 18, roomShapes: 'varied', bigRooms: 1 }]] as const) {
     const lv = generate(normalizeParams({ seed, ...extra })).levels[0]!;
@@ -59,13 +60,13 @@ test('plans non symétriques : SVG inchangé (empreintes figées à 1449c4c)', (
     }
   }
   expect(out).toEqual([
-    'sym-svg-a/ink-woven/castle/ruined c4816c304fc1e2f84b4e516ceff6f423',
-    'sym-svg-a/ink-chaotic/temple/webs 5e18f96b9ff4064981dabefb4fefeb24',
-    'sym-svg-a/plain/sewer/active fbfa62820a977cad207c62dd95519b32',
+    'sym-svg-a/ink-woven/castle/ruined fab5d8862ffbe23d3374feef5133811e',
+    'sym-svg-a/ink-chaotic/temple/webs dfe438b298132035dbe8c0a1d81b5bbc',
+    'sym-svg-a/plain/sewer/active b53a102312384ac926157731d4ea7172',
     'sym-svg-a/blueprint/none/ruined 91841023df4495a1e9bb105df56c1c03',
-    'sym-svg-v/ink-woven/castle/ruined cf4f6617eb6b83595a8f796ffecdcbf4',
-    'sym-svg-v/ink-chaotic/temple/webs 8515aed263295ec369be74efdfab5c66',
-    'sym-svg-v/plain/sewer/active d6181fa76dffc0cdafda008f01419b9d',
+    'sym-svg-v/ink-woven/castle/ruined c127fb28ec1abd15567227487fb15923',
+    'sym-svg-v/ink-chaotic/temple/webs bec6916b478982dc96bbdfdbc7934d01',
+    'sym-svg-v/plain/sewer/active 9efba8e8b719000e66009de14a0c7177',
     'sym-svg-v/blueprint/none/ruined f27be36d46a749e5bbe4cfbe4b2e8a11',
   ]);
 });

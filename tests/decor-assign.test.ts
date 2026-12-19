@@ -112,7 +112,7 @@ test.each(Object.keys(LISTS_5B))('5b : fonctions du thème %s', (id) => {
   });
   expect(got).toEqual(want);
   expect(theme.functions.some((f) => f.repeat)).toBe(true);
-  for (const f of theme.functions) if (f.water) expect(f.water).toBe('pool');
+  for (const f of theme.functions) if (f.water) expect(f.water).toBe(f.id === 'baths' ? 'bath' : 'pool');
   for (const f of theme.functions) if (!f.water) expect(f.recipe.length, f.id).toBeGreaterThan(0);
   expect((fr as Record<string, string>)[`option.theme.${id}`]).toBeTruthy();
 });

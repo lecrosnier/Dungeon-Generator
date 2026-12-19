@@ -1,7 +1,8 @@
-import { pointKey, type Point, type Side } from '../core/geometry';
+import { pointKey, type Rect, type Point, type Side } from '../core/geometry';
 import type { Level, Room } from '../core/model';
 import { Rng } from '../core/rng';
 import { shapeCells } from '../core/shapes';
+import { pillarCenters, pillarFootprint } from '../render/parts/pillars';
 import { f } from '../render/fmt';
 import type { FloodLevels } from './flood';
 import type { StateId } from './ids';
@@ -33,6 +34,7 @@ export interface StateEnv {
   flood?: FloodLevels;
   /** Cases interdites aux objets, praticables (zones d'escalier et leurs abords, voir `RoomPlacer`). */
   keepFree?: ReadonlySet<string>;
+  cocoons?: ReadonlySet<string>;
 }
 
 /** L'état retire-t-il toujours cet objet ? (Occupé : les stocks sont pillés.) */
@@ -44,7 +46,7 @@ const alwaysRemoved = (prop: string, state: StateId): boolean => state === 'occu
  */
 function variant(p: PlacedProp, state: StateId): PlacedProp {
   const tag = PROP_TAG[p.prop];
-  if (tag === 'light') return { ...p, lit: state === 'active' || state === 'occupied' };
+  if (tag === 'light') return { ...p, lit: state === 'active' || state === 'occupied' || state === 'blockade' };
   if (tag !== 'stock') return p;
   if (state === 'flooded') return p;
   const suffix = state === 'active' ? 'full' : state === 'occupied' ? null : 'remnant';
@@ -125,7 +127,7 @@ export function applyStateEffects(
   if (additions) out = additions(out);
   if (state === 'occupied') out = occupiedAdditions(out, looted, root, env);
   if (state === 'webs' && env.theme) out = webBones(out, root, env, seed);
-  if (state === 'active' && env.theme) out = activeBraziers(out, root, env);
+  if ((state === 'active' || state === 'blockade') && env.theme) out = activeBraziers(out, root, env);
   if (state === 'flooded' && env.theme && env.flood) out = floodDebris(out, root, env, env.flood);
   // 5. repli des petites salles
   out = refill(props, out, state, root.fork('fallback'), env);
@@ -152,7 +154,9 @@ function refill(placed: readonly PlacedProp[], props: PlacedProp[], state: State
     const fn = theme.functions.find((f) => f.id === env.functions.get(room.id));
     if (!fn) continue;
     const rng = root.fork(`room-${room.id}`);
-    const placer = new RoomPlacer(level, room, rng, env.partial, owners, env.pillarRooms.includes(room.id), env.water, occupied, env.keepFree);
+    const placer = new RoomPlacer(level, room, rng, env.partial, owners, env.pillarRooms.includes(room.id), env.water, occupied, env.keepFree, {
+      existing: out, cocoons: env.cocoons, dryAccess: fn.water === 'dock' || fn.water === 'bath',
+    });
     // éléments de la recette de l'état, puis ceux de la recette d'origine (règle d'avant l'état : une table repoussée
     // contre les murs qui n'y tient pas se pose au centre)
     for (const item of [...stateRecipe(fn.recipe, state), ...fn.recipe]) {
@@ -214,8 +218,10 @@ class Adder {
   }
 
   placer(room: Room, rng: Rng): RoomPlacer {
-    const { level, partial, pillarRooms, water, keepFree } = this.env;
-    return new RoomPlacer(level, room, rng, partial, this.owners, pillarRooms.includes(room.id), water, this.taken, keepFree);
+    const { level, partial, pillarRooms, water, keepFree, cocoons, theme, functions } = this.env;
+    const waterLayout = theme?.functions.find(fn => fn.id === functions.get(room.id))?.water;
+    const dryAccess = waterLayout === 'dock' || waterLayout === 'bath';
+    return new RoomPlacer(level, room, rng, partial, this.owners, pillarRooms.includes(room.id), water, this.taken, keepFree, { existing: this.props, cocoons, dryAccess });
   }
 
   /** Cases que les ajouts peuvent encore couvrir dans la salle de `placer` sans dépasser la densité. */
@@ -267,16 +273,20 @@ function camp(adder: Adder, room: Room, rng: Rng): boolean {
   const want = rng.int(CAMP_BEDS[0], CAMP_BEDS[1]);
   const sides = rng.shuffle(SIDES);
   if (budget < 3) return false;
-  const fire = placer.centerCandidates('campfire').find((c) => placer.tryPlace('campfire', c));
-  if (!fire) return false;
-  let beds = 0;
-  for (const side of sides) {
-    if (beds >= want || 1 + 2 * (beds + 1) > budget) break;
-    if (bedSpots(fire.x, fire.y, side).some((c) => placer.tryPlace('fur-bedroll', c))) beds++;
+  for (const fire of placer.centerCandidates('campfire')) {
+    if (!placer.tryPlace('campfire', fire)) continue;
+    let beds = 0;
+    for (const side of sides) {
+      if (beds >= want || 1 + 2 * (beds + 1) > budget) break;
+      if (bedSpots(fire.x, fire.y, side).some(c => placer.tryPlace('fur-bedroll', c))) beds++;
+    }
+    if (beds > 0) {
+      adder.commit(placer.out.map(p => p.prop === 'campfire' ? { ...p, lit: true } : p));
+      return true;
+    }
+    placer.undo(1);
   }
-  if (beds === 0) return false;
-  adder.commit(placer.out.map((p) => (p.prop === 'campfire' ? { ...p, lit: true } : p)));
-  return true;
+  return false;
 }
 
 /**
@@ -342,16 +352,17 @@ function webBones(props: PlacedProp[], root: Rng, env: StateEnv, seed: string): 
 }
 
 /**
- * En activité (spec lieux et états §7, « braseros où il y a la place ») : un brasero allumé dans chaque salle qui
- * n'en a pas et qui a la place (densité, ouvertures, numéro), ni galerie, ni cage d'escalier, ni cour.
+ * En activité et Sous blocus : un brasero mural dans les fonctions prévues à cet effet, si la salle dispose
+ * d'une place et n'a encore ni brasero ni foyer.
  */
 function activeBraziers(props: PlacedProp[], root: Rng, env: StateEnv): PlacedProp[] {
   const adder = new Adder(props, env);
   const braziers = root.fork('braziers');
-  const hasBrazier = new Set(props.filter((p) => p.prop === 'brazier').map((p) => p.roomId));
+  const eligible = new Set(env.theme?.functions.filter(fn => fn.brazier).map(fn => fn.id));
+  const hasBrazier = new Set(props.filter(p => p.prop === 'brazier' || p.prop === 'firepit').map(p => p.roomId));
   for (const room of env.level.rooms) {
-    if (!hall(room) || room.gallery || hasBrazier.has(room.id)) continue;
-    adder.scatter(room, braziers.fork(`room-${room.id}`), 'brazier', 1, 'scatter', { lit: true });
+    if (!hall(room) || room.gallery || hasBrazier.has(room.id) || !eligible.has(env.functions.get(room.id) ?? '')) continue;
+    adder.scatter(room, braziers.fork(`room-${room.id}`), 'brazier', 1, 'wall', { lit: true });
   }
   return adder.props;
 }
@@ -369,7 +380,9 @@ function floodDebris(props: PlacedProp[], root: Rng, env: StateEnv, flood: Flood
   for (const room of env.level.rooms) {
     if (!hall(room) || flood.rooms.get(room.id) !== 3) continue;
     const n = shapeCells(room.shape).length > DEBRIS_BIG_ROOM ? 2 : 1;
-    adder.scatter(room, debris.fork(`room-${room.id}`), 'flotsam', n, 'scatter');
+    const rng = debris.fork(`room-${room.id}`);
+    const beached = adder.scatter(room, rng, 'flotsam', n, 'wall');
+    if (beached < n) adder.scatter(room, rng, 'flotsam', n - beached, 'scatter');
   }
   return adder.props;
 }
@@ -436,10 +449,10 @@ function crackAt(x: number, y: number, rng: Rng): Crack {
  * numéro (`labelCells`, sans marge). Tirages sur `fork('decor').fork('state').fork('cracks').fork('room-<id>')`
  * et `fork('corridor-<id>')`.
  */
-export function crackLayout(level: Level, seed: string, partial: ReadonlySet<string>): Crack[] {
+export function crackLayout(level: Level, seed: string, partial: ReadonlySet<string>, labels?: ReadonlyMap<number, Rect>): Crack[] {
   const root = new Rng(seed).fork('decor').fork('state').fork('cracks');
   const blocked = new Set<string>([...partial, ...level.doors.map((d) => pointKey(d.at))]);
-  for (const r of level.rooms) for (const k of labelCells(r, 0)) blocked.add(k);
+  for (const r of level.rooms) for (const k of labelCells(r, 0, labels?.get(r.id))) blocked.add(k);
   const out: Crack[] = [];
   const zone = (cells: readonly Point[], rng: Rng) => {
     for (const c of cells) {
@@ -504,9 +517,10 @@ const RAIL_REACH = 2;
  * se croisent pas. Sans voie d'au moins deux cases, le wagonnet reste tel quel, sans rails. Aucun tirage. Les rails
  * évitent aussi les cases `keepFree` (zones d'escalier et leurs abords).
  */
-export function layRails(level: Level, props: readonly PlacedProp[], partial: ReadonlySet<string>, keepFree: ReadonlySet<string> = new Set()): { props: PlacedProp[]; rails: Rail[] } {
+export function layRails(level: Level, props: readonly PlacedProp[], partial: ReadonlySet<string>, keepFree: ReadonlySet<string> = new Set(), pillarRooms: readonly number[] = []): { props: PlacedProp[]; rails: Rail[] } {
   const owners = floorOwners(level);
-  const taken = new Set([...props.flatMap(cellKeys), ...keepFree]);
+  const pillars = pillarFootprint(level.rooms.filter(r => pillarRooms.includes(r.id)).flatMap(r => pillarCenters(r, level)));
+  const taken = new Set([...props.flatMap(cellKeys), ...keepFree, ...pillars]);
   const rails: Rail[] = [];
   const out = props.map((p) => {
     if (p.prop !== 'minecart') return p;

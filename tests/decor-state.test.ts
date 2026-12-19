@@ -10,7 +10,7 @@ import { STATE_IDS, THEME_IDS, type StateId, type ThemeId } from '../src/decor/i
 import { labelCells } from '../src/decor/label';
 import { floorOwners, openingsOf } from '../src/decor/openings';
 import { floodLevels, type FloodLevels } from '../src/decor/flood';
-import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, RoomPlacer, STACKS_DENSITY, STACKS_MIN_SIDE, stateRecipe, touchedCells, type PlacedProp } from '../src/decor/place';
+import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, placeItem, RoomPlacer, STACKS_DENSITY, STACKS_MIN_SIDE, stateRecipe, touchedCells, type PlacedProp } from '../src/decor/place';
 import { applyStateEffects, KEEP_RATE } from '../src/decor/stateEffects';
 import { PROP_TAG } from '../src/decor/tags';
 import { getTheme } from '../src/decor/themes';
@@ -203,7 +203,7 @@ describe('tri, renversés et éclairage', () => {
           for (const p of layout(level, seed, themeId, state).props) {
             if (PROP_TAG[p.prop] !== 'light') continue;
             lights++;
-            expect(p.lit, `${themeId} ${state} ${p.prop}`).toBe(state === 'active' || state === 'occupied');
+            expect(p.lit, `${themeId} ${state} ${p.prop}`).toBe(state === 'active' || state === 'occupied' || state === 'blockade');
           }
         }
       }
@@ -218,7 +218,7 @@ describe('tri, renversés et éclairage', () => {
 });
 
 /** Une empreinte d'un élément de la recette tient-elle dans la salle, autour des objets déjà posés ? */
-function anyFits(level: Level, roomId: number, props: readonly PlacedProp[], state: StateId, themeId: ThemeId, seed: string): boolean {
+function anyFits(level: Level, roomId: number, props: readonly PlacedProp[], state: StateId, themeId: ThemeId, seed: string, cocoons: ReadonlySet<string> | undefined, keepFree: ReadonlySet<string>): boolean {
   const env = envOf(level, seed, themeId);
   const room = level.rooms.find((r) => r.id === roomId)!;
   const fn = env.theme.functions.find((f) => f.id === env.functions.get(roomId));
@@ -228,10 +228,10 @@ function anyFits(level: Level, roomId: number, props: readonly PlacedProp[], sta
   // recette de l'état, puis recette d'origine (comme le repli)
   for (const item of [...stateRecipe(fn.recipe, state), ...fn.recipe]) {
     if (state === 'occupied' && PROP_TAG[item.prop] === 'stock') continue;
-    for (let prop: PropId | undefined = item.prop; prop !== undefined; prop = PROP_FOOTPRINT[prop]!.smaller) {
-      const pl = new RoomPlacer(level, room, new Rng('fits'), env.partial, floorOwners(level), false, env.water, occupied);
-      if (item.rule === 'row' ? pl.placeRows(prop, 1, () => true) > 0 : pl.candidates(item, prop).some((c) => pl.tryPlace(prop!, c))) return true;
-    }
+    const pl = new RoomPlacer(level, room, new Rng('fits'), env.partial, floorOwners(level), false,
+      env.water, occupied, keepFree, { existing: props, cocoons, dryAccess: fn.water === 'dock' || fn.water === 'bath' });
+    placeItem(pl, item, 1, () => true);
+    if (pl.out.length > 0) return true;
   }
   return false;
 }
@@ -247,7 +247,9 @@ test('balayage 30 seeds × 11 thèmes et sans thème × 5 états : densité, ouv
       const functions = theme ? assignFunctions(level, theme, seed) : new Map<number, string>();
       const water = theme ? waterCells(level, theme, functions, seed) : new Set<string>();
       for (const state of STATE_IDS) {
-        const { props, labels: moved } = layout(level, seed, themeId, state);
+        const { props, labels: moved, webs } = layout(level, seed, themeId, state);
+        const cocoons = webs ? new Set([...(webs.lair?.cocoons ?? []), ...webs.sheets.flatMap(s => s.cocoons)]
+          .map(c => pointKey({ x: Math.floor(c.x), y: Math.floor(c.y) }))) : undefined;
         const seen = new Set<string>();
         for (const p of props) {
           for (const c of cellsOf(p)) {
@@ -323,7 +325,7 @@ test('balayage 30 seeds × 11 thèmes et sans thème × 5 états : densité, ouv
           expect(cover, `${where} : densité`).toBeLessThanOrEqual((stacked ? STACKS_DENSITY : DECOR_DENSITY) * free + maxFoot);
           // aucune salle vide si elle a de la place
           if (fn && fn.recipe.length > 0 && mine.every((p) => p.prop === 'rubble')) {
-            expect(anyFits(level, room.id, mine, state, themeId as ThemeId, seed), `${where} (${fn.id}) vide`).toBe(false);
+            expect(anyFits(level, room.id, mine, state, themeId as ThemeId, seed, cocoons, movedLabel ? label : new Set()), `${where} (${fn.id}) vide`).toBe(false);
           }
         }
       }
@@ -754,18 +756,19 @@ describe('Inondé', () => {
   });
 });
 
-test('En activité : un brasero allumé dans les salles qui ont la place, ni galerie, ni escalier, ni cour', () => {
+test('En activité : braseros d’appoint allumés dans les fonctions prévues', () => {
   let rooms = 0, lit = 0;
   for (let i = 0; i < 15; i++) {
     const level = levelFor(i), seed = `st${i}`;
     for (const themeId of ['mine', 'castle', 'elven'] as const) {
-      const before = new Set(placeDecor(level, getTheme(themeId), assignFunctions(level, getTheme(themeId), seed), [], envOf(level, seed, themeId).water, seed, envOf(level, seed, themeId).partial, 'active')
+      const { theme, functions, water, partial } = envOf(level, seed, themeId);
+      const before = new Set(placeDecor(level, theme, functions, [], water, seed, partial, 'active')
         .filter((p) => p.prop === 'brazier').map((p) => p.roomId));
       const { props } = layout(level, seed, themeId, 'active');
       for (const p of props.filter((q) => q.prop === 'brazier')) expect(p.lit, `${seed} ${themeId}`).not.toBe(false);
       for (const room of level.rooms) {
         const has = props.some((p) => p.prop === 'brazier' && p.roomId === room.id);
-        if (room.gallery || room.stairs || room.court) {
+        if (!theme.functions.find(f => f.id === functions.get(room.id))?.brazier) {
           if (!before.has(room.id)) expect(has, `${seed} ${themeId} salle ${room.id}`).toBe(false);
           continue;
         }
@@ -775,5 +778,5 @@ test('En activité : un brasero allumé dans les salles qui ont la place, ni gal
     }
   }
   // les salles pleines (stocks débordants, limite de densité) n'en reçoivent pas
-  expect(lit / rooms).toBeGreaterThan(0.25);
+  expect(lit / rooms).toBeGreaterThan(0.2);
 });

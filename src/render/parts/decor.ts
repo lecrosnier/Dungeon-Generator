@@ -102,8 +102,13 @@ export function decorLayout(
   const partial = ctx.floorFilter
     ? new Set(buildGeometry(level).partialCells.map(pointKey))
     : new Set(ctx.geom.partialCells.map(pointKey));
+  const webs = state === 'webs' ? webLayout(level, seed, partial) : null;
+  const cocoons = webs && new Set([
+    ...(webs.lair?.cocoons ?? []), ...webs.sheets.flatMap((sheet) => sheet.cocoons),
+  ].map(c => pointKey({ x: Math.floor(c.x), y: Math.floor(c.y) })));
   let keepFree = ctx.stairs?.keepFree;
   const labels = new Map<number, Rect>();
+  const aisles = new Set<string>();
   let props: PlacedProp[] = [];
   let water = new Set<string>();
   let theme: Theme | null = null;
@@ -111,13 +116,13 @@ export function decorLayout(
   if (themeId !== 'none') {
     theme = getTheme(themeId);
     functions = assignFunctions(level, theme, seed, ctx.functionOverrides, ctx.stairs?.downRooms);
-    water = waterCells(level, theme, functions, seed);
+    water = waterCells(level, theme, functions, seed, partial, ctx.pillars);
     // pose avec les modificateurs de l'état (stocks pleins, rangées en désordre, mobilier contre les murs)
-    if (decor) props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state, keepFree, labels);
+    if (decor) props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state, keepFree, labels, cocoons ?? undefined, aisles);
   }
   // numéros déplacés par les travées d'une grande bibliothèque : laissés libres par la suite du décor
-  if (labels.size > 0) {
-    const kept = new Set(keepFree);
+  if (labels.size > 0 || aisles.size > 0) {
+    const kept = new Set([...(keepFree ?? []), ...aisles]);
     for (const r of labels.values()) for (const c of touchedCells(r)) kept.add(pointKey(c));
     keepFree = kept;
   }
@@ -125,26 +130,27 @@ export function decorLayout(
   const rubble = (ps: PlacedProp[]): PlacedProp[] => {
     const occupied = new Set<string>();
     for (const p of ps) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) occupied.add(`${x},${y}`);
-    return [...ps, ...rubbleProps(level, occupied, seed, { pillarRooms: ctx.pillars, water, partial, keepFree })];
+    const banks = new Set(theme?.functions.filter(fn => fn.water === 'dock' || fn.water === 'bath').map(fn => fn.id));
+    const dryAccessRooms = new Set([...functions].filter(([, fn]) => banks.has(fn)).map(([id]) => id));
+    return [...ps, ...rubbleProps(level, occupied, seed, { pillarRooms: ctx.pillars, water, partial, keepFree, props: ps, dryAccessRooms })];
   };
   // eau de l'état Inondé : calculée après la pose, qui l'ignore (spec §11 point 4)
   const flood = state === 'flooded' ? floodLevels(level) : undefined;
   if (props.length > 0 || state === 'ruined' || state === 'occupied') {
-    props = applyStateEffects(props, state, seed, { level, theme, functions, pillarRooms: ctx.pillars, water, partial, flood, keepFree },
+    props = applyStateEffects(props, state, seed, { level, theme, functions, pillarRooms: ctx.pillars, water, partial, flood, keepFree, cocoons: cocoons ?? undefined },
       state === 'ruined' ? rubble : undefined);
   }
-  const out: DecorLayout = { ...empty, props, water, labels };
+  const out: DecorLayout = { ...empty, props, water, labels, webs };
   if (flood) out.flood = floodCells(level, flood, water);
   if (state === 'ruined') {
-    out.cracks = crackLayout(level, seed, partial);
+    out.cracks = crackLayout(level, seed, partial, labels);
     out.rockfall = rockfallLayout(level, seed);
   }
-  if (state === 'active' && decor && theme) {
-    if (themeId === 'mine') ({ props: out.props, rails: out.rails } = layRails(level, out.props, partial, keepFree));
-    out.marks = torchMarks(level, out.props, seed, partial, out.rails);
+  if ((state === 'active' || state === 'blockade') && decor && theme) {
+    if (state === 'active' && themeId === 'mine') ({ props: out.props, rails: out.rails } = layRails(level, out.props, partial, keepFree, ctx.pillars));
+    out.marks = torchMarks(level, out.props, seed, partial, out.rails, water);
   }
   if (state === 'occupied') out.marks = barricadeMarks(level, out.props, seed, partial);
-  if (state === 'webs') out.webs = webLayout(level, seed, partial);
   const zones = ctx.stairs?.zones;
   if (zones) out.marks = out.marks.filter((m) => !zones.has(pointKey(m.at)));
   const filter = ctx.floorFilter;

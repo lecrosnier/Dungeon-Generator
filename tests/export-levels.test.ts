@@ -35,7 +35,7 @@ beforeAll(installFakes);
 
 const A4 = { paper: 'a4', cellMm: 25.4, maskRooms: true } as const;
 
-describe('un seul niveau : exports identiques à ceux d\'avant les multi-niveaux', () => {
+describe('un seul niveau : exports de référence', () => {
   const expected = SINGLE_LEVEL_EXPORTS;
   for (const [name, [p, r]] of Object.entries(CASES)) {
     test(name, async () => {

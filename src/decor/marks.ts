@@ -45,10 +45,11 @@ export function torchMarks(
   seed: string,
   partial: ReadonlySet<string>,
   rails: readonly { cells: readonly Point[] }[] = [],
+  water: ReadonlySet<string> = new Set(),
 ): Mark[] {
   const root = new Rng(seed).fork('decor').fork('state').fork('torches');
   const owners = floorOwners(level);
-  const taken = new Set<string>(rails.flatMap((r) => r.cells.map(pointKey)));
+  const taken = new Set<string>([...water, ...rails.flatMap(r => r.cells.map(pointKey))]);
   for (const p of props) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) taken.add(`${x},${y}`);
   const walls = (c: Point): Side[] => SIDES.filter((s) => !owners.has(`${c.x + SIDE_VEC[s][0]},${c.y + SIDE_VEC[s][1]}`));
   const out: Mark[] = [];
@@ -80,7 +81,7 @@ export function torchMarks(
     const rng = root.fork(`corridor-${cor.id}`);
     const cands = cor.cells.filter((c) => {
       const k = pointKey(c);
-      if (used.has(k) || partial.has(k) || ends.has(k)) return false;
+      if (used.has(k) || taken.has(k) || partial.has(k) || ends.has(k)) return false;
       return !SIDES.some((s) => ends.has(`${c.x + SIDE_VEC[s][0]},${c.y + SIDE_VEC[s][1]}`)) && walls(c).length > 0;
     });
     const n = Math.min(cands.length, Math.round(cor.cells.length / CORRIDOR_STEP));

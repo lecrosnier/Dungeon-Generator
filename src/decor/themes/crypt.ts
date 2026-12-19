@@ -5,7 +5,7 @@ export const crypt: Theme = {
   floodCorridors: false,
   stairFunctions: ['entrance-chapel'],
   functions: [
-    { id: 'entrance-chapel', place: ['E'], repeat: false, recipe: [
+    { id: 'entrance-chapel', brazier: true, place: ['E'], repeat: false, recipe: [
       { prop: 'altar', rule: 'center', count: [1, 1] },
       { prop: 'brazier', rule: 'corner', count: [2, 4] },
       { prop: 'candles', rule: 'scatter', count: [2, 4] },
@@ -17,7 +17,7 @@ export const crypt: Theme = {
     { id: 'vault', place: ['P'], repeat: true, recipe: [
       { prop: 'coffin', rule: 'wall-row', count: [2, 5] },
     ] },
-    { id: 'embalming-room', place: [], repeat: false, recipe: [
+    { id: 'embalming-room', brazier: true, place: [], repeat: false, recipe: [
       { prop: 'table', rule: 'center', count: [1, 1] },
       { prop: 'urn', rule: 'wall', count: [2, 4] },
     ] },
@@ -26,11 +26,11 @@ export const crypt: Theme = {
       { prop: 'candles', rule: 'scatter', count: [2, 3] },
       { prop: 'chest', rule: 'wall', count: [1, 1] },
     ] },
-    { id: 'necropolis', place: ['G'], repeat: false, recipe: [
+    { id: 'necropolis', place: ['G'], repeat: false, aisle: true, recipe: [
       { prop: 'sarcophagus', rule: 'row', count: 'fill' },
     ] },
     { id: 'lord-tomb', place: ['F'], repeat: false, recipe: [
-      { prop: 'sarcophagus', rule: 'center', count: [1, 1] },
+      { prop: 'sarcophagus', essential: true, rule: 'center', count: [1, 1] },
       { prop: 'statue', rule: 'corner', count: [2, 4] },
       { prop: 'urn', rule: 'wall', count: [2, 3] },
       { prop: 'candles', rule: 'scatter', count: [2, 4] },

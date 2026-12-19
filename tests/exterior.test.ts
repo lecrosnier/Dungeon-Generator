@@ -41,7 +41,8 @@ describe('environnement : options et lien (spec §6 bis)', () => {
 // Rendus à thème mis à jour avec les états (lieux et états, tâche 2) ; ceux sans thème sont inchangés.
 // Rendus à thème (Château, En activité) mis à jour avec les torches murales (tâche 3), puis les braseros allumés
 // (tâche 4) ; la croix sans thème est inchangée.
-test('souterrain : rendu inchangé (empreintes figées à a716620)', () => {
+// Les empreintes du Château intègrent les barreaux compacts et les accès au mobilier.
+test('souterrain : références des rendus château et sans thème', () => {
   const out: string[] = [];
   for (const [seed, footprint, theme] of [['env-gel-u', 'u', 'castle'], ['env-gel-croix', 'cross', 'none']] as const) {
     const lv = generate(normalizeParams({ seed, symmetric: true, footprint, roomCount: 18, roomShapes: 'varied' })).levels[0]!;
@@ -51,10 +52,10 @@ test('souterrain : rendu inchangé (empreintes figées à a716620)', () => {
     }
   }
   expect(out).toEqual([
-    'env-gel-u/ink-woven e1567382daa491207043ad47ca399e36',
-    'env-gel-u/ink-chaotic 12e3c99f505bcbba607e3efbebf7bb72',
-    'env-gel-u/plain e64440192eea5e4142c5bad860e4b411',
-    'env-gel-u/blueprint 3591232a8a972f02c20d2ccef4f584f2',
+    'env-gel-u/ink-woven a9012d6878347614ad2b130bf47a9a04',
+    'env-gel-u/ink-chaotic 2ea541250c69e0af66d50c442db27279',
+    'env-gel-u/plain fd49c115f4dec7134050fc99b703e814',
+    'env-gel-u/blueprint 20c8501c2f21b384fd0880a0f1a02541',
     'env-gel-croix/ink-woven e27749e3b363674fd0770e6eb0aa0773',
     'env-gel-croix/ink-chaotic ab3c9d29d83e32eb9c83c67524fd4cdd',
     'env-gel-croix/plain 6baa8a87150274a1d8a8d4ff8431c073',

@@ -7,8 +7,7 @@ import { labelRect } from '../render/parts/labels';
  * Cases d'une salle couvertes par son cartouche (`labelRect`), marge `margin` comprise (une demi-case par
  * défaut, spec §6.1) : ni objet ni cocon ne s'y pose. Le repli des petites salles passe `margin = 0`.
  */
-export function labelCells(room: Room, margin = 0.5): Set<string> {
-  const lr = labelRect(room);
+export function labelCells(room: Room, margin = 0.5, lr = labelRect(room)): Set<string> {
   const m = margin;
   const out = new Set<string>();
   for (const c of shapeCells(room.shape)) {

@@ -306,8 +306,14 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     for (const x of [0.47, 1.47]) s.path(s.rectD(x, 0.11, 0.07, 0.78));
   }),
   'moored-boat': draw(s => hull(s, false)),
+  'moored-boat-small': draw(s => hull(s, false)),
   'careened-hull': draw(s => hull(s, true)),
   'small-hull': draw(s => hull(s, true)),
+  bollard: draw(s => {
+    s.path(s.rectD(0.18, 0.26, 0.64, 0.48));
+    s.circle(0.5, 0.5, 0.16);
+    s.line(s.poly([[0.3, 0.42], [0.7, 0.42], [0.7, 0.58], [0.3, 0.58]]), true);
+  }),
   'dock-crane': draw(s => {
     s.path(s.rectD(0.1, 0.43, 0.48, 0.47)).circle(0.35, 0.64, 0.16);
     s.path(s.poly([[0.29, 0.6], [0.84, 0.1], [0.93, 0.19], [0.4, 0.7]]));
@@ -322,6 +328,10 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
   pennant: draw(s => {
     s.path(s.rectD(0.07, 0.09, 1.86, 0.82));
     flotillaEmblem(s, 0.69, 0.65, 0.49);
+  }),
+  'pennant-small': draw(s => {
+    s.path(s.poly([[0.13, 0.22], [0.86, 0.22], [0.7, 0.5], [0.86, 0.79], [0.13, 0.79]]));
+    flotillaEmblem(s, 0.27, 0.58, 0.3);
   }),
   'cloth-roll': draw(s => {
     s.path(s.rectD(0.19, 0.24, 1.71, 0.54)).ellipse(0.2, 0.51, 0.12, 0.27);
@@ -344,6 +354,11 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
       s.path(s.rectD(x, 0.18, 0.43, 0.64));
       flotillaEmblem(s, x + 0.06, 0.55, 0.29);
     }
+  }),
+  'leaflet-table-small': draw(s => {
+    s.path(s.rectD(0.1, 0.12, 0.8, 0.76));
+    s.path(s.rectD(0.23, 0.22, 0.52, 0.53));
+    flotillaEmblem(s, 0.31, 0.56, 0.31);
   }),
   'ship-ribs': draw(s => {
     for (const x of [0.1, 1.03]) s.line('M' + s.pt(x, 0.16) + 'Q' + s.pt(x + 0.08, 0.67) + ' ' + s.pt(x + 0.41, 0.86) + 'Q' + s.pt(x + 0.74, 0.64) + ' ' + s.pt(x + 0.83, 0.16));
@@ -409,6 +424,11 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     for (let u = 0.38; u < 1.9; u += 0.3) s.line(s.poly([[u, 0.16], [u, 1.92]], false));
     s.line(s.poly([[0.08, 1.04], [1.92, 1.04]], false), true);
   }),
+  'cell-bars-small': draw(s => {
+    s.path(s.rectD(0.08, 0.12, 0.84, 0.76), `fill="${s.ink}" fill-opacity="0.08"`);
+    for (const u of [0.29, 0.5, 0.71]) s.line(s.poly([[u, 0.12], [u, 0.88]], false));
+    s.line(s.poly([[0.08, 0.5], [0.92, 0.5]], false), true);
+  }),
   chains: draw((s) => {
     for (const u of [0.3, 0.7]) {
       s.circle(u, 0.2, 0.06);
@@ -431,6 +451,11 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.path(s.poly([[0.32, 0.18], [0.68, 0.18], [0.86, 0.6], [0.7, 1.9], [0.3, 1.9], [0.14, 0.6]]));
     s.line(s.poly([[0.5, 0.45], [0.5, 1.05]], false), true);
     s.line(s.poly([[0.36, 0.64], [0.64, 0.64]], false), true);
+  }),
+  'coffin-niche': draw(s => {
+    s.path(s.chamferD(0.18, 0.08, 0.64, 0.84, 0.15));
+    s.line(s.poly([[0.5, 0.33], [0.5, 0.67]], false), true);
+    s.line(s.poly([[0.36, 0.44], [0.64, 0.44]], false), true);
   }),
   coins: draw((s) => coinHeap(s, 1, 1, 0.82, 24)),
   'coin-pile': draw((s) => coinHeap(s, 0.5, 0.5, 0.4, 7)),
@@ -496,6 +521,11 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
   table: draw((s) => {
     s.path(s.rectD(0.08, 0.18, 2.84, 0.68));
     s.line(s.poly([[0.08, 0.52], [2.92, 0.52]], false), true);
+  }),
+  'table-small': draw(s => {
+    s.path(s.rectD(0.12, 0.19, 0.76, 0.62));
+    s.line(s.poly([[0.36, 0.28], [0.36, 0.72]], false), true);
+    s.line(s.poly([[0.64, 0.28], [0.64, 0.72]], false), true);
   }),
   'table-benches': draw((s) => {
     s.path(s.rectD(0.35, 0.42, 2.3, 0.32));
@@ -704,6 +734,14 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.ellipse(1.18, 0.9, 0.15, 0.19);
     s.ellipse(1, 1.2, 0.15, 0.19);
   }),
+  'nest-small': draw(s => {
+    s.ellipse(0.5, 0.53, 0.42, 0.33, `fill="${s.ink}" fill-opacity="0.12"`);
+    for (let i = 0; i < 10; i++) {
+      const a = i * 2 * Math.PI / 10;
+      s.line(s.poly([polar(0.5, 0.53, 0.23, a), polar(0.5, 0.53, 0.34, a + 0.34)], false), true);
+    }
+    s.ellipse(0.41, 0.48, 0.09, 0.13).ellipse(0.61, 0.57, 0.09, 0.13);
+  }),
   mushrooms: draw((s) => {
     // chapeaux vus de dessus, tachetés de papier
     const caps: [number, number, number][] = [[0.74, 0.28, 0.15], [0.26, 0.76, 0.14], [0.36, 0.36, 0.25], [0.68, 0.68, 0.21]];
@@ -722,6 +760,14 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     for (let i = 0; i < CHASM_R.length; i++) {
       const a = (i / CHASM_R.length) * 2 * Math.PI;
       s.line(s.poly([polar(1, 1, CHASM_R[i]!, a), polar(1, 1, CHASM_R[i]! + 0.12, a)], false), true);
+    }
+  }),
+  'chasm-small': draw(s => {
+    const points = CHASM_R.map((r, i) => polar(0.5, 0.5, r * 0.45, i * 2 * Math.PI / CHASM_R.length));
+    s.path(s.poly(points), `fill="${s.ink}"`);
+    for (let i = 0; i < points.length; i++) {
+      const a = i * 2 * Math.PI / points.length;
+      s.line(s.poly([points[i]!, polar(0.5, 0.5, CHASM_R[i]! * 0.45 + 0.07, a)], false), true);
     }
   }),
   crystals: draw((s) => {
@@ -821,6 +867,11 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
       s.dot(u, v, 0.045);
     }
   }),
+  'summoning-circle-small': draw(s => {
+    s.circle(0.5, 0.5, 0.42, 'fill="none"');
+    const star = Array.from({ length: 5 }, (_, i) => polar(0.5, 0.5, 0.34, -Math.PI / 2 + i * 4 * Math.PI / 5));
+    s.line(s.poly(star), true);
+  }),
   telescope: draw((s) => {
     // trépied fin sous une lunette épaisse, en diagonale
     for (const a of [-Math.PI / 2 - 0.5, Math.PI / 6 + 0.3, (5 * Math.PI) / 6 - 0.2]) {
@@ -908,6 +959,13 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     }
     s.circle(1.5, 1.5, 0.94);
     s.circle(1.5, 1.5, 0.8, s.thin());
+  }),
+  'round-table-small': draw(s => {
+    for (const a of [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2]) {
+      s.path(s.poly(turnedRect(...polar(0.5, 0.5, 0.37, a), 0.12, 0.11, a)));
+    }
+    s.circle(0.5, 0.5, 0.26);
+    s.circle(0.5, 0.5, 0.19, s.thin());
   }),
   // ajouts d'état (spec lieux et états §8) : butin, camp des monstres
   loot: draw((s) => {
