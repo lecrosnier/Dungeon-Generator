@@ -1,0 +1,250 @@
+import { describe, expect, test } from 'vitest';
+import { pointKey, type Point, type Rect } from '../src/core/geometry';
+import type { Level } from '../src/core/model';
+import { normalizeParams } from '../src/core/params';
+import { shapeBounds, shapeCells } from '../src/core/shapes';
+import { generate } from '../src/gen/generate';
+import { floorOwners, openingsOf } from '../src/decor/openings';
+import { placeDecor, stateRecipe, STACKS_MIN_SIDE, type PlacedProp } from '../src/decor/place';
+import { getTheme } from '../src/decor/themes';
+import type { ThemeId } from '../src/decor/ids';
+import { buildGeometry } from '../src/render/geometry';
+import { pillarCenters, roomHasPillars } from '../src/render/parts/pillars';
+import { levelOf } from './helpers';
+
+// Bibliothèques en travées (spec 2026-12-19-bibliotheques) : règle `stacks` du rayonnage des salles « bibliothèque »
+const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+const LIBRARY_THEMES: readonly ThemeId[] = ['wizard', 'temple', 'elven'];
+
+const cellsOf = (p: Rect): Point[] => {
+  const out: Point[] = [];
+  for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) out.push({ x, y });
+  return out;
+};
+
+/** Salle rectangulaire `rect` avec une porte au milieu de son mur ouest (couloir de deux cases). */
+function roomWithWestDoor(rect: Rect): Level {
+  const y = rect.y + Math.floor(rect.h / 2);
+  return levelOf([rect], [[{ x: rect.x - 2, y }]], [{ x: rect.x - 1, y }]);
+}
+
+const library = (level: Level, seed: string, theme: ThemeId = 'wizard', state?: Parameters<typeof placeDecor>[7]) =>
+  placeDecor(level, getTheme(theme), new Map(level.rooms.map((r) => [r.id, 'library'])), [], new Set(), seed, undefined, state);
+
+/** L'objet touche-t-il la paroi de la salle (une case 4-voisine de son empreinte hors de la salle) ? */
+function touchesWall(p: PlacedProp, inRoom: (x: number, y: number) => boolean): boolean {
+  return cellsOf(p).some((c) => N4.some(([dx, dy]) => !inRoom(c.x + dx, c.y + dy)));
+}
+
+/** Dos contre la paroi : toute la rangée de cases derrière l'objet (selon `rot`) est hors de la salle. */
+function backToWall(p: PlacedProp, inRoom: (x: number, y: number) => boolean): boolean {
+  const xs = Array.from({ length: p.w }, (_, i) => p.x + i), ys = Array.from({ length: p.h }, (_, i) => p.y + i);
+  switch (p.rot) {
+    case 0: return xs.every((x) => !inRoom(x, p.y - 1));
+    case 180: return xs.every((x) => !inRoom(x, p.y + p.h));
+    case 90: return ys.every((y) => !inRoom(p.x + p.w, y));
+    case 270: return ys.every((y) => !inRoom(p.x - 1, y));
+  }
+}
+
+const inRect = (r: Rect) => (x: number, y: number) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+const centerOf = (p: Rect) => ({ x: p.x + p.w / 2, y: p.y + p.h / 2 });
+const isShelf = (p: PlacedProp) => p.prop === 'bookshelf';
+
+/**
+ * Variante d'une grande bibliothèque : salle de lecture si la table est parallèle au grand côté (au centre), travées
+ * si elle lui est perpendiculaire (à un bout).
+ */
+function variantOf(props: readonly PlacedProp[], rect: Rect): 'reading' | 'stacks' {
+  const table = props.find((p) => p.prop === 'table');
+  return table && (rect.w >= rect.h ? table.w : table.h) === 3 ? 'reading' : 'stacks';
+}
+
+/** Nombre de composantes (4-connexes, dans `pass`) qui contiennent au moins une ouverture. */
+function openingComponents(openings: readonly Point[], pass: ReadonlySet<string>): number {
+  const seen = new Set<string>();
+  let n = 0;
+  for (const o of openings) {
+    const k0 = pointKey(o);
+    if (seen.has(k0) || !pass.has(k0)) continue;
+    n++;
+    seen.add(k0);
+    const stack = [o];
+    while (stack.length) {
+      const c = stack.pop()!;
+      for (const [dx, dy] of N4) {
+        const q = { x: c.x + dx, y: c.y + dy }, k = pointKey(q);
+        if (pass.has(k) && !seen.has(k)) { seen.add(k); stack.push(q); }
+      }
+    }
+  }
+  return n;
+}
+
+const BIG: Rect = { x: 3, y: 3, w: 12, h: 8 };
+const SEEDS = Array.from({ length: 40 }, (_, i) => `lib${i}`);
+
+describe('règle `stacks` des bibliothèques', () => {
+  test('seuil de la grande salle : petit côté de l\'emprise ≥ 6', () => {
+    expect(STACKS_MIN_SIDE).toBe(6);
+  });
+
+  test('recettes : rayonnage en `stacks` dans les trois bibliothèques', () => {
+    for (const id of LIBRARY_THEMES) {
+      const fn = getTheme(id).functions.find((f) => f.id === 'library')!;
+      expect(fn.recipe.find((r) => r.prop === 'bookshelf')!.rule, id).toBe('stacks');
+    }
+  });
+
+  test('(a) petite bibliothèque (petit côté 5) : chaque rayonnage a son dos contre un mur, bureau sans table', () => {
+    let desks = 0;
+    for (const rect of [{ x: 3, y: 3, w: 12, h: 5 }, { x: 3, y: 3, w: 5, h: 9 }]) {
+      const level = roomWithWestDoor(rect);
+      for (const s of SEEDS.slice(0, 10)) {
+        const props = library(level, s);
+        const shelves = props.filter(isShelf);
+        expect(shelves.length, s).toBeGreaterThan(0);
+        for (const p of shelves) expect(backToWall(p, inRect(rect)), `${s} ${JSON.stringify(p)}`).toBe(true);
+        if (props.some((p) => p.prop === 'desk')) desks++;
+        expect(props.some((p) => p.prop === 'table'), s).toBe(false);
+      }
+    }
+    // le bureau vient après les rayonnages : la limite de densité l'omet parfois, comme avant
+    expect(desks).toBeGreaterThan(10);
+  });
+
+  const big = roomWithWestDoor(BIG);
+  const bySeed = SEEDS.map((s) => ({ s, props: library(big, s) }));
+  const stacksSeeds = bySeed.filter(({ props }) => variantOf(props, BIG) === 'stacks');
+  const readingSeeds = bySeed.filter(({ props }) => variantOf(props, BIG) === 'reading');
+
+  test('(b) bibliothèque 12×8, travées : ≥ 2 rangées hors murs, parallèles au grand côté, espacées, une table', () => {
+    expect(stacksSeeds.length).toBeGreaterThan(0);
+    for (const { s, props } of stacksSeeds) {
+      const inner = props.filter((p) => isShelf(p) && !touchesWall(p, inRect(BIG)));
+      // parallèles au grand côté (horizontal) : empreinte 2×1 couchée
+      for (const p of inner) expect([p.w, p.h], s).toEqual([2, 1]);
+      const rows = [...new Set(inner.map((p) => p.y))].sort((a, b) => a - b);
+      expect(rows.length, s).toBeGreaterThanOrEqual(2);
+      for (let i = 1; i < rows.length; i++) expect(rows[i]! - rows[i - 1]!, s).toBeGreaterThanOrEqual(2);
+      // les rangées ne touchent aucun mur : la règle ne pose pas de rayonnage du milieu contre une paroi
+      for (const p of inner) expect(p.y > BIG.y && p.y + p.h < BIG.y + BIG.h, s).toBe(true);
+      expect(props.filter((p) => p.prop === 'table').length, s).toBe(1);
+      expect(props.some((p) => p.prop === 'desk'), s).toBe(false);
+    }
+  });
+
+  // le cartouche du numéro occupe le centre de l'emprise (2×2 cases ici) : la table se pose contre lui, son centre à
+  // √(1,5² + 0,5²) ≈ 1,58 case du centre de la salle ; d'où la borne de 2 cases plutôt que 1,5
+  test('(c) bibliothèque 12×8, salle de lecture : table au centre, rayonnages hors murs des deux côtés', () => {
+    expect(readingSeeds.length).toBeGreaterThan(0);
+    for (const { s, props } of readingSeeds) {
+      const table = props.find((p) => p.prop === 'table')!;
+      const c = centerOf(table);
+      expect(Math.hypot(c.x - (BIG.x + BIG.w / 2), c.y - (BIG.y + BIG.h / 2)), s).toBeLessThanOrEqual(2);
+      const inner = props.filter((p) => isShelf(p) && !touchesWall(p, inRect(BIG)));
+      const above = inner.some((p) => p.y + p.h <= table.y), below = inner.some((p) => p.y >= table.y + table.h);
+      const left = inner.some((p) => p.x + p.w <= table.x), right = inner.some((p) => p.x >= table.x + table.w);
+      expect((above && below) || (left && right), s).toBe(true);
+      // une allée d'une case autour de la table, entre elle et les rayonnages
+      for (const p of props) {
+        if (p === table || !isShelf(p)) continue;
+        const apart = p.x + p.w < table.x || table.x + table.w < p.x || p.y + p.h < table.y || table.y + table.h < p.y;
+        expect(apart, `${s} ${p.prop}`).toBe(true);
+      }
+      expect(props.some((p) => p.prop === 'desk'), s).toBe(false);
+    }
+  });
+
+  test('(d) 200 grandes bibliothèques : les deux variantes, ouvertures reliées', () => {
+    const seen = { reading: 0, stacks: 0 };
+    for (let i = 0; i < 200; i++) {
+      const w = 6 + (i % 9), h = 6 + ((i * 7) % 8);
+      const rect = { x: 3, y: 3, w, h };
+      // une à trois portes, sur des murs différents
+      const doors: Point[] = [{ x: 2, y: 3 + (i % h) }];
+      const corridors: Point[][] = [[{ x: 1, y: 3 + (i % h) }]];
+      if (i % 3 !== 0) { doors.push({ x: 3 + ((i * 5) % w), y: 2 }); corridors.push([{ x: 3 + ((i * 5) % w), y: 1 }]); }
+      if (i % 4 === 1) { doors.push({ x: 3 + w, y: 3 + ((i * 3) % h) }); corridors.push([{ x: 4 + w, y: 3 + ((i * 3) % h) }]); }
+      const level = levelOf([rect], corridors, doors);
+      const theme = LIBRARY_THEMES[i % 3]!;
+      const props = library(level, `d${i}`, theme);
+      seen[variantOf(props, rect)]++;
+      const room = level.rooms[0]!;
+      const openings = openingsOf(room, floorOwners(level));
+      const pass = new Set(shapeCells(room.shape).map(pointKey));
+      for (const p of props) for (const c of cellsOf(p)) pass.delete(pointKey(c));
+      expect(openingComponents(openings, pass), `${i} ${theme}`).toBe(1);
+      expect(props.filter((p) => p.prop === 'table').length, `${i}`).toBeGreaterThanOrEqual(1);
+    }
+    expect(seen.reading, JSON.stringify(seen)).toBeGreaterThan(40);
+    expect(seen.stacks, JSON.stringify(seen)).toBeGreaterThan(40);
+  });
+
+  test('(d bis) salles à forme, piliers et plans générés : ouvertures reliées, aucun chevauchement', () => {
+    let big = 0, pillared = 0;
+    for (let i = 0; i < 24; i++) {
+      const seed = `libgen${i}`;
+      const level = generate(normalizeParams({ seed, roomCount: 14, roomShapes: (['varied', 'mixed', 'rect'] as const)[i % 3], bigRooms: 2 })).levels[0]!;
+      const partial = new Set(buildGeometry(level).partialCells.map(pointKey));
+      const owners = floorOwners(level);
+      const fns = new Map(level.rooms.map((r) => [r.id, 'library']));
+      // piliers une fois sur deux : les rangées les évitent
+      const pillarRooms = i % 2 === 0 ? level.rooms.filter((r) => roomHasPillars(r, level)).map((r) => r.id) : [];
+      pillared += pillarRooms.length;
+      const props = placeDecor(level, getTheme(LIBRARY_THEMES[i % 3]!), fns, pillarRooms, new Set(), seed, partial);
+      const pillarCores = new Set(level.rooms.filter((r) => pillarRooms.includes(r.id))
+        .flatMap((r) => pillarCenters(r, level).map(([cx, cy]) => pointKey({ x: Math.floor(cx), y: Math.floor(cy) }))));
+      const taken = new Set<string>();
+      for (const p of props) for (const c of cellsOf(p)) {
+        expect(taken.has(pointKey(c)), `${seed} chevauchement`).toBe(false);
+        taken.add(pointKey(c));
+      }
+      for (const room of level.rooms) {
+        const b = shapeBounds(room.shape);
+        if (Math.min(b.w, b.h) >= 6) big++;
+        const openings = openingsOf(room, owners);
+        const pass = new Set(shapeCells(room.shape).map(pointKey)
+          .filter((k) => !pillarCores.has(k) && (!partial.has(k) || openings.some((o) => pointKey(o) === k))));
+        const before = openingComponents(openings, pass);
+        for (const k of taken) pass.delete(k);
+        expect(openingComponents(openings, pass), `${seed} salle ${room.id}`).toBe(before);
+      }
+    }
+    expect(big).toBeGreaterThan(10);
+    expect(pillared).toBeGreaterThan(0);
+  });
+
+  test('(e) très grande salle : une ou deux tables', () => {
+    const level = roomWithWestDoor({ x: 2, y: 2, w: 18, h: 17 });
+    let two = 0;
+    for (const s of SEEDS.slice(0, 20)) {
+      const tables = library(level, s).filter((p) => p.prop === 'table').length;
+      expect(tables, s).toBeGreaterThanOrEqual(1);
+      expect(tables, s).toBeLessThanOrEqual(2);
+      if (tables === 2) two++;
+    }
+    expect(two).toBeGreaterThan(0);
+  });
+
+  test('(f) À l\'abandon et Occupé : aucun rayonnage hors mur', () => {
+    for (const state of ['ruined', 'occupied'] as const) {
+      for (const s of SEEDS.slice(0, 15)) {
+        const shelves = library(big, s, 'wizard', state).filter(isShelf);
+        expect(shelves.length, `${state} ${s}`).toBeGreaterThan(0);
+        for (const p of shelves) expect(backToWall(p, inRect(BIG)), `${state} ${s}`).toBe(true);
+      }
+    }
+    const recipe = getTheme('wizard').functions.find((f) => f.id === 'library')!.recipe;
+    for (const state of ['ruined', 'occupied'] as const) {
+      expect(stateRecipe(recipe, state).find((r) => r.prop === 'bookshelf')!.rule, state).toBe('wall');
+    }
+    for (const state of ['active', 'webs', 'flooded'] as const) {
+      expect(stateRecipe(recipe, state).find((r) => r.prop === 'bookshelf')!.rule, state).toBe('stacks');
+    }
+  });
+
+  test('(g) même seed, même disposition', () => {
+    for (const s of SEEDS.slice(0, 10)) expect(library(big, s)).toEqual(library(big, s));
+  });
+});

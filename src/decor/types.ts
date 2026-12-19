@@ -6,7 +6,13 @@ export type Placement = 'E' | 'F' | 'G' | 'P';
  * Règles de pose. `wall-row` : rangées le long des deux murs longs, dos au mur, une case d'écart, face à face
  * avec une allée au milieu (literie des dortoirs, cercueils des caveaux ; spec style symétrique §6 bis).
  */
-export type Rule = 'wall' | 'wall-row' | 'row' | 'center' | 'corner' | 'scatter';
+/**
+ * `stacks` (bibliothèques) : dans une salle dont le petit côté de l'emprise est d'au moins `STACKS_MIN_SIDE` cases,
+ * rangées de rayonnages au milieu de la salle avec une ou deux tables de travail (travées, ou salle de lecture autour
+ * d'une table centrale), plus quelques rayonnages contre les murs restés libres ; dans une salle plus petite, comme
+ * `wall`.
+ */
+export type Rule = 'wall' | 'wall-row' | 'row' | 'center' | 'corner' | 'scatter' | 'stacks';
 /** Identifiant d'objet du catalogue (tâche 4). */
 export type PropId = string;
 
@@ -14,6 +20,8 @@ export interface RecipeItem {
   prop: PropId;
   rule: Rule;
   count: readonly [number, number] | 'fill';
+  /** Omis quand un élément `stacks` a posé ses travées (le bureau d'une petite bibliothèque : la table le remplace). */
+  unlessStacks?: boolean;
 }
 
 export type WaterItem = 'pool' | 'flood';

@@ -35,8 +35,8 @@ export const temple: Theme = {
       { prop: 'candles', rule: 'scatter', count: [1, 2] },
     ] },
     { id: 'library', place: [], repeat: false, recipe: [
-      { prop: 'bookshelf', rule: 'wall', count: [5, 10] },
-      { prop: 'desk', rule: 'center', count: [1, 1] },
+      { prop: 'bookshelf', rule: 'stacks', count: [5, 10] },
+      { prop: 'desk', rule: 'center', count: [1, 1], unlessStacks: true },
       { prop: 'candles', rule: 'scatter', count: [1, 2] },
     ] },
     { id: 'reliquary', place: [], repeat: false, recipe: [

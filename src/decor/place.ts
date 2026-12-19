@@ -144,6 +144,17 @@ const CELLS_PER_FACTOR = 40;
 /** Objets centraux uniques : jamais multipliés par le facteur de taille. */
 const UNIQUE_CENTER: ReadonlySet<PropId> = new Set(['throne', 'altar', 'sarcophagus', 'summoning-circle', 'fountain', 'telescope']);
 
+/** Règle `stacks` : petit côté de l'emprise (en cases) à partir duquel une bibliothèque est rangée en travées. */
+export const STACKS_MIN_SIDE = 6;
+/** Table de travail des travées et des salles de lecture. */
+const STACKS_TABLE: PropId = 'table';
+/** Deux tables de travail : très grande salle dont le grand côté a au moins ce nombre de cases. */
+const STACKS_TWO_TABLES = 14;
+/** Travées : au plus ce nombre de rayonnages d'affilée dans une rangée, puis une case de passage. */
+const STACKS_RUN = 4;
+/** Variantes d'une grande bibliothèque : travées (table à un bout) ou salle de lecture (table au centre). */
+export type StacksVariant = 'aisles' | 'reading';
+
 /** Seuls la grille d'égout et les débris flottants (Inondé) se posent dans l'eau. */
 const WATER_PROPS: ReadonlySet<PropId> = new Set(['grate', 'flotsam']);
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
@@ -159,6 +170,9 @@ const oriented = (prop: PropId, rot: Rot): { w: number; h: number } => {
   const fp = PROP_FOOTPRINT[prop]!;
   return rot === 90 || rot === 270 ? { w: fp.h, h: fp.w } : { w: fp.w, h: fp.h };
 };
+
+/** Au moins une case libre entre les deux empreintes (diagonales comprises). */
+const apart = (a: Rect, b: Rect): boolean => a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y;
 
 const rectCellsOf = (r: Rect): Point[] => {
   const out: Point[] = [];
@@ -189,6 +203,8 @@ export class RoomPlacer {
   covered = 0;
   /** L'élément en cours compte-t-il dans la densité ? */
   countsCover = true;
+  /** Un élément `stacks` a-t-il posé ses travées (rangées ou table) ? */
+  stacked = false;
 
   constructor(
     level: Level,
@@ -268,6 +284,11 @@ export class RoomPlacer {
       }
     }
     return n;
+  }
+
+  /** Petit côté de l'emprise de la salle, en cases. */
+  get minSide(): number {
+    return Math.min(this.bounds.w, this.bounds.h);
   }
 
   private isWall(x: number, y: number): boolean {
@@ -434,10 +455,133 @@ export class RoomPlacer {
     return null;
   }
 
+  /**
+   * `stacks` dans une grande salle (spec bibliothèques), en deux variantes :
+   * - `aisles` (travées) : la table de travail, perpendiculaire au grand côté, à un bout dégagé de la salle (allée,
+   *   table, allée le long du mur), aux deux bouts avec deux tables ; puis les rangées ;
+   * - `reading` (salle de lecture) : la table au centre, parallèle au grand côté (le cartouche du numéro, au centre de
+   *   l'emprise, la décale d'une case), une allée d'une case autour ; de part et d'autre, des rangées perpendiculaires
+   *   au grand côté, face à la table ; puis les rangées, au-dessus et au-dessous. Sans place pour la table au centre,
+   *   la salle n'a que les rangées.
+   * Rangées : rayonnages bout à bout parallèles au grand côté, dos à dos par paires, une case de passage toutes les
+   * `STACKS_RUN` étagères ; chaque rangée garde une allée d'une case tout autour (paroi, autres rangées, tables) et
+   * évite les abords des ouvertures (deux pas). Deux tables (côte à côte au centre, ou une à chaque bout) dans une
+   * très grande salle : facteur de taille ≥ 2 et grand côté d'au moins `STACKS_TWO_TABLES` cases. Enfin des
+   * rayonnages contre les murs, à une case au moins des rangées et des tables. `variant` : tirée à pile ou face sur le
+   * flux de la salle si absente. Renvoie le nombre de rayonnages posés (au plus `max`, tables non comprises).
+   */
+  placeStacks(prop: PropId, max: number, allowed: () => boolean, variant?: StacksVariant): number {
+    const b = this.bounds;
+    const horizontal = b.w >= b.h;
+    const [alo, ahi] = horizontal ? [b.x, b.x + b.w] : [b.y, b.y + b.h];
+    const [olo, ohi] = horizontal ? [b.y, b.y + b.h] : [b.x, b.x + b.w];
+    // rectangle en coordonnées de la salle : `a` le long du grand côté, `o` en travers
+    const at = (a: number, o: number, la: number, lo: number, rot: Rot): Candidate =>
+      (horizontal ? { x: a, y: o, w: la, h: lo, rot } : { x: o, y: a, w: lo, h: la, rot });
+    const key = (a: number, o: number) => pointKey(horizontal ? { x: a, y: o } : { x: o, y: a });
+    const kind = variant ?? (this.rng.chance(0.5) ? 'reading' : 'aisles');
+    const tableCount = Math.floor(this.freeCount / CELLS_PER_FACTOR) >= 2 && ahi - alo >= STACKS_TWO_TABLES ? 2 : 1;
+    const tfp = PROP_FOOTPRINT[STACKS_TABLE]!;
+    // cases interdites aux rangées : abords des ouvertures (deux pas), bouts des travées, allée autour des tables
+    const reserved = new Set<string>();
+    for (const o of this.openings) {
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) + Math.abs(dy) <= 2) reserved.add(pointKey({ x: o.x + dx, y: o.y + dy }));
+    }
+    const tables: Candidate[] = [];
+    const placeTable = (c: Candidate): boolean => {
+      if (!tables.every((t) => apart(t, c)) || !this.tryPlace(STACKS_TABLE, c)) return false;
+      tables.push(c);
+      return true;
+    };
+    const aOf = (r: Rect) => (horizontal ? r.x : r.y), laOf = (r: Rect) => (horizontal ? r.w : r.h);
+    let reading = false;
+    if (kind === 'reading') {
+      // au centre, parallèle au grand côté ; deux tables côte à côte le long du grand côté
+      for (const c of this.centerCandidates(STACKS_TABLE)) {
+        if ((horizontal ? c.w : c.h) !== tfp.w || !placeTable(c)) continue;
+        if (tableCount === 2) {
+          const step = tfp.w + 1;
+          for (const d of [step, -step]) if (placeTable({ ...c, x: c.x + (horizontal ? d : 0), y: c.y + (horizontal ? 0 : d) })) break;
+        }
+        reading = true;
+        break;
+      }
+    } else {
+      // perpendiculaire aux rangées, au milieu du bout de la salle
+      const rot: Rot = horizontal ? 90 : 0;
+      const oc = (olo + ohi) / 2;
+      const high = this.rng.chance(0.5);
+      const spots: number[] = [];
+      for (let o = olo; o + tfp.w <= ohi; o++) spots.push(o);
+      spots.sort((p, q) => Math.abs(p + tfp.w / 2 - oc) - Math.abs(q + tfp.w / 2 - oc) || p - q);
+      for (const end of tableCount === 2 ? [false, true] : [high, !high]) {
+        if (tables.length >= tableCount) break;
+        const cols = end ? [ahi - 2, ahi - 3] : [alo + 1, alo + 2];
+        if (!cols.some((a) => spots.some((o) => placeTable(at(a, o, 1, tfp.w, rot))))) continue;
+        // le bout de la table, sur toute la largeur de la salle, reste dégagé
+        const ta = aOf(tables[tables.length - 1]!);
+        for (let o = olo; o < ohi; o++) for (let a = end ? ta - 1 : alo; a < (end ? ahi : ta + 2); a++) reserved.add(key(a, o));
+      }
+    }
+    for (const t of tables) {
+      for (let y = t.y - 1; y <= t.y + t.h; y++) for (let x = t.x - 1; x <= t.x + t.w; x++) reserved.add(pointKey({ x, y }));
+    }
+    const stacks: Candidate[] = [];
+    // cases des rangées déjà terminées : une rangée garde une allée d'une case autour des autres
+    const done = new Set<string>();
+    /** Rangée possible : hors des cases réservées, toutes les cases autour dans la salle et hors des autres rangées. */
+    const lineOk = (r: Rect): boolean => {
+      if (rectCellsOf(r).some((p) => reserved.has(pointKey(p)))) return false;
+      return rectCellsOf({ x: r.x - 1, y: r.y - 1, w: r.w + 2, h: r.h + 2 }).every((p) => this.full.has(pointKey(p)) && !done.has(pointKey(p)));
+    };
+    /** Une rangée : rayonnages bout à bout de `first` à `last`, une case de passage toutes les `STACKS_RUN`. */
+    const line = (first: number, last: number, make: (v: number) => Candidate): void => {
+      let run = 0;
+      const mine: Candidate[] = [];
+      for (let v = first; v + 2 <= last && stacks.length < max && allowed();) {
+        const c = make(v);
+        if (run < STACKS_RUN && lineOk(c) && this.tryPlace(prop, c)) { mine.push(c); run++; v += 2; } else { run = 0; v++; }
+      }
+      stacks.push(...mine);
+      for (const c of mine) for (const p of rectCellsOf(c)) done.add(pointKey(p));
+    };
+    /** Rangées parallèles au grand côté ; dos à dos par paires, chaque allée bordée de rayonnages qui lui font face. */
+    const parallel = (): void => {
+      const rows = Math.floor((ohi - olo - 3) / 2) + 1;
+      for (let i = 0; i < rows; i++) {
+        const rot: Rot = horizontal ? (i % 2 === 0 ? 180 : 0) : (i % 2 === 0 ? 90 : 270);
+        line(alo, ahi, (v) => at(v, olo + 1 + 2 * i, 2, 1, rot));
+      }
+    };
+    if (reading) {
+      // rangées perpendiculaires au grand côté, de part et d'autre de la table, face à elle
+      const lo = Math.min(...tables.map(aOf)) - 2, hi = Math.max(...tables.map((t) => aOf(t) + laOf(t))) + 1;
+      const rotLow: Rot = horizontal ? 270 : 0, rotHigh: Rot = horizontal ? 90 : 180;
+      for (let k = 0; stacks.length < max && allowed() && (lo - 2 * k >= alo + 1 || hi + 2 * k <= ahi - 2); k++) {
+        if (lo - 2 * k >= alo + 1) line(olo, ohi, (v) => at(lo - 2 * k, v, 1, 2, rotLow));
+        if (hi + 2 * k <= ahi - 2) line(olo, ohi, (v) => at(hi + 2 * k, v, 1, 2, rotHigh));
+      }
+    }
+    // puis les rangées parallèles au grand côté : les travées, ou au-dessus et au-dessous de la table de lecture
+    parallel();
+    // rayonnages muraux, à une case au moins des rangées et des tables
+    let placed = stacks.length;
+    const others: Rect[] = [...stacks, ...tables];
+    for (const c of this.wallCandidates(prop)) {
+      if (placed >= max || !allowed()) break;
+      if (!others.every((r) => apart(r, c)) || !this.tryPlace(prop, c)) continue;
+      others.push(c);
+      placed++;
+    }
+    if (tables.length > 0 || stacks.length > 0) this.stacked = true;
+    return placed;
+  }
+
   candidates(item: RecipeItem, prop: PropId): Candidate[] {
     switch (item.rule) {
       case 'wall':
-      case 'wall-row': return this.wallCandidates(prop);
+      case 'wall-row':
+      case 'stacks': return this.wallCandidates(prop);
       case 'corner': return this.cornerCandidates(prop);
       case 'center': return this.centerCandidates(prop);
       case 'scatter': return this.scatterCandidates(prop);
@@ -455,9 +599,10 @@ const PUSHED_FILL = [2, 4] as const;
  * Recette d'une fonction modifiée par l'état (spec lieux et états §7 et §11 point 6), avant la pose :
  * - En activité : les fourchettes `count` des objets « stock » sont multipliées par 1,5, arrondies au-dessus
  *   (le nombre de tirages ne change pas) ;
- * - À l'abandon : les rangées `wall-row` sont posées en désordre, par la règle `wall` (spec style symétrique §6 ter) ;
- * - Occupé : le mobilier est repoussé contre les murs (règle `wall`) ; un élément `fill` devient `PUSHED_FILL`
- *   exemplaires.
+ * - À l'abandon : les rangées `wall-row` et les travées `stacks` sont posées en désordre, par la règle `wall` (spec
+ *   style symétrique §6 ter, spec bibliothèques) ;
+ * - Occupé : le mobilier est repoussé contre les murs (règle `wall`, travées `stacks` comprises) ; un élément `fill`
+ *   devient `PUSHED_FILL` exemplaires.
  * Les éléments gardent leur ordre. Sans état, ou quand l'état ne change aucun élément, la recette est rendue telle
  * quelle (même tableau).
  */
@@ -474,7 +619,7 @@ function changedRecipe(recipe: readonly RecipeItem[], state?: StateId): readonly
         ? { ...item, count: [Math.ceil(item.count[0] * FULL_STOCK), Math.ceil(item.count[1] * FULL_STOCK)] as const }
         : item));
     case 'ruined':
-      return recipe.map((item) => (item.rule === 'wall-row' ? { ...item, rule: 'wall' as const } : item));
+      return recipe.map((item) => (item.rule === 'wall-row' || item.rule === 'stacks' ? { ...item, rule: 'wall' as const } : item));
     case 'occupied':
       // un remplissage (bancs du temple) repoussé contre les murs ne garde que quelques exemplaires
       return recipe.map((item) => (PROP_TAG[item.prop] !== 'furniture' || item.rule === 'wall' ? item
@@ -485,8 +630,6 @@ function changedRecipe(recipe: readonly RecipeItem[], state?: StateId): readonly
 }
 
 const mod = (a: number, m: number): number => ((a % m) + m) % m;
-/** Au moins une case libre entre les deux empreintes (diagonales comprises). */
-const apart = (a: Rect, b: Rect): boolean => a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y;
 
 /**
  * Pose jusqu'à `n` exemplaires de l'élément `item` tant que `allowed()`, en passant à la variante plus petite
@@ -496,6 +639,11 @@ const apart = (a: Rect, b: Rect): boolean => a.x + a.w < b.x || b.x + b.w < a.x 
  * centre. Une copie en variante `smaller` ou dans l'autre rotation est seulement espacée, pas alignée.
  */
 export function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () => boolean, spaced = false): void {
+  if (item.unlessStacks && placer.stacked) return;
+  if (item.rule === 'stacks' && placer.minSide >= STACKS_MIN_SIDE) {
+    placer.placeStacks(item.prop, n, allowed);
+    return;
+  }
   if (item.rule === 'row') {
     let prop: PropId | undefined = item.prop;
     while (prop !== undefined && placer.placeRows(prop, n, allowed) === 0) prop = PROP_FOOTPRINT[prop]!.smaller;
@@ -539,7 +687,9 @@ export function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allow
  * poser un. Une empreinte qui ne tient pas est remplacée par sa variante `smaller`, sinon omise. `partial` :
  * cases partielles du niveau (`buildGeometry(level).partialCells`), à passer si on les a déjà ; calculées sinon.
  * `state` : modificateurs de l'état (`stateRecipe`) ; non défini, la recette est posée telle quelle. `keepFree` :
- * cases laissées libres en plus (zones d'escalier et leurs abords, voir `RoomPlacer`).
+ * cases laissées libres en plus (zones d'escalier et leurs abords, voir `RoomPlacer`). Un élément `stacks` d'une
+ * grande salle (petit côté ≥ `STACKS_MIN_SIDE`) pose ses rayonnages jusqu'à la densité, sans tirer de nombre
+ * (`RoomPlacer.placeStacks`) ; un élément `unlessStacks` est alors omis.
  */
 export function placeDecor(
   level: Level,
@@ -568,7 +718,9 @@ export function placeDecor(
     const recipe = stateRecipe(fn.recipe, state);
     recipe.forEach((item, i) => {
       const fill = item.count === 'fill';
-      const base = item.count === 'fill' ? Infinity : rng.int(item.count[0], item.count[1]);
+      // travées d'une grande bibliothèque : rayonnages posés jusqu'à la densité
+      const stacks = item.rule === 'stacks' && placer.minSide >= STACKS_MIN_SIDE;
+      const base = item.count === 'fill' || stacks ? Infinity : rng.int(item.count[0], item.count[1]);
       // l'unicité tient à l'objet central de la recette d'origine, pas à la règle de l'état : un télescope repoussé
       // contre les murs (Occupé) reste unique ; `stateRecipe` garde l'ordre des éléments
       const factor = UNIQUE_CENTER.has(item.prop) && fn.recipe[i]!.rule === 'center' ? 1 : k;
