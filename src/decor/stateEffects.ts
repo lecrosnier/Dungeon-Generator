@@ -14,7 +14,7 @@ import type { PropId, Theme } from './types';
 import { webZones } from './webs';
 
 /** Part des objets « stock », « mobilier » et « éclairage » gardés (spec lieux et états §7). */
-export const KEEP_RATE: Readonly<Record<StateId, number>> = { active: 1, ruined: 0.6, webs: 0.7, flooded: 0.7, occupied: 1 };
+export const KEEP_RATE: Readonly<Record<StateId, number>> = { active: 1, ruined: 0.6, webs: 0.7, flooded: 0.7, occupied: 1, blockade: 1 };
 /**
  * Part du mobilier touché, hors À l'abandon (`RUIN_RATE`, sur le flux de la ruine) : renversé en araignées,
  * cassé (sinon renversé) en Occupé.

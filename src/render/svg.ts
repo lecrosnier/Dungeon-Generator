@@ -23,6 +23,8 @@ import { zoneBoundariesSvg } from './parts/zoneBounds';
 import { getStyle, type StyleContext } from './styles';
 
 export interface RenderRequest {
+  /** Montrer le réduit derrière le râtelier du magasin sur le plan MJ. */
+  revealSecrets?: boolean;
   view?: Rect;
   floorFilter?: ReadonlySet<string>;
   pxPerCell?: number;
@@ -75,6 +77,7 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
   const stairs = req.stairs?.length ? stairLayout(level, req.stairs) : null;
   // décor du thème (5a) : ses tirages sont sur `fork('decor')`, hors des flux du rendu
   const decor = decorSvg(level, options, seed, {
+    revealSecrets: req.revealSecrets ?? req.interactive,
     pillars: req.retouches?.pillars ?? [],
     functionOverrides: req.retouches?.functions ?? new Map(),
     geom,

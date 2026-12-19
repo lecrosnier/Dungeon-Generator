@@ -87,6 +87,8 @@ function footprintFits(
   const wall = (x: number, y: number) => !full.has(`${x},${y}`);
   const pass = new Set(cells.map(pointKey).filter((k) => !pillars.has(k) && (!partial.has(k) || openings.some((o) => pointKey(o) === k))));
   const before = openingComponents(openings, pass);
+  const xsExtent = Math.max(...cells.map(c => c.x)) - Math.min(...cells.map(c => c.x)) + 1;
+  const ysExtent = Math.max(...cells.map(c => c.y)) - Math.min(...cells.map(c => c.y)) + 1;
   const range = (a: number, n: number) => Array.from({ length: n }, (_, j) => a + j);
   for (const item of fn.recipe) {
     for (let prop: PropId | undefined = item.prop; prop; prop = PROP_FOOTPRINT[prop]!.smaller) {
@@ -95,7 +97,7 @@ function footprintFits(
         const [w, h] = rot === 90 || rot === 270 ? [fp.h, fp.w] : [fp.w, fp.h];
         for (const c of cells) {
           const xs = range(c.x, w), ys = range(c.y, h);
-          if (item.rule === 'wall' || item.rule === 'wall-row') {
+          if (item.rule === 'wall' || item.rule === 'wall-row' || (item.rule === 'cargo' && Math.min(xsExtent, ysExtent) < 6)) {
             const back = rot === 0 ? xs.every((x) => wall(x, c.y - 1))
               : rot === 90 ? ys.every((y) => wall(c.x + w, y))
                 : rot === 180 ? xs.every((x) => wall(x, c.y + h))
@@ -109,7 +111,9 @@ function footprintFits(
             if (!(wall(c.x, y + dy) && wall(c.x - 1, y)) && !(wall(c.x + w - 1, y + dy) && wall(c.x + w, y))) continue;
           }
           const keys = ys.flatMap((y) => xs.map((x) => `${x},${y}`));
-          if (!keys.every((k) => ok.has(k) && (prop === 'grate' || !water.has(k)))) continue;
+          if (item.rule === 'shore' && !N4.some(([dx, dy]) => water.has(pointKey({ x: c.x + dx, y: c.y + dy })))) continue;
+          if (!keys.every((k) => ok.has(k))) continue;
+          if (prop === 'moored-boat' ? !keys.every(k => water.has(k)) : prop !== 'grate' && keys.some(k => water.has(k))) continue;
           const left = new Set(pass);
           for (const k of keys) left.delete(k);
           if (openingComponents(openings, left) === before) return `${prop} (${item.rule}, ${rot}°) en ${c.x},${c.y}`;
@@ -214,7 +218,7 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
           expect(inRoom.has(k), `${where} : hors salle`).toBe(true);
           expect(partial.has(k), `${where} : case partielle`).toBe(false);
           expect(ban(c), `${where} : case interdite (ouverture, cartouche, pilier ou case partielle)`).toBe(false);
-          if (p.prop !== 'grate') expect(water.has(k), `${where} : eau`).toBe(false);
+          if (p.prop !== 'grate') expect(water.has(k), `${where} : eau`).toBe(p.prop === 'moored-boat');
         }
       }
       // ouvertures reliées : le décor ne sépare aucune ouverture d'une autre
@@ -314,7 +318,7 @@ test('repli des petites salles : une salle 3×3 avec porte reçoit un objet, hor
 });
 
 test('empreintes : tout objet des recettes a une empreinte, variantes connues', () => {
-  expect(THEME_IDS).toHaveLength(11);
+  expect(THEME_IDS).toHaveLength(12);
   for (const id of THEME_IDS) {
     for (const fn of getTheme(id).functions) for (const r of fn.recipe) expect(PROP_FOOTPRINT[r.prop], r.prop).toBeDefined();
   }

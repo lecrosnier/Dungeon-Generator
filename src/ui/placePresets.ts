@@ -13,6 +13,7 @@ const preset = (p: Partial<PlanPreset>): PlanPreset => ({
 });
 
 export const PLACE_PLAN_PRESETS: Record<ThemeId, PlanPreset> = {
+  flotilla: preset({ bigRooms: 2 }),
   castle: preset({ symmetric: true }),
   temple: preset({ roomShapes: 'varied', symmetric: true, footprint: 't' }),
   elven: preset({ roomShapes: 'varied', symmetric: true }),

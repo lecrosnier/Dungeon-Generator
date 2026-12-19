@@ -278,7 +278,7 @@ export async function exportPdf(
     if (spec.floorFilter) {
       svg = renderLevel(level, params.seed, render, { view: spec.view, floorFilter: spec.floorFilter, retouches, stairs });
     } else {
-      if (!full.has(src)) full.set(src, renderLevel(level, params.seed, render, { retouches, stairs }));
+      if (!full.has(src)) full.set(src, renderLevel(level, params.seed, render, { retouches, stairs, revealSecrets: kind === 'plan-mj' }));
       svg = withView(full.get(src)!, spec.view, spec.mmPerCell);
     }
     if (overlay) svg = svg.replace(/<\/svg>$/, `${overlay}</svg>`);

@@ -45,6 +45,24 @@ export interface PlacedProp {
  * profondeur ; `smaller` : variante essayée quand l'empreinte ne tient pas.
  */
 export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: PropId }> = {
+  'cargo-bale': { w: 2, h: 1, smaller: 'crate' },
+  'moored-boat': { w: 3, h: 1 },
+  'dock-crane': { w: 1, h: 1 },
+  'sail': { w: 4, h: 3, smaller: 'pennant' },
+  'pennant': { w: 2, h: 1 },
+  'cloth-roll': { w: 2, h: 1 },
+  'printing-press': { w: 2, h: 2, smaller: 'hand-press' },
+  'hand-press': { w: 1, h: 1 },
+  'type-case': { w: 2, h: 1 },
+  'ration-table': { w: 2, h: 1 },
+  'leaflet-table': { w: 2, h: 1 },
+  'careened-hull': { w: 5, h: 2, smaller: 'small-hull' },
+  'small-hull': { w: 2, h: 1 },
+  'ship-ribs': { w: 2, h: 1 },
+  'council-chart': { w: 4, h: 3, smaller: 'chart' },
+  'chart': { w: 2, h: 1 },
+  'ballot-box': { w: 1, h: 1 },
+  'false-rack': { w: 3, h: 2, smaller: 'shelf' },
   altar: { w: 2, h: 1 },
   anvil: { w: 1, h: 1 },
   barrel: { w: 1, h: 1 },
@@ -263,7 +281,7 @@ export class RoomPlacer {
     partial: ReadonlySet<string>,
     owners: ReadonlyMap<string, number>,
     pillars: boolean,
-    water: ReadonlySet<string>,
+    private readonly water: ReadonlySet<string>,
     occupied: ReadonlySet<string> = new Set(),
     keepFree: ReadonlySet<string> = new Set(),
   ) {
@@ -355,7 +373,8 @@ export class RoomPlacer {
   /** Pose l'objet si son empreinte est libre et ne sépare aucune ouverture des autres. */
   tryPlace(prop: PropId, c: Candidate): boolean {
     const keys = rectCellsOf(c).map(pointKey);
-    const wetOk = WATER_PROPS.has(prop);
+    if (prop === 'moored-boat' && !keys.every(k => this.wetFree.has(k))) return false;
+    const wetOk = WATER_PROPS.has(prop) || prop === 'moored-boat';
     if (!keys.every((k) => !this.occupied.has(k) && (this.free.has(k) || (wetOk && this.wetFree.has(k))))) return false;
     if (this.openings.length > 1) {
       for (const k of keys) this.pass.delete(k);
@@ -435,6 +454,28 @@ export class RoomPlacer {
       const rot = this.rng.pick(rots);
       return { x: c.x, y: c.y, ...oriented(prop, rot), rot };
     });
+  }
+
+  /** Lots de manutention de quatre cases sur deux, séparés par des allées continues. */
+  private cargoCandidates(prop: PropId): Candidate[] {
+    if (this.minSide < 6) return this.wallCandidates(prop);
+    const b = this.bounds;
+    const wide = b.w >= b.h;
+    const rot: Rot = wide ? 0 : 90;
+    const { w, h } = oriented(prop, rot);
+    const length = wide ? b.w : b.h, depth = wide ? b.h : b.w;
+    const step = wide ? w : h, rows = wide ? h : w;
+    const out: Candidate[] = [];
+    for (let v = 0; v < depth; v += 3) {
+      for (let u = 0; u < length; u += 5) {
+        for (let j = v; j + rows <= Math.min(v + 2, depth); j += rows) {
+          for (let i = u; i + step <= Math.min(u + 4, length); i += step) {
+            out.push({ x: b.x + (wide ? i : j), y: b.y + (wide ? j : i), w, h, rot });
+          }
+        }
+      }
+    }
+    return out;
   }
 
   /**
@@ -1102,6 +1143,27 @@ export class RoomPlacer {
 
   candidates(item: RecipeItem, prop: PropId): Candidate[] {
     switch (item.rule) {
+      case 'cargo': return this.cargoCandidates(prop);
+      case 'mooring': {
+        // Accoster par le flanc qui longe le plus de cases sèches. À égalité, préférer le milieu du bassin.
+        const bank = (c: Candidate) => rectCellsOf(c).reduce((sum, p) => {
+          const sides = c.w > c.h ? [[0, -1], [0, 1]] as const : [[-1, 0], [1, 0]] as const;
+          return sum + sides.filter(([dx, dy]) => {
+            const k = pointKey({ x: p.x + dx, y: p.y + dy });
+            return this.free.has(k);
+          }).length;
+        }, 0);
+        const wet = this.centerCandidates(prop).filter(c => rectCellsOf(c).every(p => this.wetFree.has(pointKey(p))));
+        return wet.map(c => ({ c, bank: bank(c) })).sort((a, b) => b.bank - a.bank).map(({ c }) => c);
+      }
+      case 'shore': {
+        const shore = this.scatterCandidates(prop).filter(c =>
+          N4.some(([dx, dy]) => this.water.has(pointKey({ x: c.x + dx, y: c.y + dy }))));
+        const boat = this.out.find(p => p.prop === 'moored-boat');
+        if (!boat) return shore;
+        const distance = (c: Candidate) => Math.hypot(c.x + 0.5 - boat.x - boat.w / 2, c.y + 0.5 - boat.y - boat.h / 2);
+        return shore.sort((a, b) => distance(a) - distance(b));
+      }
       case 'wall':
       case 'wall-row':
       case 'stacks': return this.wallCandidates(prop);
@@ -1137,6 +1199,12 @@ export function stateRecipe(recipe: readonly RecipeItem[], state?: StateId): rea
 
 function changedRecipe(recipe: readonly RecipeItem[], state?: StateId): readonly RecipeItem[] {
   switch (state) {
+    case 'blockade':
+      return recipe.map(item => {
+        if (item.underBlockade) return { ...item, prop: item.underBlockade };
+        if (PROP_TAG[item.prop] === 'stock') return { ...item, count: [1, 1] as const };
+        return item;
+      });
     case 'active':
       return recipe.map((item) => (PROP_TAG[item.prop] === 'stock' && item.count !== 'fill'
         ? { ...item, count: [Math.ceil(item.count[0] * FULL_STOCK), Math.ceil(item.count[1] * FULL_STOCK)] as const }
@@ -1262,7 +1330,8 @@ export function placeDecor(
       // lutrins, les échelles et les piles de livres ; jusqu'à `STACKS_DENSITY` comme les travées
       const nook = NOOK_FILLERS.has(item.prop) ? Math.max(1, Math.floor(k / 2)) : 1;
       const factor = UNIQUE_CENTER.has(item.prop) && fn.recipe[i]!.rule === 'center' ? 1 : item.onlyStacks ? nook : k;
-      const n = base * factor;
+      const limitedStock = state === 'blockade' && (PROP_TAG[item.prop] === 'stock' || item.underBlockade !== undefined);
+      const n = limitedStock || item.fixedCount ? base : base * factor;
       const allowed = fill ? () => true
         : item.onlyStacks ? () => placer.covered < STACKS_DENSITY * placer.freeCount : () => !dense();
       placer.countsCover = !fill;

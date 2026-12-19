@@ -246,7 +246,118 @@ const ORE_REMNANT: readonly (readonly Pt[])[] = [
   [[0.34, 0.64], [0.44, 0.66], [0.38, 0.72]],
 ];
 
+/** Coque vue du dessus, sur chevalets ou avec bancs de nage. */
+function hull(s: Pen, dry: boolean): void {
+  const { W: w, H: h } = s;
+  if (dry) for (const x of [0.26, 0.53, 0.77]) s.path(s.rectD(w * x, 0.07, 0.12, h - 0.14));
+  const bow = s.pt(0.08, h / 2);
+  s.path('M' + bow + 'Q' + s.pt(w * 0.48, 0.04) + ' ' + s.pt(w - 0.1, h * 0.29)
+    + 'L' + s.pt(w - 0.1, h * 0.71) + 'Q' + s.pt(w * 0.48, h - 0.04) + ' ' + bow + 'Z');
+  if (dry) {
+    for (const v of [0.27, 0.5, 0.73]) s.line('M' + bow + 'Q' + s.pt(w / 2, h * v) + ' ' + s.pt(w - 0.15, h * (0.25 + 0.5 * v)), true);
+  } else {
+    for (const x of [0.43, 0.7]) s.path(s.rectD(w * x, h * 0.31, 0.13, h * 0.38));
+  }
+}
+
+/** Voilier imprimé sur les tracts et cousu sur le pavillon. */
+function flotillaEmblem(s: Pen, x: number, y: number, size: number): void {
+  s.path(s.poly([[x, y], [x + size * 0.5, y - size * 0.64], [x + size * 0.5, y]]));
+  s.path(s.poly([[x + size * 0.6, y], [x + size * 0.6, y - size], [x + size, y]]));
+  s.line(s.poly([[x, y + 0.06], [x + size * 0.2, y + 0.15], [x + size * 0.83, y + 0.14], [x + size, y + 0.06]], false));
+}
+
+function printPress(s: Pen): void {
+  const { W: w, H: h } = s;
+  s.path(s.rectD(0.08, 0.09, w * 0.75, h - 0.18));
+  s.path(s.rectD(w * 0.19, h * 0.25, w * 0.49, h * 0.5));
+  s.line(s.poly([[w * 0.42, h * 0.53], [w * 0.91, h * 0.16]], false));
+  s.circle(w * 0.42, h * 0.53, w * 0.07).dot(w * 0.91, h * 0.16, 0.055);
+}
+
+function chart(s: Pen, x: number, y: number, w: number, h: number): void {
+  s.path(s.rectD(x, y, w, h));
+  s.line(s.poly([[x + w * 0.12, y], [x + w * 0.34, y + h * 0.35], [x + w * 0.28, y + h * 0.48], [x + w * 0.4, y + h * 0.62], [x + w * 0.34, y + h]], false), true);
+  s.line(s.poly([[x + w * 0.63, y + h * 0.25], [x + w * 0.78, y + h * 0.47], [x + w * 0.53, y + h * 0.73]], false), true, 'stroke-dasharray="0.08 0.05"');
+}
+
+/** Le réduit est adossé au mur. Le râtelier en masque l’entrée sur les cartes joueurs. */
+function falseRack(s: Pen, reveal: boolean): void {
+  const back = s.rectD(0.07, 0.07, 2.86, 1.32);
+  s.path(back);
+  if (reveal) {
+    for (const x of [0.25, 1.7]) {
+      s.path(s.rectD(x, 0.26, 0.85, 0.54));
+      s.line(s.rectD(x + 0.34, 0.28, 0.14, 0.5), true);
+    }
+    s.path(s.poly([[0.08, 1.43], [2.28, 0.83], [2.39, 1.22], [0.18, 1.88]]));
+  } else {
+    for (let x = 0.17; x < 2.55; x += 0.3) s.line(s.poly([[x, 1.27], [x + 0.35, 0.19]], false), true);
+    s.path(s.rectD(0.07, 1.38, 2.86, 0.54));
+    for (const x of [0.78, 1.49, 2.2]) s.line(s.poly([[x, 1.39], [x, 1.89]], false));
+  }
+}
+
+export const REVEALED_RACK = draw(s => falseRack(s, true));
+
 export const SYMBOLS: Record<PropId, PropDraw> = {
+  'cargo-bale': draw(s => {
+    s.path(s.chamferD(0.07, 0.1, 1.86, 0.8, 0.12));
+    for (const x of [0.47, 1.47]) s.path(s.rectD(x, 0.11, 0.07, 0.78));
+  }),
+  'moored-boat': draw(s => hull(s, false)),
+  'careened-hull': draw(s => hull(s, true)),
+  'small-hull': draw(s => hull(s, true)),
+  'dock-crane': draw(s => {
+    s.path(s.rectD(0.1, 0.43, 0.48, 0.47)).circle(0.35, 0.64, 0.16);
+    s.path(s.poly([[0.29, 0.6], [0.84, 0.1], [0.93, 0.19], [0.4, 0.7]]));
+    s.line(s.poly([[0.87, 0.2], [0.88, 0.5], [0.95, 0.45]], false));
+  }),
+  sail: draw(s => {
+    s.path(s.poly([[0.12, 2.86], [0.96, 0.12], [3.89, 2.54]]));
+    for (const [x, y, end] of [[0.55, 1.52, 2.56], [0.37, 2.12, 3.28]] as const)
+      s.line(s.poly([[x, y], [end, y + 0.04]], false), true, 'stroke-dasharray="0.12 0.07"');
+    s.line(s.rectD(0.85, 1.64, 0.48, 0.3), true);
+  }),
+  pennant: draw(s => {
+    s.path(s.rectD(0.07, 0.09, 1.86, 0.82));
+    flotillaEmblem(s, 0.69, 0.65, 0.49);
+  }),
+  'cloth-roll': draw(s => {
+    s.path(s.rectD(0.19, 0.24, 1.71, 0.54)).ellipse(0.2, 0.51, 0.12, 0.27);
+    s.line(s.rectD(0.92, 0.25, 0.1, 0.51), true);
+  }),
+  'printing-press': draw(printPress),
+  'hand-press': draw(printPress),
+  'type-case': draw(s => {
+    s.path(s.rectD(0.08, 0.09, 1.84, 0.82));
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) s.line(s.rectD(0.12 + i * 0.295, 0.14 + j * 0.37, 0.28, 0.34), true);
+  }),
+  'ration-table': draw(s => {
+    s.path(s.rectD(0.06, 0.08, 1.88, 0.84));
+    s.path(s.rectD(0.19, 0.21, 0.46, 0.56));
+    for (const x of [1.01, 1.51]) s.circle(x, 0.5, 0.18).circle(x, 0.5, 0.12, s.thin());
+  }),
+  'leaflet-table': draw(s => {
+    s.path(s.rectD(0.06, 0.08, 1.88, 0.84));
+    for (const x of [0.19, 0.78, 1.35]) {
+      s.path(s.rectD(x, 0.18, 0.43, 0.64));
+      flotillaEmblem(s, x + 0.06, 0.55, 0.29);
+    }
+  }),
+  'ship-ribs': draw(s => {
+    for (const x of [0.1, 1.03]) s.line('M' + s.pt(x, 0.16) + 'Q' + s.pt(x + 0.08, 0.67) + ' ' + s.pt(x + 0.41, 0.86) + 'Q' + s.pt(x + 0.74, 0.64) + ' ' + s.pt(x + 0.83, 0.16));
+  }),
+  'council-chart': draw(s => {
+    for (const y of [0.12, 2.49]) for (const x of [0.25, 1.93]) s.path(s.rectD(x, y, 1.47, 0.36));
+    s.path(s.rectD(3.57, 0.67, 0.31, 1.65));
+    chart(s, 0.88, 0.93, 1.95, 1.12);
+  }),
+  chart: draw(s => chart(s, 0.09, 0.09, 1.82, 0.82)),
+  'ballot-box': draw(s => {
+    s.path(s.rectD(0.13, 0.19, 0.74, 0.62)).line(s.rectD(0.33, 0.43, 0.34, 0.07), true);
+  }),
+  'false-rack': draw(s => falseRack(s, false)),
   altar: draw((s) => {
     s.path(s.rectD(0.1, 0.18, 1.8, 0.7));
     s.line(s.rectD(0.22, 0.3, 1.56, 0.46), true);

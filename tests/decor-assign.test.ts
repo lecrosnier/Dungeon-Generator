@@ -95,7 +95,7 @@ const LISTS_5B: Record<string, string[]> = {
 };
 
 test('5b : ordre du menu des thèmes', () => {
-  expect(THEME_IDS).toEqual(['castle', 'crypt', 'sewer', 'cave', 'temple', 'dwarf', 'goblin', 'dragon', 'wizard', 'mine', 'elven']);
+  expect(THEME_IDS).toEqual(['castle', 'crypt', 'sewer', 'cave', 'temple', 'dwarf', 'goblin', 'dragon', 'wizard', 'mine', 'elven', 'flotilla']);
 });
 
 test.each(Object.keys(LISTS_5B))('5b : fonctions du thème %s', (id) => {

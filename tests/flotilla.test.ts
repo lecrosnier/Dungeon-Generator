@@ -1,0 +1,58 @@
+import { describe, expect, test } from 'vitest';
+import { pointKey, rectCells } from '../src/core/geometry';
+import type { StateId } from '../src/decor/ids';
+import { getTheme } from '../src/decor/themes';
+import { buildGeometry } from '../src/render/geometry';
+import { normalizeRender, renderFromQuery, renderToQuery } from '../src/render/options';
+import { decorLayout } from '../src/render/parts/decor';
+import { renderLevel } from '../src/render/svg';
+import { levelOf } from './helpers';
+
+const level = levelOf([{ x: 2, y: 2, w: 12, h: 8 }], [[{ x: 0, y: 6 }]], [{ x: 1, y: 6 }]);
+level.doors[0]!.orientation = 'v';
+const theme = getTheme('flotilla');
+const options = normalizeRender({ theme: theme.id });
+const geom = buildGeometry(level);
+function layout(fn: string, state: StateId = 'active') {
+  return decorLayout(level, { ...options, state }, 'flottille', {
+    pillars: [], geom, functionOverrides: new Map([[0, fn]]),
+  });
+}
+
+describe('flottille indépendantiste', () => {
+  test.each([
+    ['warehouse', 'cargo-bale'], ['dock', 'moored-boat'], ['sail-loft', 'sail'],
+    ['print-shop', 'printing-press'], ['dry-dock', 'careened-hull'],
+    ['council', 'council-chart'], ['false-store', 'false-rack'],
+  ])('%s reçoit son décor caractéristique', (fn, prop) => {
+    expect(layout(fn).props.some(p => p.prop === prop)).toBe(true);
+  });
+
+  test('quai : la chaloupe flotte et la grue est sur la rive', () => {
+    const { props, water } = layout('dock');
+    const boat = props.find(p => p.prop === 'moored-boat')!;
+    const crane = props.find(p => p.prop === 'dock-crane')!;
+    expect(rectCells(boat).every(c => water.has(pointKey(c)))).toBe(true);
+    expect(water.has(pointKey(crane))).toBe(false);
+    expect([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) =>
+      water.has(pointKey({ x: crane.x + dx!, y: crane.y + dy! })))).toBe(true);
+  });
+
+  test('blocus : réserves réduites, table de rationnement et lien partageable', () => {
+    const active = layout('warehouse'), blocked = layout('warehouse', 'blockade');
+    expect(blocked.props.length).toBeLessThan(active.props.length);
+    expect(blocked.props.filter(p => p.prop === 'ration-table')).toHaveLength(1);
+    expect(blocked.props.some(p => p.prop.endsWith('-remnant'))).toBe(true);
+    const render = { ...options, state: 'blockade' as const };
+    expect(renderFromQuery(renderToQuery(render))).toEqual(render);
+  });
+
+  test('seul le magasin révèle une cache sur la vue MJ', () => {
+    for (const fn of theme.functions) {
+      const req = { retouches: { doors: new Map(), pillars: [], functions: new Map([[0, fn.id]]) } };
+      const player = renderLevel(level, 'flottille', options, req);
+      const gm = renderLevel(level, 'flottille', options, { ...req, revealSecrets: true });
+      expect(player !== gm, fn.id).toBe(fn.id === 'false-store');
+    }
+  });
+});

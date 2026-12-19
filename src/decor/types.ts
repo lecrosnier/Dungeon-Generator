@@ -12,7 +12,7 @@ export type Placement = 'E' | 'F' | 'G' | 'P';
  * d'une table centrale), plus quelques rayonnages contre les murs restés libres ; dans une salle plus petite, comme
  * `wall`.
  */
-export type Rule = 'wall' | 'wall-row' | 'row' | 'center' | 'corner' | 'scatter' | 'stacks';
+export type Rule = 'wall' | 'wall-row' | 'row' | 'center' | 'corner' | 'scatter' | 'stacks' | 'cargo' | 'shore' | 'mooring';
 /** Identifiant d'objet du catalogue (tâche 4). */
 export type PropId = string;
 
@@ -25,6 +25,10 @@ export interface RecipeItem {
    * bougies (hors des allées).
    */
   unlessStacks?: boolean;
+  /** Mobilier de remplacement dans une salle sous blocus. */
+  underBlockade?: PropId;
+  /** Garder le nombre prévu, même dans une très grande salle. */
+  fixedCount?: boolean;
   /**
    * Posé seulement quand un élément `stacks` a posé ses travées (lutrins, échelles, piles de livres, globes d'une grande
    * bibliothèque), dans les places libres qui ne coupent aucune allée (`RoomPlacer.placeNooks`) ; sinon omis, sans

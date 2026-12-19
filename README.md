@@ -4,8 +4,8 @@
 
 ![Relancer le tirage jusqu'au bon plan](docs/images/autre-tirage.gif)
 
-- **11 lieux** : château, crypte, temple, mine, égouts, antre de dragon, tour de sorcier…
-- **5 états** : en activité, à l'abandon, envahi par les araignées, inondé, occupé par des monstres.
+- **12 lieux** : château, crypte, temple, mine, égouts, antre de dragon, tour de sorcier, flottille indépendantiste…
+- **6 états** : en activité, à l'abandon, envahi par les araignées, inondé, occupé par des monstres, sous blocus.
 - **4 dessins** : encre tissée, encre chaotique, sobre, plan bleu.
 - Des bâtiments symétriques aux grottes naturelles, avec du mobilier propre à chaque salle.
 - Des retouches à la souris : portes, piliers, fonction des salles.
@@ -97,6 +97,8 @@ La seed du plan affiché est indiquée sous le bouton. Le lien **modifier** perm
 
 Chaque lieu propose sa propre architecture : un château ou un temple est un bâtiment symétrique, une mine mêle galeries taillées et grottes, un antre de dragon est un chapelet de grottes autour d'une très grande salle. La case **Symétrique** reste modifiable, pour un château en désordre ou une forteresse naine bien ordonnée.
 
+La **Flottille indépendantiste** propose un entrepôt de contrebande, un quai, une voilerie, une imprimerie, une cale sèche, un conseil des équipages et un magasin aux doubles fonds. L’aperçu interactif et le PDF **Plan MJ** dévoilent la cache derrière le râtelier.
+
 ![Changer de lieu sur la même seed](docs/images/lieux.gif)
 
 ### L'état change le décor, pas le plan
@@ -107,6 +109,7 @@ Changer d'état garde exactement le même plan et ne fait que l'habiller autreme
 - **à l'abandon** : mobilier renversé ou cassé, fissures et gravats ;
 - **envahi par les araignées** : nappes de toile autour d'un repaire, cocons ;
 - **inondé** : l'eau monte avec la profondeur, des débris flottent ;
+- **sous blocus** : stocks raréfiés et table de rationnement dans l’entrepôt de la flottille ;
 - **occupé par des monstres** : camps, butin entassé, barricades aux portes.
 
 ![Les cinq états sur la même mine](docs/images/etats.gif)
