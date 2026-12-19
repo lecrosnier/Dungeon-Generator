@@ -52,12 +52,39 @@ const centerOf = (p: Rect) => ({ x: p.x + p.w / 2, y: p.y + p.h / 2 });
 const isShelf = (p: PlacedProp) => p.prop === 'bookshelf';
 
 /**
- * Variante d'une grande bibliothèque : salle de lecture si la table est parallèle au grand côté (au centre), travées
- * si elle lui est perpendiculaire (à un bout).
+ * Variante d'une grande bibliothèque, d'après les rayonnages du milieu (qui ne touchent aucune paroi) : rangées
+ * parallèles au grand côté pour les travées, perpendiculaires pour la salle de lecture ; sans rangée, d'après la
+ * table (parallèle au grand côté au centre, perpendiculaire à un bout).
  */
 function variantOf(props: readonly PlacedProp[], rect: Rect): 'reading' | 'stacks' {
+  const wide = rect.w >= rect.h;
+  const inner = props.find((p) => isShelf(p) && !touchesWall(p, inRect(rect)));
+  if (inner) return (wide ? inner.w : inner.h) === 2 ? 'stacks' : 'reading';
   const table = props.find((p) => p.prop === 'table');
-  return table && (rect.w >= rect.h ? table.w : table.h) === 3 ? 'reading' : 'stacks';
+  return table && (wide ? table.w : table.h) === 3 ? 'reading' : 'stacks';
+}
+
+/**
+ * Bloc régulier : les rayonnages du milieu, groupés par rangée (ligne commune en travers de la rangée), ont tous la
+ * même étendue le long de leur rangée (même longueur, bouts alignés), sans trou.
+ */
+function expectRegularBlock(props: readonly PlacedProp[], rect: Rect, s: string): void {
+  const inner = props.filter((p) => isShelf(p) && !touchesWall(p, inRect(rect)));
+  const rows = new Map<number, PlacedProp[]>();
+  for (const p of inner) {
+    const alongX = p.w === 2;
+    const line = alongX ? p.y : p.x;
+    rows.set(line, [...(rows.get(line) ?? []), p]);
+  }
+  const extents = [...rows.values()].map((row) => {
+    const alongX = row[0]!.w === 2;
+    const lo = Math.min(...row.map((p) => (alongX ? p.x : p.y)));
+    const hi = Math.max(...row.map((p) => (alongX ? p.x + p.w : p.y + p.h)));
+    // sans trou : la rangée est pleine de son début à sa fin
+    expect(row.length * 2, `${s} : rangée trouée`).toBe(hi - lo);
+    return `${lo}-${hi}`;
+  });
+  expect(new Set(extents).size, `${s} : étendues ${extents.join(' ')}`).toBeLessThanOrEqual(1);
 }
 
 /** Nombre de composantes (4-connexes, dans `pass`) qui contiennent au moins une ouverture. */
@@ -129,6 +156,11 @@ describe('règle `stacks` des bibliothèques', () => {
       for (let i = 1; i < rows.length; i++) expect(rows[i]! - rows[i - 1]!, s).toBeGreaterThanOrEqual(2);
       // les rangées ne touchent aucun mur : la règle ne pose pas de rayonnage du milieu contre une paroi
       for (const p of inner) expect(p.y > BIG.y && p.y + p.h < BIG.y + BIG.h, s).toBe(true);
+      expectRegularBlock(props, BIG, s);
+      // la table en travers d'un bout du bloc, une allée entre les deux
+      const table = props.find((p) => p.prop === 'table')!;
+      const lo = Math.min(...inner.map((p) => p.x)), hi = Math.max(...inner.map((p) => p.x + p.w));
+      expect(table.x === hi + 1 || table.x + table.w === lo - 1, s).toBe(true);
       expect(props.filter((p) => p.prop === 'table').length, s).toBe(1);
       expect(props.some((p) => p.prop === 'desk'), s).toBe(false);
     }
@@ -146,6 +178,7 @@ describe('règle `stacks` des bibliothèques', () => {
       const above = inner.some((p) => p.y + p.h <= table.y), below = inner.some((p) => p.y >= table.y + table.h);
       const left = inner.some((p) => p.x + p.w <= table.x), right = inner.some((p) => p.x >= table.x + table.w);
       expect((above && below) || (left && right), s).toBe(true);
+      expectRegularBlock(props, BIG, s);
       // une allée d'une case autour de la table, entre elle et les rayonnages
       for (const p of props) {
         if (p === table || !isShelf(p)) continue;
@@ -170,6 +203,7 @@ describe('règle `stacks` des bibliothèques', () => {
       const theme = LIBRARY_THEMES[i % 3]!;
       const props = library(level, `d${i}`, theme);
       seen[variantOf(props, rect)]++;
+      expectRegularBlock(props, rect, `${i}`);
       const room = level.rooms[0]!;
       const openings = openingsOf(room, floorOwners(level));
       const pass = new Set(shapeCells(room.shape).map(pointKey));
@@ -219,7 +253,9 @@ describe('règle `stacks` des bibliothèques', () => {
     const level = roomWithWestDoor({ x: 2, y: 2, w: 18, h: 17 });
     let two = 0;
     for (const s of SEEDS.slice(0, 20)) {
-      const tables = library(level, s).filter((p) => p.prop === 'table').length;
+      const props = library(level, s);
+      expectRegularBlock(props, { x: 2, y: 2, w: 18, h: 17 }, s);
+      const tables = props.filter((p) => p.prop === 'table').length;
       expect(tables, s).toBeGreaterThanOrEqual(1);
       expect(tables, s).toBeLessThanOrEqual(2);
       if (tables === 2) two++;

@@ -148,10 +148,10 @@ const UNIQUE_CENTER: ReadonlySet<PropId> = new Set(['throne', 'altar', 'sarcopha
 export const STACKS_MIN_SIDE = 6;
 /** Table de travail des travées et des salles de lecture. */
 const STACKS_TABLE: PropId = 'table';
+/** Bonus d'une table dans le choix d'une disposition : une table vaut plus que toute rangée qu'elle raccourcit. */
+const STACKS_TABLE_BONUS = 200;
 /** Deux tables de travail : très grande salle dont le grand côté a au moins ce nombre de cases. */
 const STACKS_TWO_TABLES = 14;
-/** Travées : au plus ce nombre de rayonnages d'affilée dans une rangée, puis une case de passage. */
-const STACKS_RUN = 4;
 /** Variantes d'une grande bibliothèque : travées (table à un bout) ou salle de lecture (table au centre). */
 export type StacksVariant = 'aisles' | 'reading';
 
@@ -455,20 +455,34 @@ export class RoomPlacer {
     return null;
   }
 
+  /** Retire les `count` derniers objets posés (essai d'une disposition qui n'a pas pu être posée en entier). */
+  private undo(count: number): void {
+    for (let i = 0; i < count; i++) {
+      const p = this.out.pop()!;
+      for (const k of rectCellsOf(p).map(pointKey)) {
+        this.occupied.delete(k);
+        this.pass.add(k);
+      }
+      if (this.countsCover) this.covered -= p.w * p.h;
+    }
+  }
+
   /**
-   * `stacks` dans une grande salle (spec bibliothèques), en deux variantes :
-   * - `aisles` (travées) : la table de travail, perpendiculaire au grand côté, à un bout dégagé de la salle (allée,
-   *   table, allée le long du mur), aux deux bouts avec deux tables ; puis les rangées ;
-   * - `reading` (salle de lecture) : la table au centre, parallèle au grand côté (le cartouche du numéro, au centre de
-   *   l'emprise, la décale d'une case), une allée d'une case autour ; de part et d'autre, des rangées perpendiculaires
-   *   au grand côté, face à la table ; puis les rangées, au-dessus et au-dessous. Sans place pour la table au centre,
-   *   la salle n'a que les rangées.
-   * Rangées : rayonnages bout à bout parallèles au grand côté, dos à dos par paires, une case de passage toutes les
-   * `STACKS_RUN` étagères ; chaque rangée garde une allée d'une case tout autour (paroi, autres rangées, tables) et
-   * évite les abords des ouvertures (deux pas). Deux tables (côte à côte au centre, ou une à chaque bout) dans une
-   * très grande salle : facteur de taille ≥ 2 et grand côté d'au moins `STACKS_TWO_TABLES` cases. Enfin des
-   * rayonnages contre les murs, à une case au moins des rangées et des tables. `variant` : tirée à pile ou face sur le
-   * flux de la salle si absente. Renvoie le nombre de rayonnages posés (au plus `max`, tables non comprises).
+   * `stacks` dans une grande salle (spec bibliothèques). Les rayonnages du milieu forment un bloc régulier : rangées
+   * de même longueur, aux bouts alignés, une allée d'une case entre deux rangées et tout autour du bloc (paroi,
+   * tables). Le bloc est cherché parmi toutes ses positions et tailles : aucune rangée n'est coupée, le cartouche du
+   * numéro, les piliers, les escaliers et les abords des ouvertures tombent dans une allée ou hors du bloc ; s'ils
+   * gênent, le bloc rétrécit (moins de rangées, ou plus courtes). Deux variantes :
+   * - `aisles` (travées) : rangées parallèles au grand côté, dos à dos par paires ; une allée centrale plus large
+   *   (deux ou trois cases) peut séparer le bloc en deux moitiés, pour y laisser le cartouche ; la table de travail,
+   *   perpendiculaire aux rangées, se pose en travers du bout du bloc, après une allée ;
+   * - `reading` (salle de lecture) : la table au centre, une allée d'une case autour ; de part et d'autre, autant de
+   *   rangées perpendiculaires au grand côté, face à la table, symétriques ; le cartouche peut être dans l'allée.
+   * Sans disposition possible pour la variante tirée, l'autre est essayée. Deux tables (côte à côte au centre, ou
+   * une à chaque bout) dans une très grande salle : facteur de taille ≥ 2 et grand côté d'au moins
+   * `STACKS_TWO_TABLES` cases. Le bloc tient dans la densité restante et dans `max`. Enfin des rayonnages contre les
+   * murs, à intervalles réguliers (une case entre deux), à une case au moins du bloc et des tables. `variant` : tirée
+   * à pile ou face sur le flux de la salle si absente. Renvoie le nombre de rayonnages posés (tables non comprises).
    */
   placeStacks(prop: PropId, max: number, allowed: () => boolean, variant?: StacksVariant): number {
     const b = this.bounds;
@@ -480,100 +494,207 @@ export class RoomPlacer {
       (horizontal ? { x: a, y: o, w: la, h: lo, rot } : { x: o, y: a, w: lo, h: la, rot });
     const key = (a: number, o: number) => pointKey(horizontal ? { x: a, y: o } : { x: o, y: a });
     const kind = variant ?? (this.rng.chance(0.5) ? 'reading' : 'aisles');
+    const highEnd = this.rng.chance(0.5);
+    if (!allowed()) return 0;
     const tableCount = Math.floor(this.freeCount / CELLS_PER_FACTOR) >= 2 && ahi - alo >= STACKS_TWO_TABLES ? 2 : 1;
-    const tfp = PROP_FOOTPRINT[STACKS_TABLE]!;
-    // cases interdites aux rangées : abords des ouvertures (deux pas), bouts des travées, allée autour des tables
-    const reserved = new Set<string>();
-    for (const o of this.openings) {
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) + Math.abs(dy) <= 2) reserved.add(pointKey({ x: o.x + dx, y: o.y + dy }));
-    }
-    const tables: Candidate[] = [];
-    const placeTable = (c: Candidate): boolean => {
-      if (!tables.every((t) => apart(t, c)) || !this.tryPlace(STACKS_TABLE, c)) return false;
-      tables.push(c);
+    // cases de rayonnage permises dans le bloc
+    const budget = Math.min(2 * max, Math.floor(DECOR_DENSITY * this.freeCount - this.covered));
+    const isFull = (a: number, o: number) => this.full.has(key(a, o));
+    const isFree = (a: number, o: number) => { const k = key(a, o); return this.free.has(k) && !this.occupied.has(k); };
+    /** Case libre dont les huit voisines sont dans la salle : une allée d'une case l'entoure. */
+    const ok = (a: number, o: number): boolean => {
+      if (!isFree(a, o)) return false;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!isFull(a + dx, o + dy)) return false;
       return true;
     };
-    const aOf = (r: Rect) => (horizontal ? r.x : r.y), laOf = (r: Rect) => (horizontal ? r.w : r.h);
-    let reading = false;
-    if (kind === 'reading') {
-      // au centre, parallèle au grand côté ; deux tables côte à côte le long du grand côté
-      for (const c of this.centerCandidates(STACKS_TABLE)) {
-        if ((horizontal ? c.w : c.h) !== tfp.w || !placeTable(c)) continue;
-        if (tableCount === 2) {
-          const step = tfp.w + 1;
-          for (const d of [step, -step]) if (placeTable({ ...c, x: c.x + (horizontal ? d : 0), y: c.y + (horizontal ? 0 : d) })) break;
+    // longueur des suites de cases `ok` : le long de `a` sur chaque ligne `o`, le long de `o` sur chaque ligne `a`
+    const runA = new Map<number, number[]>(), runO = new Map<number, number[]>();
+    for (let o = olo; o < ohi; o++) {
+      const r: number[] = [];
+      for (let a = ahi; a >= alo; a--) r[a - alo] = a < ahi && ok(a, o) ? 1 + r[a - alo + 1]! : 0;
+      runA.set(o, r);
+    }
+    for (let a = alo; a < ahi; a++) {
+      const r: number[] = [];
+      for (let o = ohi; o >= olo; o--) r[o - olo] = o < ohi && ok(a, o) ? 1 + r[o - olo + 1]! : 0;
+      runO.set(a, r);
+    }
+    const lineA = (o: number, s: number, L: number) => (runA.get(o)?.[s - alo] ?? 0) >= L;
+    const lineO = (a: number, s: number, L: number) => (runO.get(a)?.[s - olo] ?? 0) >= L;
+    const ac = (alo + ahi) / 2, oc = (olo + ohi) / 2;
+    /** Table possible : cases libres, une allée d'une case tout autour dans la salle. */
+    const tableOk = (c: Rect): boolean => rectCellsOf(c).every((p) => {
+      const [a, o] = horizontal ? [p.x, p.y] : [p.y, p.x];
+      return ok(a, o);
+    });
+
+    interface Layout { shelves: Candidate[]; tables: Candidate[]; score: number }
+    const best: Layout[] = [];
+    const KEEP = 8;
+    const offer = (score: number, make: () => Layout): void => {
+      if (best.length >= KEEP && score <= best[best.length - 1]!.score) return;
+      best.push(make());
+      best.sort((p, q) => q.score - p.score);
+      if (best.length > KEEP) best.pop();
+    };
+
+    const aislesLayouts = (): void => {
+      for (let s = alo + 1; s < ahi - 1; s++) {
+        for (let L = 2; s + L <= ahi - 1; L += 2) {
+          const maxRows = Math.floor(budget / L);
+          if (maxRows < 1) break;
+          for (let v0 = olo + 1; v0 <= ohi - 2; v0++) {
+            if (!lineA(v0, s, L)) continue;
+            for (const G of [1, 2, 3]) {
+              for (let p = 1; p <= (G === 1 ? 1 : maxRows); p++) {
+                const lines: number[] = [];
+                let v = v0;
+                let fine = true;
+                // première moitié (p rangées, sauf sans allée centrale), puis l'allée centrale, puis la seconde
+                for (let i = 0; i < p && G > 1; i++, v += 2) {
+                  if (!lineA(v, s, L)) { fine = false; break; }
+                  lines.push(v);
+                }
+                if (!fine) break;
+                if (G > 1) v = v - 2 + G + 1;
+                while (lines.length < maxRows && lineA(v, s, L)) { lines.push(v); v += 2; }
+                if (G > 1 && lines.length <= p) continue;
+                const cells = lines.length * L;
+                const top = lines[0]!, bottom = lines[lines.length - 1]!;
+                const mid = (top + bottom + 1) / 2;
+                // table en travers d'un bout du bloc, centrée sur le bloc
+                const spots = (end: boolean): Candidate | null => {
+                  const a = end ? s + L + 1 : s - 2;
+                  const rot: Rot = horizontal ? 90 : 0;
+                  for (const d of [0, -1, 1]) {
+                    const o = Math.round(mid - 1.5) + d;
+                    const c = at(a, o, 1, 3, rot);
+                    if (tableOk(c)) return c;
+                  }
+                  return null;
+                };
+                const ends = tableCount === 2 ? [true, false] : [highEnd, !highEnd];
+                const tables: Candidate[] = [];
+                for (const e of ends) {
+                  if (tables.length >= tableCount) break;
+                  const t = spots(e);
+                  if (t) tables.push(t);
+                }
+                const score = cells * 4 + tables.length * STACKS_TABLE_BONUS - (G - 1) * 2 - Math.abs(mid - oc) - 0.5 * Math.abs(s + L / 2 - ac);
+                offer(score, () => ({
+                  tables,
+                  score,
+                  shelves: lines.flatMap((o, i) => {
+                    const rot: Rot = horizontal ? (i % 2 === 0 ? 180 : 0) : (i % 2 === 0 ? 90 : 270);
+                    return Array.from({ length: L / 2 }, (_, j) => at(s + 2 * j, o, 2, 1, rot));
+                  }),
+                }));
+              }
+            }
+          }
         }
-        reading = true;
-        break;
-      }
-    } else {
-      // perpendiculaire aux rangées, au milieu du bout de la salle
-      const rot: Rot = horizontal ? 90 : 0;
-      const oc = (olo + ohi) / 2;
-      const high = this.rng.chance(0.5);
-      const spots: number[] = [];
-      for (let o = olo; o + tfp.w <= ohi; o++) spots.push(o);
-      spots.sort((p, q) => Math.abs(p + tfp.w / 2 - oc) - Math.abs(q + tfp.w / 2 - oc) || p - q);
-      for (const end of tableCount === 2 ? [false, true] : [high, !high]) {
-        if (tables.length >= tableCount) break;
-        const cols = end ? [ahi - 2, ahi - 3] : [alo + 1, alo + 2];
-        if (!cols.some((a) => spots.some((o) => placeTable(at(a, o, 1, tfp.w, rot))))) continue;
-        // le bout de la table, sur toute la largeur de la salle, reste dégagé
-        const ta = aOf(tables[tables.length - 1]!);
-        for (let o = olo; o < ohi; o++) for (let a = end ? ta - 1 : alo; a < (end ? ahi : ta + 2); a++) reserved.add(key(a, o));
-      }
-    }
-    for (const t of tables) {
-      for (let y = t.y - 1; y <= t.y + t.h; y++) for (let x = t.x - 1; x <= t.x + t.w; x++) reserved.add(pointKey({ x, y }));
-    }
-    const stacks: Candidate[] = [];
-    // cases des rangées déjà terminées : une rangée garde une allée d'une case autour des autres
-    const done = new Set<string>();
-    /** Rangée possible : hors des cases réservées, toutes les cases autour dans la salle et hors des autres rangées. */
-    const lineOk = (r: Rect): boolean => {
-      if (rectCellsOf(r).some((p) => reserved.has(pointKey(p)))) return false;
-      return rectCellsOf({ x: r.x - 1, y: r.y - 1, w: r.w + 2, h: r.h + 2 }).every((p) => this.full.has(pointKey(p)) && !done.has(pointKey(p)));
-    };
-    /** Une rangée : rayonnages bout à bout de `first` à `last`, une case de passage toutes les `STACKS_RUN`. */
-    const line = (first: number, last: number, make: (v: number) => Candidate): void => {
-      let run = 0;
-      const mine: Candidate[] = [];
-      for (let v = first; v + 2 <= last && stacks.length < max && allowed();) {
-        const c = make(v);
-        if (run < STACKS_RUN && lineOk(c) && this.tryPlace(prop, c)) { mine.push(c); run++; v += 2; } else { run = 0; v++; }
-      }
-      stacks.push(...mine);
-      for (const c of mine) for (const p of rectCellsOf(c)) done.add(pointKey(p));
-    };
-    /** Rangées parallèles au grand côté ; dos à dos par paires, chaque allée bordée de rayonnages qui lui font face. */
-    const parallel = (): void => {
-      const rows = Math.floor((ohi - olo - 3) / 2) + 1;
-      for (let i = 0; i < rows; i++) {
-        const rot: Rot = horizontal ? (i % 2 === 0 ? 180 : 0) : (i % 2 === 0 ? 90 : 270);
-        line(alo, ahi, (v) => at(v, olo + 1 + 2 * i, 2, 1, rot));
       }
     };
-    if (reading) {
-      // rangées perpendiculaires au grand côté, de part et d'autre de la table, face à elle
-      const lo = Math.min(...tables.map(aOf)) - 2, hi = Math.max(...tables.map((t) => aOf(t) + laOf(t))) + 1;
-      const rotLow: Rot = horizontal ? 270 : 0, rotHigh: Rot = horizontal ? 90 : 180;
-      for (let k = 0; stacks.length < max && allowed() && (lo - 2 * k >= alo + 1 || hi + 2 * k <= ahi - 2); k++) {
-        if (lo - 2 * k >= alo + 1) line(olo, ohi, (v) => at(lo - 2 * k, v, 1, 2, rotLow));
-        if (hi + 2 * k <= ahi - 2) line(olo, ohi, (v) => at(hi + 2 * k, v, 1, 2, rotHigh));
+
+    const readingLayouts = (): void => {
+      // tables au plus près du centre, une allée tout autour ; deux tables côte à côte le long du grand côté
+      const groups: Candidate[][] = [];
+      const centre = (ts: Rect[]) => {
+        const x0 = Math.min(...ts.map((t) => t.x)), x1 = Math.max(...ts.map((t) => t.x + t.w));
+        const y0 = Math.min(...ts.map((t) => t.y)), y1 = Math.max(...ts.map((t) => t.y + t.h));
+        return Math.hypot((x0 + x1) / 2 - (b.x + b.w / 2), (y0 + y1) / 2 - (b.y + b.h / 2));
+      };
+      const singles = this.centerCandidates(STACKS_TABLE).filter(tableOk);
+      if (tableCount === 2) {
+        // paires côte à côte le long du grand côté, la paire au plus près du centre
+        const pairs: Candidate[][] = [];
+        for (const c of singles.slice(0, 60)) {
+          const step = (horizontal ? c.w : c.h) + 1;
+          const twin = { ...c, x: c.x + (horizontal ? step : 0), y: c.y + (horizontal ? 0 : step) };
+          if (tableOk(twin)) pairs.push([c, twin]);
+        }
+        pairs.sort((p, q) => centre(p) - centre(q));
+        groups.push(...pairs.slice(0, 4));
+      }
+      groups.push(...singles.slice(0, 4).map((c) => [c]));
+      for (const tables of groups) {
+        const ta0 = Math.min(...tables.map((t) => (horizontal ? t.x : t.y)));
+        const ta1 = Math.max(...tables.map((t) => (horizontal ? t.x + t.w : t.y + t.h)));
+        const dist = centre(tables);
+        for (let s = olo + 1; s < ohi - 1; s++) {
+          for (let L = 2; s + L <= ohi - 1; L += 2) {
+            for (let d = 0; d <= 2; d++) {
+              const left: number[] = [], right: number[] = [];
+              for (let k = 0; 2 * (k + 1) * L <= budget; k++) {
+                const la = ta0 - 2 - d - 2 * k, ra = ta1 + 1 + d + 2 * k;
+                if (!lineO(la, s, L) || !lineO(ra, s, L)) break;
+                left.push(la);
+                right.push(ra);
+              }
+              if (left.length === 0) continue;
+              const cells = 2 * left.length * L;
+              const score = cells * 4 + tables.length * STACKS_TABLE_BONUS - d * 2 - dist * 4 - Math.abs(s + L / 2 - oc);
+              offer(score, () => ({
+                tables,
+                score,
+                shelves: [
+                  ...left.flatMap((a) => Array.from({ length: L / 2 }, (_, j) => at(a, s + 2 * j, 1, 2, horizontal ? 270 : 0))),
+                  ...right.flatMap((a) => Array.from({ length: L / 2 }, (_, j) => at(a, s + 2 * j, 1, 2, horizontal ? 90 : 180))),
+                ],
+              }));
+            }
+          }
+        }
+      }
+    };
+
+    /** Pose une disposition en entier, ou rien (une pose refusée, par exemple qui séparerait les ouvertures, annule tout). */
+    const commit = (l: Layout): boolean => {
+      let n = 0;
+      for (const t of l.tables) {
+        if (!this.tryPlace(STACKS_TABLE, t)) { this.undo(n); return false; }
+        n++;
+      }
+      for (const c of l.shelves) {
+        if (!this.tryPlace(prop, c)) { this.undo(n); return false; }
+        n++;
+      }
+      return true;
+    };
+    const order: (() => void)[] = kind === 'reading' ? [readingLayouts, aislesLayouts] : [aislesLayouts, readingLayouts];
+    let chosen: Layout | null = null;
+    for (const search of order) {
+      best.length = 0;
+      search();
+      // travées sans table possible : l'autre variante d'abord, ces travées en dernier recours
+      chosen = best.find((l) => (search === aislesLayouts ? l.tables.length > 0 : true) && commit(l)) ?? null;
+      if (chosen) break;
+    }
+    if (!chosen) {
+      best.length = 0;
+      aislesLayouts();
+      chosen = best.find((l) => commit(l)) ?? null;
+    }
+    const tables = chosen ? [...chosen.tables] : [];
+    const shelves = chosen ? chosen.shelves : [];
+    // sans table dans la disposition : au plus près du centre, à une case du bloc
+    if (tables.length === 0) {
+      const t = this.centerCandidates(STACKS_TABLE).find((c) => shelves.every((r) => apart(r, c)) && this.tryPlace(STACKS_TABLE, c));
+      if (t) tables.push(t);
+    }
+    // rayonnages muraux à intervalles réguliers, murs longs d'abord, à une case au moins du bloc et des tables
+    let placed = shelves.length;
+    const others: Rect[] = [...shelves, ...tables];
+    const fp = PROP_FOOTPRINT[prop]!;
+    const sides = horizontal ? (['n', 's', 'w', 'e'] as const) : (['w', 'e', 'n', 's'] as const);
+    for (const side of sides) {
+      const [lo, hi] = side === 'n' || side === 's' ? [b.x, b.x + b.w] : [b.y, b.y + b.h];
+      for (let a = lo; a + fp.w <= hi && placed < max && allowed();) {
+        const c = this.wallRowCandidate(prop, side, a);
+        if (c && others.every((r) => apart(r, c)) && this.tryPlace(prop, c)) { others.push(c); placed++; a += fp.w + 1; } else a++;
       }
     }
-    // puis les rangées parallèles au grand côté : les travées, ou au-dessus et au-dessous de la table de lecture
-    parallel();
-    // rayonnages muraux, à une case au moins des rangées et des tables
-    let placed = stacks.length;
-    const others: Rect[] = [...stacks, ...tables];
-    for (const c of this.wallCandidates(prop)) {
-      if (placed >= max || !allowed()) break;
-      if (!others.every((r) => apart(r, c)) || !this.tryPlace(prop, c)) continue;
-      others.push(c);
-      placed++;
-    }
-    if (tables.length > 0 || stacks.length > 0) this.stacked = true;
+    if (tables.length > 0 || shelves.length > 0) this.stacked = true;
     return placed;
   }
 
