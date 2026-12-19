@@ -160,6 +160,12 @@ const stacksTableBonus = (n: number): number => (n >= 1 ? 2000 : 0) + (n >= 2 ? 
  * les rayonnages étant l'objet de la salle).
  */
 export const STACKS_DENSITY = 0.7;
+/** À l'abandon, travées : part des rayonnages du bloc restés debout, part d'entre eux penchés, part des penchés cassés. */
+const STACKS_RUIN_KEEP = 0.5;
+const STACKS_RUIN_TILT = 0.8;
+const STACKS_RUIN_BROKEN = 0.25;
+/** Inclinaison des rayonnages penchés d'une bibliothèque à l'abandon (degrés, en valeur absolue). */
+const STACKS_TILT = [10, 35] as const;
 /** Deux tables de travail : très grande salle dont le grand côté a au moins ce nombre de cases. */
 const STACKS_TWO_TABLES = 14;
 /** Variantes d'une grande bibliothèque : travées (table à un bout) ou salle de lecture (table au centre). */
@@ -215,6 +221,8 @@ export class RoomPlacer {
   countsCover = true;
   /** Un élément `stacks` a-t-il posé ses travées (rangées ou table) ? */
   stacked = false;
+  /** État À l'abandon : travées en désordre (`placeStacks`). */
+  ruined = false;
 
   constructor(
     level: Level,
@@ -757,22 +765,41 @@ export class RoomPlacer {
       }
       return true;
     };
+    /** À l'abandon : seule une partie des rayonnages du bloc reste debout (tirage sur le flux de la salle). */
+    const ruin = (l: Layout): Layout => (this.ruined ? { ...l, shelves: l.shelves.filter(() => this.rng.chance(STACKS_RUIN_KEEP)) } : l);
+    const first = (ok: (l: Layout) => boolean): Layout | null => {
+      for (const l of best) {
+        if (!ok(l)) continue;
+        const r = ruin(l);
+        if (commit(r)) return r;
+      }
+      return null;
+    };
     const order: (() => void)[] = kind === 'reading' ? [readingLayouts, aislesLayouts] : [aislesLayouts, readingLayouts];
     let chosen: Layout | null = null;
     for (const search of order) {
       best.length = 0;
       search();
       // travées sans table possible : l'autre variante d'abord, ces travées en dernier recours
-      chosen = best.find((l) => (search === aislesLayouts ? l.tables.length > 0 : true) && commit(l)) ?? null;
+      chosen = first((l) => search !== aislesLayouts || l.tables.length > 0);
       if (chosen) break;
     }
     if (!chosen) {
       best.length = 0;
       aislesLayouts();
-      chosen = best.find((l) => commit(l)) ?? null;
+      chosen = first(() => true);
     }
     const tables = chosen ? [...chosen.tables] : [];
     const shelves = chosen ? chosen.shelves : [];
+    if (this.ruined) {
+      // rayonnages restés au milieu : la plupart penchés (10 à 35°), quelques-uns cassés ; posés en dernier par
+      // `commit`, ce sont les derniers objets de la salle
+      for (const p of this.out.slice(this.out.length - shelves.length)) {
+        if (!this.rng.chance(STACKS_RUIN_TILT)) continue;
+        p.tilt = Math.round(STACKS_TILT[0] + this.rng.next() * (STACKS_TILT[1] - STACKS_TILT[0])) * (this.rng.chance(0.5) ? 1 : -1);
+        if (this.rng.chance(STACKS_RUIN_BROKEN)) p.prop = `${p.prop}-broken`;
+      }
+    }
     // sans table dans la disposition : au plus près du centre, à une case du bloc
     if (tables.length === 0) {
       const t = this.centerCandidates(STACKS_TABLE).find((c) => shelves.every((r) => apart(r, c)) && this.tryPlace(STACKS_TABLE, c));
@@ -793,15 +820,26 @@ export class RoomPlacer {
     const others: Rect[] = [...shelves, ...tables];
     const fp = PROP_FOOTPRINT[prop]!;
     const sides = horizontal ? (['n', 's', 'w', 'e'] as const) : (['w', 'e', 'n', 's'] as const);
-    for (const side of sides) {
+    const keepAisles = (c: Candidate): boolean => {
+      if (!others.every((r) => apart(r, c)) || !this.tryPlace(prop, c)) return false;
+      const now = this.reachable();
+      if ([...aisles].every((k) => now.has(k))) return true;
+      this.undo(1);
+      return false;
+    };
+    if (this.ruined) {
+      // À l'abandon : contre les murs en désordre (règle `wall`), une place sur deux ; renversés ou cassés ensuite
+      // par l'état comme le reste du mobilier
+      for (const c of this.wallCandidates(prop)) {
+        if (placed >= max || !room()) break;
+        if (this.rng.chance(0.5) && keepAisles(c)) placed++;
+      }
+    }
+    for (const side of this.ruined ? [] : sides) {
       const [lo, hi] = side === 'n' || side === 's' ? [b.x, b.x + b.w] : [b.y, b.y + b.h];
       for (let a = lo; a + fp.w <= hi && placed < max && room();) {
         const c = this.wallRowCandidate(prop, side, a);
-        if (c && others.every((r) => apart(r, c)) && this.tryPlace(prop, c)) {
-          const now = this.reachable();
-          if ([...aisles].every((k) => now.has(k))) { placed++; a += fp.w; continue; }
-          this.undo(1);
-        }
+        if (c && keepAisles(c)) { placed++; a += fp.w; continue; }
         a++;
       }
     }
@@ -831,8 +869,8 @@ const PUSHED_FILL = [2, 4] as const;
  * Recette d'une fonction modifiée par l'état (spec lieux et états §7 et §11 point 6), avant la pose :
  * - En activité : les fourchettes `count` des objets « stock » sont multipliées par 1,5, arrondies au-dessus
  *   (le nombre de tirages ne change pas) ;
- * - À l'abandon : les rangées `wall-row` et les travées `stacks` sont posées en désordre, par la règle `wall` (spec
- *   style symétrique §6 ter, spec bibliothèques) ;
+ * - À l'abandon : les rangées `wall-row` sont posées en désordre, par la règle `wall` (spec style symétrique §6 ter) ;
+ *   les travées `stacks` gardent leur règle, mises en désordre par la pose (`RoomPlacer.placeStacks`) ;
  * - Occupé : le mobilier est repoussé contre les murs (règle `wall`, travées `stacks` comprises) ; un élément `fill`
  *   devient `PUSHED_FILL` exemplaires.
  * Les éléments gardent leur ordre. Sans état, ou quand l'état ne change aucun élément, la recette est rendue telle
@@ -851,7 +889,8 @@ function changedRecipe(recipe: readonly RecipeItem[], state?: StateId): readonly
         ? { ...item, count: [Math.ceil(item.count[0] * FULL_STOCK), Math.ceil(item.count[1] * FULL_STOCK)] as const }
         : item));
     case 'ruined':
-      return recipe.map((item) => (item.rule === 'wall-row' || item.rule === 'stacks' ? { ...item, rule: 'wall' as const } : item));
+      // les travées `stacks` gardent leur règle : la pose les met en désordre (`RoomPlacer.ruined`)
+      return recipe.map((item) => (item.rule === 'wall-row' ? { ...item, rule: 'wall' as const } : item));
     case 'occupied':
       // un remplissage (bancs du temple) repoussé contre les murs ne garde que quelques exemplaires
       return recipe.map((item) => (PROP_TAG[item.prop] !== 'furniture' || item.rule === 'wall' ? item
@@ -944,6 +983,7 @@ export function placeDecor(
     owners ??= floorOwners(level);
     const rng = decor.fork(`room-${room.id}`);
     const placer = new RoomPlacer(level, room, rng, partial, owners, pillarRooms.includes(room.id), water, undefined, keepFree);
+    placer.ruined = state === 'ruined';
     const dense = () => placer.covered >= DECOR_DENSITY * placer.freeCount;
     // très grandes salles : facteur de taille ; k = 1 sous 80 cases libres, sans aucun tirage de plus
     const k = Math.max(1, Math.floor(placer.freeCount / CELLS_PER_FACTOR));

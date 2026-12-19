@@ -8,6 +8,8 @@ import { floorOwners, openingsOf } from '../src/decor/openings';
 import { placeDecor, RoomPlacer, stateRecipe, STACKS_DENSITY, STACKS_MIN_SIDE, type PlacedProp } from '../src/decor/place';
 import { Rng } from '../src/core/rng';
 import { getTheme } from '../src/decor/themes';
+import { applyStateEffects } from '../src/decor/stateEffects';
+import type { Theme } from '../src/decor/types';
 import type { ThemeId } from '../src/decor/ids';
 import { buildGeometry } from '../src/render/geometry';
 import { pillarCenters, roomHasPillars } from '../src/render/parts/pillars';
@@ -326,20 +328,60 @@ describe('règle `stacks` des bibliothèques', () => {
     }
   });
 
-  test('(f) À l\'abandon et Occupé : aucun rayonnage hors mur', () => {
-    for (const state of ['ruined', 'occupied'] as const) {
-      for (const s of SEEDS.slice(0, 15)) {
-        const shelves = library(big, s, 'wizard', state).filter(isShelf);
-        expect(shelves.length, `${state} ${s}`).toBeGreaterThan(0);
-        for (const p of shelves) expect(backToWall(p, inRect(BIG)), `${state} ${s}`).toBe(true);
-      }
+  test('(f) Occupé : aucun rayonnage hors mur ; recettes des états', () => {
+    for (const s of SEEDS.slice(0, 15)) {
+      const shelves = library(big, s, 'wizard', 'occupied').filter(isShelf);
+      expect(shelves.length, s).toBeGreaterThan(0);
+      for (const p of shelves) expect(backToWall(p, inRect(BIG)), s).toBe(true);
     }
     const recipe = getTheme('wizard').functions.find((f) => f.id === 'library')!.recipe;
-    for (const state of ['ruined', 'occupied'] as const) {
-      expect(stateRecipe(recipe, state).find((r) => r.prop === 'bookshelf')!.rule, state).toBe('wall');
-    }
-    for (const state of ['active', 'webs', 'flooded'] as const) {
+    expect(stateRecipe(recipe, 'occupied').find((r) => r.prop === 'bookshelf')!.rule).toBe('wall');
+    // À l'abandon, les travées gardent leur règle : la pose les met en désordre
+    for (const state of ['active', 'webs', 'flooded', 'ruined'] as const) {
       expect(stateRecipe(recipe, state).find((r) => r.prop === 'bookshelf')!.rule, state).toBe('stacks');
+    }
+  });
+
+  test('(f bis) À l\'abandon, grande bibliothèque : quelques rayonnages au milieu, presque tous de travers, portes reliées', () => {
+    const fns = new Map([[0, 'library']]);
+    const theme = getTheme('wizard');
+    let inner = 0, tilted = 0;
+    for (const s of SEEDS.slice(0, 20)) {
+      const placed = library(big, s, 'wizard', 'ruined');
+      // même seed, même disposition
+      expect(library(big, s, 'wizard', 'ruined'), s).toEqual(placed);
+      const env = { level: big, theme, functions: fns, pillarRooms: [], water: new Set<string>(), partial: new Set<string>() };
+      const props = applyStateEffects(placed, 'ruined', s, env);
+      // les rayonnages penchés par la pose ne sont ni retirés ni renversés une seconde fois par l'état
+      for (const p of placed.filter((q) => q.tilt !== undefined)) expect(props, s).toContainEqual(p);
+      const mid = props.filter((p) => (p.prop === 'bookshelf' || p.prop === 'bookshelf-broken') && !touchesWall(p, inRect(BIG)));
+      inner += mid.length;
+      tilted += mid.filter((p) => p.tilt !== undefined && Math.abs(p.tilt) >= 10).length;
+      // portes reliées, chaque objet dans ses cases
+      const room = big.rooms[0]!;
+      const openings = openingsOf(room, floorOwners(big));
+      const pass = new Set(shapeCells(room.shape).map(pointKey));
+      for (const p of props) for (const c of cellsOf(p)) pass.delete(pointKey(c));
+      expect(openingComponents(openings, pass), s).toBe(1);
+    }
+    expect(inner).toBeGreaterThan(20);
+    expect(tilted / inner).toBeGreaterThan(0.6);
+  });
+
+  test('(f ter) À l\'abandon, petite bibliothèque : posée comme avec la règle `wall`', () => {
+    const wizard = getTheme('wizard');
+    const asWall: Theme = {
+      ...wizard,
+      functions: wizard.functions.map((f) => (f.id !== 'library' ? f : {
+        ...f, recipe: f.recipe.map((r) => (r.rule === 'stacks' ? { ...r, rule: 'wall' as const } : r)),
+      })),
+    };
+    for (const rect of [{ x: 3, y: 3, w: 12, h: 5 }, { x: 3, y: 3, w: 5, h: 9 }]) {
+      const level = roomWithWestDoor(rect);
+      for (const s of SEEDS.slice(0, 10)) {
+        const fns = new Map([[0, 'library']]);
+        expect(library(level, s, 'wizard', 'ruined'), s).toEqual(placeDecor(level, asWall, fns, [], new Set(), s, undefined, 'ruined'));
+      }
     }
   });
 

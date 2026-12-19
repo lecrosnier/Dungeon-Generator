@@ -36,14 +36,15 @@ export function ruinOne(p: PlacedProp, rng: Rng): PlacedProp {
 /**
  * État À l'abandon (spec lieux et états §7) : environ `RUIN_RATE` du mobilier (étiquette `furniture`) est
  * renversé (`tilt`) ou cassé (variante `<objet>-broken`, sinon renversé) ; les autres objets ne sont pas
- * touchés. Tirage par salle sur `fork('decor').fork('rubble').fork('ruin-<id>')`, objets dans l'ordre.
+ * touchés, ni ceux que la pose a déjà renversés (`tilt`). Tirage par salle sur `fork('decor').fork('rubble').fork('ruin-<id>')`, objets dans l'ordre.
  */
 export function ruinProps(props: PlacedProp[], seed: string): PlacedProp[] {
   const rubble = new Rng(seed).fork('decor').fork('rubble');
   const rngs = new Map<number, Rng>();
   const out: PlacedProp[] = [];
   for (const p of props) {
-    if (PROP_TAG[p.prop] !== 'furniture') { out.push(p); continue; }
+    // déjà renversé par la pose (rayonnages des travées d'une bibliothèque à l'abandon) : laissé tel quel
+    if (PROP_TAG[p.prop] !== 'furniture' || p.tilt !== undefined) { out.push(p); continue; }
     let rng = rngs.get(p.roomId);
     if (!rng) rngs.set(p.roomId, rng = rubble.fork(`ruin-${p.roomId}`));
     if (!rng.chance(RUIN_RATE)) { out.push(p); continue; }

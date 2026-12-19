@@ -109,7 +109,8 @@ export function applyStateEffects(
   const looted: PlacedProp[] = [];
   let out = props.filter((p) => {
     const tag = PROP_TAG[p.prop];
-    if (tag === 'other') return true;
+    // autres objets, et objets déjà renversés par la pose (travées d'une bibliothèque à l'abandon) : gardés
+    if (tag === 'other' || p.tilt !== undefined) return true;
     if (alwaysRemoved(p.prop, state)) { looted.push(p); return false; }
     return rate >= 1 || keepRng(p.roomId).chance(rate);
   });
