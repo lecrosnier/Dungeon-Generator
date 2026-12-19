@@ -565,6 +565,16 @@ export class RoomPlacer {
     }
   }
 
+  /** Dans un atelier, réserver un angle pour le numéro avant de centrer la pièce principale. */
+  reserveCornerLabel(): void {
+    if (this.minSide < 6 || this.keepsFree || this.labelHeld.length === 0) return;
+    const label = this.labelSpot();
+    if (!label) return;
+    for (const k of this.labelHeld) this.free.add(k);
+    for (const p of touchedCells(label)) this.free.delete(pointKey(p));
+    this.label = label;
+  }
+
   /** Cases praticables atteintes depuis les ouvertures. */
   private reachable(): Set<string> {
     const seen = new Set<string>();
@@ -1113,7 +1123,7 @@ export class RoomPlacer {
   }
 
   /**
-   * Place du cartouche déplacé d'une grande bibliothèque : une ou deux cases côte à côte (selon sa largeur) libres et
+   * Place du cartouche déplacé d’une bibliothèque ou d’un atelier : une ou deux cases côte à côte (selon sa largeur) libres et
    * non prises, chacune entourée de cases de la salle (dans une allée, jamais contre une paroi), au plus près d'un
    * angle de l'emprise ; null sans place.
    */
@@ -1317,6 +1327,7 @@ export function placeDecor(
     // très grandes salles : facteur de taille ; k = 1 sous 80 cases libres, sans aucun tirage de plus
     const k = Math.max(1, Math.floor(placer.freeCount / CELLS_PER_FACTOR));
     const recipe = stateRecipe(fn.recipe, state);
+    if (theme.id === 'flotilla' && recipe[0]?.rule === 'center') placer.reserveCornerLabel();
     recipe.forEach((item, i) => {
       // objets d'appoint d'une grande bibliothèque : rien, pas même un tirage, sans travées
       if (item.onlyStacks && !placer.stacked) return;

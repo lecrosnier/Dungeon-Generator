@@ -28,6 +28,14 @@ describe('flottille indépendantiste', () => {
     expect(layout(fn).props.some(p => p.prop === prop)).toBe(true);
   });
 
+  test.each(['sail-loft', 'print-shop', 'dry-dock', 'council'])('%s laisse le centre au mobilier', fn => {
+    const { props, labels } = layout(fn);
+    const main = props[0]!;
+    expect(labels.has(0)).toBe(true);
+    expect(Math.abs(main.x + main.w / 2 - 8)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(main.y + main.h / 2 - 6)).toBeLessThanOrEqual(0.5);
+  });
+
   test('quai : la chaloupe flotte et la grue est sur la rive', () => {
     const { props, water } = layout('dock');
     const boat = props.find(p => p.prop === 'moored-boat')!;

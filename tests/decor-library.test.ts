@@ -512,7 +512,7 @@ describe('règle `stacks` des bibliothèques', () => {
     expect(small.size).toBe(0);
   });
 
-  test('(h bis) rendu : seuls les numéros des grandes bibliothèques bougent, partout ailleurs `labelRect`', () => {
+  test('(h bis) rendu : numéros des bibliothèques et des ateliers déplacés, ailleurs `labelRect`', () => {
     const labelsOf = (svg: string) => [...svg.matchAll(/<g class="label"><rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)"[^>]*\/><text[^>]*>(\d+)<\/text>/g)]
       .map((m) => ({ id: Number(m[4]), x: Number(m[1]), y: Number(m[2]), w: Number(m[3]) }));
     const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
@@ -537,9 +537,10 @@ describe('règle `stacks` des bibliothèques', () => {
           const same = near(l.x, lr.x) && near(l.y, lr.y) && near(l.w, lr.w);
           if (same) { kept++; continue; }
           moved++;
-          // un numéro déplacé : grande bibliothèque, en travées (ni Occupé, ni thème sans bibliothèque)
+          // Seules les grandes bibliothèques en travées et les ateliers avec pièce centrale déplacent le numéro.
           const fn = forced ? 'library' : theme === 'none' ? undefined : assignFunctions(level, getTheme(theme), params.seed).get(l.id);
-          expect(fn === 'library' && big.has(l.id) && state !== 'occupied', `${params.seed} ${theme} ${state} salle ${l.id}`).toBe(true);
+          const workshop = theme === 'flotilla' && ['sail-loft', 'print-shop', 'dry-dock', 'council'].includes(fn ?? '');
+          expect(big.has(l.id) && (workshop || (fn === 'library' && state !== 'occupied')), `${params.seed} ${theme} ${state} salle ${l.id}`).toBe(true);
         }
       }
     }
