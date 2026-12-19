@@ -13,6 +13,7 @@ import { SYMBOLS } from '../src/render/decor/symbols';
 import { buildGeometry } from '../src/render/geometry';
 import { normalizeRender, STYLE_IDS, type RenderOptions } from '../src/render/options';
 import { decorLayout, decorSvg } from '../src/render/parts/decor';
+import { labelsSvg } from '../src/render/parts/labels';
 import { roomHasPillars } from '../src/render/parts/pillars';
 import { getStyle } from '../src/render/styles';
 import { renderLevel } from '../src/render/svg';
@@ -91,7 +92,13 @@ test('tirages isolés : sans décor ni eau, le SVG est celui de Thème = Aucun',
     for (const state of ['active', 'ruined', 'webs'] as const) {
       // sans thème, À l'abandon et Toiles dessinent déjà leurs gravats et leurs toiles (spec §6.3)
       const none = withoutDecor(render({ style, state, theme: 'none' }));
-      for (const theme of THEME_IDS) expect(withoutDecor(render({ style, state, theme })), `${style}/${state}/${theme}`).toBe(none);
+      const palette = getStyle(style).palette;
+      for (const theme of THEME_IDS) {
+        // seuls les numéros déplacés par les travées d'une grande bibliothèque changent de place
+        const { labels } = decorLayout(level, normalizeRender({ style, state, theme }), seed, { pillars, functionOverrides: new Map(), geom: buildGeometry(level) });
+        const expected = labels.size === 0 ? none : none.replace(labelsSvg(level, palette), labelsSvg(level, palette, undefined, labels));
+        expect(withoutDecor(render({ style, state, theme })), `${style}/${state}/${theme}`).toBe(expected);
+      }
     }
   }
 }, 20_000); // 11 thèmes × 4 styles × 3 états
@@ -146,7 +153,7 @@ test('Thème = Aucun, État = Classique : chaînes vides', () => {
   const style = getStyle('plain');
   const geom = buildGeometry(level);
   expect(decorSvg(level, normalizeRender({}), seed, { pillars, functionOverrides: new Map(), palette: style.palette, style, geom }))
-    .toEqual({ water: '', props: '' });
+    .toEqual({ water: '', props: '', labels: new Map() });
 });
 
 describe('états À l\'abandon et Toiles d\'araignées', () => {

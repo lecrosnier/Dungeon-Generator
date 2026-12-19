@@ -1,10 +1,10 @@
-import { pointKey } from '../../core/geometry';
+import { pointKey, type Rect } from '../../core/geometry';
 import type { Level } from '../../core/model';
 import { Rng } from '../../core/rng';
 import { assignFunctions } from '../../decor/assign';
 import { floodCells, floodLevels } from '../../decor/flood';
 import { barricadeMarks, torchMarks, type Mark } from '../../decor/marks';
-import { placeDecor, type PlacedProp } from '../../decor/place';
+import { placeDecor, touchedCells, type PlacedProp } from '../../decor/place';
 import { applyStateEffects, crackLayout, layRails, rockfallLayout, type Crack, type Rail, type Rockfall } from '../../decor/stateEffects';
 import { rubbleProps } from '../../decor/states';
 import { getTheme } from '../../decor/themes';
@@ -63,6 +63,11 @@ export interface DecorLayout {
   marks: Mark[];
   /** Eau de l'état Inondé : palier (1 flaques, 2 peu profonde, 3 noyé) des cases mouillées, hors eau du lieu. */
   flood: Map<string, 1 | 2 | 3>;
+  /**
+   * Cartouches des numéros déplacés par les travées d'une grande bibliothèque (`placeDecor`), sur le niveau entier
+   * (même avec un filtre) ; vide sinon.
+   */
+  labels: Map<number, Rect>;
 }
 
 /**
@@ -89,14 +94,15 @@ export function decorLayout(
   const { theme: themeId, decor } = options;
   // décor décoché : aucun objet, aucune toile, aucun effet d'état ; l'eau propre au lieu est gardée
   const state = decor ? options.state : 'active';
-  const empty: DecorLayout = { props: [], water: new Set(), webs: null, cracks: [], rockfall: null, rails: [], marks: [], flood: new Map() };
+  const empty: DecorLayout = { props: [], water: new Set(), webs: null, cracks: [], rockfall: null, rails: [], marks: [], flood: new Map(), labels: new Map() };
   if (themeId === 'none' && state === 'active') return empty;
   // sans filtre, la géométrie du rendu est celle du niveau entier : ses cases partielles servent telles quelles ;
   // avec un filtre, on les recalcule sur le niveau entier
   const partial = ctx.floorFilter
     ? new Set(buildGeometry(level).partialCells.map(pointKey))
     : new Set(ctx.geom.partialCells.map(pointKey));
-  const keepFree = ctx.stairs?.keepFree;
+  let keepFree = ctx.stairs?.keepFree;
+  const labels = new Map<number, Rect>();
   let props: PlacedProp[] = [];
   let water = new Set<string>();
   let theme: Theme | null = null;
@@ -106,7 +112,13 @@ export function decorLayout(
     functions = assignFunctions(level, theme, seed, ctx.functionOverrides, ctx.stairs?.downRooms);
     water = waterCells(level, theme, functions, seed);
     // pose avec les modificateurs de l'état (stocks pleins, rangées en désordre, mobilier contre les murs)
-    if (decor) props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state, keepFree);
+    if (decor) props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state, keepFree, labels);
+  }
+  // numéros déplacés par les travées d'une grande bibliothèque : laissés libres par la suite du décor
+  if (labels.size > 0) {
+    const kept = new Set(keepFree);
+    for (const r of labels.values()) for (const c of touchedCells(r)) kept.add(pointKey(c));
+    keepFree = kept;
   }
   // gravats de l'état À l'abandon : autour des objets restants
   const rubble = (ps: PlacedProp[]): PlacedProp[] => {
@@ -120,7 +132,7 @@ export function decorLayout(
     props = applyStateEffects(props, state, seed, { level, theme, functions, pillarRooms: ctx.pillars, water, partial, flood, keepFree },
       state === 'ruined' ? rubble : undefined);
   }
-  const out: DecorLayout = { ...empty, props, water };
+  const out: DecorLayout = { ...empty, props, water, labels };
   if (flood) out.flood = floodCells(level, flood, water);
   if (state === 'ruined') {
     out.cracks = crackLayout(level, seed, partial);
@@ -149,6 +161,7 @@ export function decorLayout(
     rails: out.rails.filter((r) => inside(r.cells)),
     marks: out.marks.filter((m) => filter.has(pointKey(m.at))),
     flood: new Map([...out.flood].filter(([k]) => filter.has(k))),
+    labels,
   };
 }
 
@@ -174,14 +187,14 @@ export function decorSvg(
   options: RenderOptions,
   seed: string,
   ctx: DecorContext & { palette: StylePalette; style: RenderStyle },
-): { water: string; props: string } {
-  const { props, water, webs, cracks, rockfall, rails, marks, flood } = decorLayout(level, options, seed, ctx);
+): { water: string; props: string; labels: Map<number, Rect> } {
+  const { props, water, webs, cracks, rockfall, rails, marks, flood, labels } = decorLayout(level, options, seed, ctx);
   const { ink, paper } = ctx.palette;
   const stroke = ctx.style.decorStroke;
   const websBody = webs ? websSvg(webs, ink, paper, stroke) : '';
   if (props.length === 0 && water.size === 0 && flood.size === 0 && !websBody && cracks.length === 0 && !rockfall
     && rails.length === 0 && marks.length === 0) {
-    return { water: '', props: '' };
+    return { water: '', props: '', labels };
   }
   const clip = `<clipPath id="decor-clip"><path d="${ctx.geom.floorD}"/></clipPath>`;
   const inked = ctx.style.wall.jitter > 0;
@@ -242,5 +255,5 @@ export function decorSvg(
     const body = marks.map((m) => MARKS[m.kind](m, ink, paper, stroke, pen(`${m.kind}-${m.at.x},${m.at.y}`))).join('');
     over += `<g class="marks" clip-path="url(#decor-clip)">${body}</g>`;
   }
-  return under ? { water: clip + under, props: over } : { water: '', props: clip + over };
+  return under ? { water: clip + under, props: over, labels } : { water: '', props: clip + over, labels };
 }

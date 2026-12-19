@@ -5,7 +5,7 @@ import { normalizeParams } from '../src/core/params';
 import { shapeBounds, shapeCells } from '../src/core/shapes';
 import { generate } from '../src/gen/generate';
 import { floorOwners, openingsOf } from '../src/decor/openings';
-import { placeDecor, RoomPlacer, stateRecipe, STACKS_DENSITY, STACKS_MIN_SIDE, type PlacedProp } from '../src/decor/place';
+import { placeDecor, RoomPlacer, stateRecipe, STACKS_DENSITY, STACKS_MIN_SIDE, touchedCells, type PlacedProp } from '../src/decor/place';
 import { Rng } from '../src/core/rng';
 import { getTheme } from '../src/decor/themes';
 import { applyStateEffects } from '../src/decor/stateEffects';
@@ -13,6 +13,11 @@ import type { Theme } from '../src/decor/types';
 import type { ThemeId } from '../src/decor/ids';
 import { buildGeometry } from '../src/render/geometry';
 import { pillarCenters, roomHasPillars } from '../src/render/parts/pillars';
+import { labelRect } from '../src/render/parts/labels';
+import { normalizeRender } from '../src/render/options';
+import { renderLevel } from '../src/render/svg';
+import { STATE_IDS, THEME_IDS } from '../src/decor/ids';
+import { assignFunctions } from '../src/decor/assign';
 import { levelOf } from './helpers';
 
 // Bibliothèques en travées (spec 2026-12-19-bibliotheques) : règle `stacks` du rayonnage des salles « bibliothèque »
@@ -31,8 +36,8 @@ function roomWithWestDoor(rect: Rect): Level {
   return levelOf([rect], [[{ x: rect.x - 2, y }]], [{ x: rect.x - 1, y }]);
 }
 
-const library = (level: Level, seed: string, theme: ThemeId = 'wizard', state?: Parameters<typeof placeDecor>[7]) =>
-  placeDecor(level, getTheme(theme), new Map(level.rooms.map((r) => [r.id, 'library'])), [], new Set(), seed, undefined, state);
+const library = (level: Level, seed: string, theme: ThemeId = 'wizard', state?: Parameters<typeof placeDecor>[7], labels?: Map<number, Rect>) =>
+  placeDecor(level, getTheme(theme), new Map(level.rooms.map((r) => [r.id, 'library'])), [], new Set(), seed, undefined, state, undefined, labels);
 
 /** L'objet touche-t-il la paroi de la salle (une case 4-voisine de son empreinte hors de la salle) ? */
 function touchesWall(p: PlacedProp, inRoom: (x: number, y: number) => boolean): boolean {
@@ -384,6 +389,82 @@ describe('règle `stacks` des bibliothèques', () => {
       }
     }
   });
+
+  test('(h) numéro d\'une grande bibliothèque : hors du centre, dans une allée près d\'un angle, jamais sous un objet', () => {
+    for (const rect of [BIG, { x: 2, y: 2, w: 18, h: 17 }, { x: 3, y: 3, w: 10, h: 14 }]) {
+      const level = roomWithWestDoor(rect);
+      const room = level.rooms[0]!;
+      const centre = labelRect(room);
+      for (const state of [undefined, 'webs', 'flooded', 'ruined'] as const) {
+        for (const s of SEEDS.slice(0, 10)) {
+          const labels = new Map<number, Rect>();
+          const props = library(level, s, 'wizard', state, labels);
+          const lr = labels.get(room.id);
+          expect(lr, `${s} ${state}`).toBeDefined();
+          // même taille que le cartouche au centre, ailleurs
+          expect([lr!.w, lr!.h]).toEqual([centre.w, centre.h]);
+          expect(Math.hypot(lr!.x - centre.x, lr!.y - centre.y), `${s} ${state}`).toBeGreaterThan(2);
+          // près d'un angle de la salle (dans le quart de la salle le plus proche d'un angle)
+          const cx = lr!.x + lr!.w / 2, cy = lr!.y + lr!.h / 2;
+          expect(Math.min(cx - rect.x, rect.x + rect.w - cx), `${s} ${state}`).toBeLessThan(rect.w / 4);
+          expect(Math.min(cy - rect.y, rect.y + rect.h - cy), `${s} ${state}`).toBeLessThan(rect.h / 4);
+          const under = new Set(touchedCells(lr!).map(pointKey));
+          for (const p of props) for (const c of cellsOf(p)) expect(under.has(pointKey(c)), `${s} ${state} ${p.prop} sous le numéro`).toBe(false);
+          // dans une allée : chaque case du cartouche et ses voisines sont dans la salle
+          for (const c of touchedCells(lr!)) {
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) expect(inRect(rect)(c.x + dx, c.y + dy), `${s}`).toBe(true);
+          }
+          // le milieu de la salle est rendu au bloc : des objets couvrent des cases de l'ancien cartouche
+          if (state === undefined) {
+            const old = new Set(touchedCells(centre).map(pointKey));
+            expect(props.some((p) => cellsOf(p).some((c) => old.has(pointKey(c)))), `${s} centre vide`).toBe(true);
+          }
+        }
+      }
+      // Occupé (rayonnages contre les murs) et petite bibliothèque : le numéro reste au centre
+      const labels = new Map<number, Rect>();
+      library(level, 'lib0', 'wizard', 'occupied', labels);
+      expect(labels.size).toBe(0);
+    }
+    const small = new Map<number, Rect>();
+    library(roomWithWestDoor({ x: 3, y: 3, w: 12, h: 5 }), 'lib0', 'wizard', undefined, small);
+    expect(small.size).toBe(0);
+  });
+
+  test('(h bis) rendu : seuls les numéros des grandes bibliothèques bougent, partout ailleurs `labelRect`', () => {
+    const labelsOf = (svg: string) => [...svg.matchAll(/<g class="label"><rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)"[^>]*\/><text[^>]*>(\d+)<\/text>/g)]
+      .map((m) => ({ id: Number(m[4]), x: Number(m[1]), y: Number(m[2]), w: Number(m[3]) }));
+    const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
+    let moved = 0, kept = 0;
+    for (let i = 0; i < 6; i++) {
+      const params = normalizeParams({ seed: `lab${i}`, roomCount: 14, roomShapes: (['varied', 'mixed', 'rect'] as const)[i % 3], bigRooms: 2 });
+      const level = generate(params).levels[0]!;
+      const big = new Set(level.rooms.filter((r) => Math.min(shapeBounds(r.shape).w, shapeBounds(r.shape).h) >= STACKS_MIN_SIDE).map((r) => r.id));
+      // toutes les salles en bibliothèque (fonctions imposées), puis les thèmes tels quels
+      const all = { pillars: [], doors: new Map(), functions: new Map(level.rooms.map((r) => [r.id, 'library'])) };
+      const runs: [ThemeId | 'none', (typeof STATE_IDS)[number], boolean][] = [
+        ...LIBRARY_THEMES.flatMap((t) => STATE_IDS.map((st) => [t, st, true] as [ThemeId, (typeof STATE_IDS)[number], boolean])),
+        ...[...THEME_IDS, 'none' as const].map((t) => [t, 'active', false] as [ThemeId | 'none', 'active', boolean]),
+      ];
+      for (const [theme, state, forced] of runs) {
+        const svg = renderLevel(level, params.seed, normalizeRender({ theme, state }), forced ? { retouches: all } : {});
+        const labels = labelsOf(svg);
+        expect(labels.length).toBe(level.rooms.length);
+        for (const l of labels) {
+          const room = level.rooms.find((r) => r.id === l.id)!;
+          const lr = labelRect(room);
+          const same = near(l.x, lr.x) && near(l.y, lr.y) && near(l.w, lr.w);
+          if (same) { kept++; continue; }
+          moved++;
+          // un numéro déplacé : grande bibliothèque, en travées (ni Occupé, ni thème sans bibliothèque)
+          const fn = forced ? 'library' : theme === 'none' ? undefined : assignFunctions(level, getTheme(theme), params.seed).get(l.id);
+          expect(fn === 'library' && big.has(l.id) && state !== 'occupied', `${params.seed} ${theme} ${state} salle ${l.id}`).toBe(true);
+        }
+      }
+    }
+    expect(moved).toBeGreaterThan(20);
+    expect(kept).toBeGreaterThan(1000);
+  }, 60_000);
 
   test('(g) même seed, même disposition', () => {
     for (const s of SEEDS.slice(0, 10)) expect(library(big, s)).toEqual(library(big, s));

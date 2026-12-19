@@ -84,6 +84,8 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     stairs: stairs?.decor,
   });
 
+  // numéros déplacés : par un escalier, puis par les travées d'une grande bibliothèque (qui évitent les escaliers)
+  const moved = decor.labels.size > 0 ? new Map([...(stairs?.roomLabels ?? []), ...decor.labels]) : stairs?.roomLabels;
   // noms des fonctions, pour les info-bulles de l'aperçu (5a §7) ; vides sans thème
   const names = req.interactive
     ? roomNames(level, seed, options.theme, req.retouches ?? NO_RETOUCHES, stairs?.decor.downRooms)
@@ -117,10 +119,10 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     wallsPath(geom, base.fork('walls'), { ...style.wall, color: palette.ink }),
     req.interactive ? roomZonesSvg(level, req.retouches?.pillars ?? [], names, stairs ? stairZoneRooms(level, req.stairs!) : undefined) : '',
     doorsSvg(level, palette, req.floorFilter, style.wall, req.interactive),
-    labelsSvg(level, palette, req.floorFilter, stairs?.roomLabels),
+    labelsSvg(level, palette, req.floorFilter, moved),
     stairs ? stairLabelsSvg(stairs, palette, req.floorFilter) : '',
     // clic sur le numéro (5a §8) : au-dessus des cartouches et des zones de salle
-    req.interactive ? labelZonesSvg(level, names, stairs?.roomLabels) : '',
+    req.interactive ? labelZonesSvg(level, names, moved) : '',
     req.interactive && stairs ? stairZonesSvg(stairs) : '',
   ];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(view.x)} ${f(view.y)} ${f(view.w)} ${f(view.h)}" width="${f(view.w * px)}" height="${f(view.h * px)}">`

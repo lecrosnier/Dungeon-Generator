@@ -18,11 +18,19 @@ export function labelRect(room: Room): Rect {
     cx = cell.x + 0.5;
     cy = cell.y + 0.5;
   }
+  return labelRectAt(room, cx, cy);
+}
+
+/** Cartouche du numéro de `room` centré sur `(cx, cy)` : 0,9 case de haut, largeur selon le nombre de chiffres. */
+export function labelRectAt(room: Room, cx: number, cy: number): Rect {
   const bw = 0.6 + 0.35 * String(room.id).length;
   return { x: cx - bw / 2, y: cy - 0.45, w: bw, h: 0.9 };
 }
 
-/** Cartouches de numéros, un par salle (voir `labelRect`, ou `moved` : numéros déplacés par un escalier). */
+/**
+ * Cartouches de numéros, un par salle (voir `labelRect`, ou `moved` : numéros déplacés par un escalier ou par les
+ * travées d'une grande bibliothèque, `labelMoves`).
+ */
 export function labelsSvg(level: Level, palette: StylePalette, filter?: ReadonlySet<string>, moved?: ReadonlyMap<number, Rect>): string {
   let out = '';
   for (const r of level.rooms) {

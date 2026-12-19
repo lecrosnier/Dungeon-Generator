@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { pointKey, type Point } from '../src/core/geometry';
+import { pointKey, type Point, type Rect } from '../src/core/geometry';
 import type { GenerationParams, Level } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { shapeBounds, shapeCells } from '../src/core/shapes';
@@ -133,7 +133,8 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
     const { level, theme, seed, functions, pillarRooms, water } = planOf(i);
     const partial = new Set(buildGeometry(level).partialCells.map(pointKey));
     const t0 = performance.now();
-    const props = placeDecor(level, theme, functions, pillarRooms, water, seed, partial);
+    const moved = new Map<number, Rect>();
+    const props = placeDecor(level, theme, functions, pillarRooms, water, seed, partial, undefined, undefined, moved);
     placing += performance.now() - t0;
     total += props.length;
     const occupied = new Set<string>();
@@ -178,9 +179,14 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
       // cartouche sans marge restent interdits, avec les cases partielles, les piliers et l'eau
       const openingKeys = new Set(openings.map(pointKey));
       const relaxed = free === 0;
+      // numéro déplacé par les travées d'une grande bibliothèque : ses cases (sans marge) restent libres, le centre est
+      // rendu au bloc
+      const ml = moved.get(room.id);
+      const inMoved = (c: Point) => ml !== undefined && c.x < ml.x + ml.w && c.x + 1 > ml.x && c.y < ml.y + ml.h && c.y + 1 > ml.y;
       const ban = relaxed
         ? (c: Point) => { const k = pointKey(c); return partial.has(k) || openingKeys.has(k) || inLabelBy(0)(c) || pillarTouched.has(k); }
-        : strictBan;
+        : ml ? (c: Point) => { const k = pointKey(c); return partial.has(k) || nearOpening.has(k) || inMoved(c) || pillarTouched.has(k); }
+          : strictBan;
       const mine = props.filter((p) => p.roomId === room.id);
       const fn = theme.functions.find((f) => f.id === functions.get(room.id));
       const fnItems = fn?.recipe ?? [];

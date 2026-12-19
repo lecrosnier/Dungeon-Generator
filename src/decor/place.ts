@@ -4,6 +4,7 @@ import { Rng } from '../core/rng';
 import { shapeBounds, shapeCells } from '../core/shapes';
 import { buildGeometry } from '../render/geometry';
 import { pillarCenters } from '../render/parts/pillars';
+import { labelRectAt } from '../render/parts/labels';
 import { labelCells } from './label';
 import { floorOwners, openingsOf } from './openings';
 import type { StateId } from './ids';
@@ -190,6 +191,13 @@ const oriented = (prop: PropId, rot: Rot): { w: number; h: number } => {
 /** Au moins une case libre entre les deux empreintes (diagonales comprises). */
 const apart = (a: Rect, b: Rect): boolean => a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y;
 
+/** Cases (entières) touchées par un rectangle quelconque (cartouche). */
+export const touchedCells = (r: Rect): Point[] => {
+  const out: Point[] = [];
+  for (let y = Math.floor(r.y); y < Math.ceil(r.y + r.h); y++) for (let x = Math.floor(r.x); x < Math.ceil(r.x + r.w); x++) out.push({ x, y });
+  return out;
+};
+
 const rectCellsOf = (r: Rect): Point[] => {
   const out: Point[] = [];
   for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) out.push({ x, y });
@@ -223,6 +231,17 @@ export class RoomPlacer {
   stacked = false;
   /** État À l'abandon : travées en désordre (`placeStacks`). */
   ruined = false;
+  /**
+   * Grande bibliothèque : le cartouche du numéro peut quitter le centre de la salle pour laisser le milieu au bloc
+   * (`placeStacks`) ; faux par défaut (replis et effets des états : cartouche au centre).
+   */
+  moveLabel = false;
+  /** Cartouche déplacé par `placeStacks`, null s'il reste au centre (`labelRect`). */
+  label: Rect | null = null;
+  /** Cases que seul le cartouche au centre (marge comprise) retire des cases libres strictes. */
+  private readonly labelHeld: string[] = [];
+  /** Une case de la salle est-elle `keepFree` (escalier, numéro déplacé par un escalier) ? */
+  private readonly keepsFree: boolean;
 
   constructor(
     level: Level,
@@ -265,6 +284,13 @@ export class RoomPlacer {
       return { dry, wet };
     };
     let cells = freeCells(false);
+    this.keepsFree = this.cells.some((c) => keepFree.has(pointKey(c)));
+    const label = labelCells(room);
+    for (const c of this.cells) {
+      const k = pointKey(c);
+      if (!label.has(k) || !this.full.has(k) || pillarCells.has(k) || keepFree.has(k) || water.has(k)) continue;
+      if (!this.openings.some((o) => Math.abs(o.x - c.x) + Math.abs(o.y - c.y) <= 1)) this.labelHeld.push(k);
+    }
     // la densité se compte sur les cases libres strictes : une salle repliée ne reçoit que ses éléments `fill`
     // et l'objet garanti par « au moins un objet par salle »
     this.freeCount = cells.dry.size;
@@ -550,17 +576,20 @@ export class RoomPlacer {
       return true;
     };
     // longueur des suites de cases `ok` : le long de `a` sur chaque ligne `o`, le long de `o` sur chaque ligne `a`
+    // (recalculées à chaque essai de pose : le cartouche déplacé rend ses cases au bloc)
     const runA = new Map<number, number[]>(), runO = new Map<number, number[]>();
-    for (let o = olo; o < ohi; o++) {
-      const r: number[] = [];
-      for (let a = ahi; a >= alo; a--) r[a - alo] = a < ahi && ok(a, o) ? 1 + r[a - alo + 1]! : 0;
-      runA.set(o, r);
-    }
-    for (let a = alo; a < ahi; a++) {
-      const r: number[] = [];
-      for (let o = ohi; o >= olo; o--) r[o - olo] = o < ohi && ok(a, o) ? 1 + r[o - olo + 1]! : 0;
-      runO.set(a, r);
-    }
+    const scan = (): void => {
+      for (let o = olo; o < ohi; o++) {
+        const r: number[] = [];
+        for (let a = ahi; a >= alo; a--) r[a - alo] = a < ahi && ok(a, o) ? 1 + r[a - alo + 1]! : 0;
+        runA.set(o, r);
+      }
+      for (let a = alo; a < ahi; a++) {
+        const r: number[] = [];
+        for (let o = ohi; o >= olo; o--) r[o - olo] = o < ohi && ok(a, o) ? 1 + r[o - olo + 1]! : 0;
+        runO.set(a, r);
+      }
+    };
     /** Rangée de profondeur `D` le long de `a` (lignes `o`…`o+D-1`) ou le long de `o` (lignes `a`…`a+D-1`). */
     const rowA = (o: number, D: number, s: number, L: number) => {
       for (let i = 0; i < D; i++) if ((runA.get(o + i)?.[s - alo] ?? 0) < L) return false;
@@ -776,34 +805,54 @@ export class RoomPlacer {
       return null;
     };
     const order: (() => void)[] = kind === 'reading' ? [readingLayouts, aislesLayouts] : [aislesLayouts, readingLayouts];
-    let chosen: Layout | null = null;
-    for (const search of order) {
-      best.length = 0;
-      search();
-      // travées sans table possible : l'autre variante d'abord, ces travées en dernier recours
-      chosen = first((l) => search !== aislesLayouts || l.tables.length > 0);
-      if (chosen) break;
-    }
-    if (!chosen) {
-      best.length = 0;
-      aislesLayouts();
-      chosen = first(() => true);
-    }
-    const tables = chosen ? [...chosen.tables] : [];
-    const shelves = chosen ? chosen.shelves : [];
-    if (this.ruined) {
-      // rayonnages restés au milieu : la plupart penchés (10 à 35°), quelques-uns cassés ; posés en dernier par
-      // `commit`, ce sont les derniers objets de la salle
-      for (const p of this.out.slice(this.out.length - shelves.length)) {
-        if (!this.rng.chance(STACKS_RUIN_TILT)) continue;
-        p.tilt = Math.round(STACKS_TILT[0] + this.rng.next() * (STACKS_TILT[1] - STACKS_TILT[0])) * (this.rng.chance(0.5) ? 1 : -1);
-        if (this.rng.chance(STACKS_RUIN_BROKEN)) p.prop = `${p.prop}-broken`;
+    /** Bloc et tables posés (rien si aucune disposition ne tient). */
+    const lay = (): { tables: Candidate[]; shelves: Candidate[] } => {
+      scan();
+      let chosen: Layout | null = null;
+      for (const search of order) {
+        best.length = 0;
+        search();
+        // travées sans table possible : l'autre variante d'abord, ces travées en dernier recours
+        chosen = first((l) => search !== aislesLayouts || l.tables.length > 0);
+        if (chosen) break;
       }
-    }
-    // sans table dans la disposition : au plus près du centre, à une case du bloc
-    if (tables.length === 0) {
-      const t = this.centerCandidates(STACKS_TABLE).find((c) => shelves.every((r) => apart(r, c)) && this.tryPlace(STACKS_TABLE, c));
-      if (t) tables.push(t);
+      if (!chosen) {
+        best.length = 0;
+        aislesLayouts();
+        chosen = first(() => true);
+      }
+      const tables = chosen ? [...chosen.tables] : [];
+      const shelves = chosen ? chosen.shelves : [];
+      if (this.ruined) {
+        // rayonnages restés au milieu : la plupart penchés (10 à 35°), quelques-uns cassés ; posés en dernier par
+        // `commit`, ce sont les derniers objets de la salle
+        for (const p of this.out.slice(this.out.length - shelves.length)) {
+          if (!this.rng.chance(STACKS_RUIN_TILT)) continue;
+          p.tilt = Math.round(STACKS_TILT[0] + this.rng.next() * (STACKS_TILT[1] - STACKS_TILT[0])) * (this.rng.chance(0.5) ? 1 : -1);
+          if (this.rng.chance(STACKS_RUIN_BROKEN)) p.prop = `${p.prop}-broken`;
+        }
+      }
+      // sans table dans la disposition : au plus près du centre, à une case du bloc
+      if (tables.length === 0) {
+        const t = this.centerCandidates(STACKS_TABLE).find((c) => shelves.every((r) => apart(r, c)) && this.tryPlace(STACKS_TABLE, c));
+        if (t) tables.push(t);
+      }
+      return { tables, shelves };
+    };
+    // grande bibliothèque : le cartouche quitte le centre (ses cases rendues au bloc) pour une allée près d'un angle ;
+    // sans place pour lui, le bloc est reposé autour du cartouche au centre
+    const relabel = this.moveLabel && !this.keepsFree && this.labelHeld.length > 0;
+    if (relabel) for (const k of this.labelHeld) this.free.add(k);
+    let { tables, shelves } = lay();
+    if (relabel) {
+      this.label = this.labelSpot();
+      if (this.label) {
+        for (const p of touchedCells(this.label)) this.free.delete(pointKey(p));
+      } else {
+        this.undo(tables.length + shelves.length);
+        for (const k of this.labelHeld) this.free.delete(k);
+        ({ tables, shelves } = lay());
+      }
     }
     // allées : cases autour du bloc et des tables, qui doivent rester atteintes depuis les ouvertures
     const aisles = new Set<string>();
@@ -845,6 +894,35 @@ export class RoomPlacer {
     }
     if (tables.length > 0 || shelves.length > 0) this.stacked = true;
     return placed;
+  }
+
+  /**
+   * Place du cartouche déplacé d'une grande bibliothèque : une ou deux cases côte à côte (selon sa largeur) libres et
+   * non prises, chacune entourée de cases de la salle (dans une allée, jamais contre une paroi), au plus près d'un
+   * angle de l'emprise ; null sans place.
+   */
+  private labelSpot(): Rect | null {
+    const b = this.bounds;
+    const sample = labelRectAt(this.room, 0, 0);
+    const usable = (x: number, y: number): boolean => {
+      const k = `${x},${y}`;
+      if (!this.free.has(k) || this.occupied.has(k)) return false;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (this.isWall(x + dx, y + dy)) return false;
+      return true;
+    };
+    const corners = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]] as const;
+    let best: { r: Rect; d: number } | null = null;
+    for (const c of this.cells) {
+      if (!usable(c.x, c.y)) continue;
+      // une case si le cartouche y tient (un chiffre), sinon deux côte à côte, le cartouche à cheval sur leur joint
+      const spots = sample.w <= 1 ? [c.x + 0.5] : usable(c.x + 1, c.y) ? [c.x + 1] : [];
+      for (const cx of spots) {
+        const cy = c.y + 0.5;
+        const d = Math.min(...corners.map(([x, y]) => Math.hypot(cx - x, cy - y)));
+        if (!best || d < best.d - 1e-9) best = { r: labelRectAt(this.room, cx, cy), d };
+      }
+    }
+    return best?.r ?? null;
   }
 
   candidates(item: RecipeItem, prop: PropId): Candidate[] {
@@ -960,7 +1038,9 @@ export function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allow
  * `state` : modificateurs de l'état (`stateRecipe`) ; non défini, la recette est posée telle quelle. `keepFree` :
  * cases laissées libres en plus (zones d'escalier et leurs abords, voir `RoomPlacer`). Un élément `stacks` d'une
  * grande salle (petit côté ≥ `STACKS_MIN_SIDE`) pose ses rayonnages jusqu'à la densité, sans tirer de nombre
- * (`RoomPlacer.placeStacks`) ; un élément `unlessStacks` est alors omis.
+ * (`RoomPlacer.placeStacks`) ; un élément `unlessStacks` est alors omis, et le cartouche du numéro peut quitter le
+ * centre pour une allée près d'un angle : `labels` reçoit alors son rectangle, à dessiner à la place de
+ * `labelRect` et à laisser libre par la suite du décor.
  */
 export function placeDecor(
   level: Level,
@@ -972,6 +1052,7 @@ export function placeDecor(
   partial?: ReadonlySet<string>,
   state?: StateId,
   keepFree?: ReadonlySet<string>,
+  labels?: Map<number, Rect>,
 ): PlacedProp[] {
   const decor = new Rng(seed).fork('decor');
   let owners: Map<string, number> | null = null;
@@ -984,6 +1065,7 @@ export function placeDecor(
     const rng = decor.fork(`room-${room.id}`);
     const placer = new RoomPlacer(level, room, rng, partial, owners, pillarRooms.includes(room.id), water, undefined, keepFree);
     placer.ruined = state === 'ruined';
+    placer.moveLabel = true;
     const dense = () => placer.covered >= DECOR_DENSITY * placer.freeCount;
     // très grandes salles : facteur de taille ; k = 1 sous 80 cases libres, sans aucun tirage de plus
     const k = Math.max(1, Math.floor(placer.freeCount / CELLS_PER_FACTOR));
@@ -1013,6 +1095,7 @@ export function placeDecor(
       placeItem(placer, item, 1, () => true);
     }
     out.push(...placer.out);
+    if (placer.label) labels?.set(room.id, placer.label);
   }
   return out;
 }

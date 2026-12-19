@@ -10,7 +10,7 @@ import { STATE_IDS, THEME_IDS, type StateId, type ThemeId } from '../src/decor/i
 import { labelCells } from '../src/decor/label';
 import { floorOwners, openingsOf } from '../src/decor/openings';
 import { floodLevels, type FloodLevels } from '../src/decor/flood';
-import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, RoomPlacer, STACKS_DENSITY, STACKS_MIN_SIDE, stateRecipe, type PlacedProp } from '../src/decor/place';
+import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, RoomPlacer, STACKS_DENSITY, STACKS_MIN_SIDE, stateRecipe, touchedCells, type PlacedProp } from '../src/decor/place';
 import { applyStateEffects, KEEP_RATE } from '../src/decor/stateEffects';
 import { PROP_TAG } from '../src/decor/tags';
 import { getTheme } from '../src/decor/themes';
@@ -247,7 +247,7 @@ test('balayage 30 seeds × 11 thèmes et sans thème × 5 états : densité, ouv
       const functions = theme ? assignFunctions(level, theme, seed) : new Map<number, string>();
       const water = theme ? waterCells(level, theme, functions, seed) : new Set<string>();
       for (const state of STATE_IDS) {
-        const { props } = layout(level, seed, themeId, state);
+        const { props, labels: moved } = layout(level, seed, themeId, state);
         const seen = new Set<string>();
         for (const p of props) {
           for (const c of cellsOf(p)) {
@@ -261,7 +261,9 @@ test('balayage 30 seeds × 11 thèmes et sans thème × 5 états : densité, ouv
           const where = `${seed} ${themeId} ${state} salle ${room.id}`;
           const cells = shapeCells(room.shape);
           const openings = openingsOf(room, owners);
-          const label = labelCells(room, 0);
+          // numéro déplacé par les travées d'une grande bibliothèque : ses cases (sans marge) restent libres
+          const movedLabel = moved.get(room.id);
+          const label = movedLabel ? new Set(touchedCells(movedLabel).map(pointKey)) : labelCells(room, 0);
           const nearOpening = new Set<string>();
           for (const o of openings) {
             nearOpening.add(pointKey(o));
