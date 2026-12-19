@@ -2,12 +2,12 @@ import { describe, expect, test } from 'vitest';
 import { pointKey, type Point } from '../src/core/geometry';
 import type { GenerationParams, Level } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
-import { shapeCells } from '../src/core/shapes';
+import { shapeBounds, shapeCells } from '../src/core/shapes';
 import { generate } from '../src/gen/generate';
 import { assignFunctions } from '../src/decor/assign';
 import { THEME_IDS, type ThemeId } from '../src/decor/ids';
 import { floorOwners, openingsOf, roomOpenings } from '../src/decor/openings';
-import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, RoomPlacer, type PlacedProp } from '../src/decor/place';
+import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, RoomPlacer, STACKS_DENSITY, STACKS_MIN_SIDE, type PlacedProp } from '../src/decor/place';
 import { Rng } from '../src/core/rng';
 import type { PropId, RecipeItem, RoomFunction, Theme } from '../src/decor/types';
 import { getTheme } from '../src/decor/themes';
@@ -220,7 +220,10 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
       const nonFill = mine.filter((p) => !fillProps.has(p.prop));
       const cover = nonFill.reduce((s, p) => s + p.w * p.h, 0);
       const maxFoot = Math.max(0, ...nonFill.map((p) => p.w * p.h));
-      expect(cover, `plan ${i}, salle ${room.id} : densité`).toBeLessThanOrEqual(DECOR_DENSITY * free + maxFoot);
+      // grande bibliothèque (règle `stacks`) : les rayonnages vont jusqu'à STACKS_DENSITY
+      const b = shapeBounds(room.shape);
+      const stacked = fnItems.some((r) => r.rule === 'stacks') && Math.min(b.w, b.h) >= STACKS_MIN_SIDE;
+      expect(cover, `plan ${i}, salle ${room.id} : densité`).toBeLessThanOrEqual((stacked ? STACKS_DENSITY : DECOR_DENSITY) * free + maxFoot);
     }
   }
   expect(relaxedRooms, 'salles repliées couvertes').toBeGreaterThan(20);

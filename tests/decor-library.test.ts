@@ -5,7 +5,8 @@ import { normalizeParams } from '../src/core/params';
 import { shapeBounds, shapeCells } from '../src/core/shapes';
 import { generate } from '../src/gen/generate';
 import { floorOwners, openingsOf } from '../src/decor/openings';
-import { placeDecor, stateRecipe, STACKS_MIN_SIDE, type PlacedProp } from '../src/decor/place';
+import { placeDecor, RoomPlacer, stateRecipe, STACKS_DENSITY, STACKS_MIN_SIDE, type PlacedProp } from '../src/decor/place';
+import { Rng } from '../src/core/rng';
 import { getTheme } from '../src/decor/themes';
 import type { ThemeId } from '../src/decor/ids';
 import { buildGeometry } from '../src/render/geometry';
@@ -65,26 +66,33 @@ function variantOf(props: readonly PlacedProp[], rect: Rect): 'reading' | 'stack
 }
 
 /**
- * Bloc régulier : les rayonnages du milieu, groupés par rangée (ligne commune en travers de la rangée), ont tous la
- * même étendue le long de leur rangée (même longueur, bouts alignés), sans trou.
+ * Bloc régulier : les rayonnages du milieu, groupés par sens (le long de x ou de y) puis par ligne, ont dans chaque sens
+ * la même étendue le long de leur ligne (même longueur, bouts alignés), sans trou ; les lignes forment des rangées
+ * simples ou doubles (deux lignes dos à dos), séparées par une allée d'une case au moins.
  */
 function expectRegularBlock(props: readonly PlacedProp[], rect: Rect, s: string): void {
   const inner = props.filter((p) => isShelf(p) && !touchesWall(p, inRect(rect)));
-  const rows = new Map<number, PlacedProp[]>();
-  for (const p of inner) {
-    const alongX = p.w === 2;
-    const line = alongX ? p.y : p.x;
-    rows.set(line, [...(rows.get(line) ?? []), p]);
+  for (const alongX of [true, false]) {
+    const rows = new Map<number, PlacedProp[]>();
+    for (const p of inner.filter((q) => (q.w === 2) === alongX)) {
+      const line = alongX ? p.y : p.x;
+      rows.set(line, [...(rows.get(line) ?? []), p]);
+    }
+    const extents = [...rows.values()].map((row) => {
+      const lo = Math.min(...row.map((p) => (alongX ? p.x : p.y)));
+      const hi = Math.max(...row.map((p) => (alongX ? p.x + p.w : p.y + p.h)));
+      expect(row.length * 2, `${s} : rangée trouée`).toBe(hi - lo);
+      return `${lo}-${hi}`;
+    });
+    // dans un sens, toutes les rangées ont la même étendue (de part et d'autre, ou aux deux bouts, de la table)
+    expect(new Set(extents).size, `${s} : étendues ${extents.join(' ')}`).toBeLessThanOrEqual(1);
+    const lines = [...rows.keys()].sort((a, b) => a - b);
+    let run = 1;
+    for (let i = 1; i < lines.length; i++) {
+      run = lines[i]! - lines[i - 1]! === 1 ? run + 1 : 1;
+      expect(run, `${s} : rangée de plus de deux lignes`).toBeLessThanOrEqual(2);
+    }
   }
-  const extents = [...rows.values()].map((row) => {
-    const alongX = row[0]!.w === 2;
-    const lo = Math.min(...row.map((p) => (alongX ? p.x : p.y)));
-    const hi = Math.max(...row.map((p) => (alongX ? p.x + p.w : p.y + p.h)));
-    // sans trou : la rangée est pleine de son début à sa fin
-    expect(row.length * 2, `${s} : rangée trouée`).toBe(hi - lo);
-    return `${lo}-${hi}`;
-  });
-  expect(new Set(extents).size, `${s} : étendues ${extents.join(' ')}`).toBeLessThanOrEqual(1);
 }
 
 /** Nombre de composantes (4-connexes, dans `pass`) qui contiennent au moins une ouverture. */
@@ -106,6 +114,21 @@ function openingComponents(openings: readonly Point[], pass: ReadonlySet<string>
     }
   }
   return n;
+}
+
+/** Cases de `pass` atteintes depuis les ouvertures. */
+function reachedFrom(openings: readonly Point[], pass: ReadonlySet<string>): Set<string> {
+  const seen = new Set<string>();
+  const stack = openings.filter((o) => pass.has(pointKey(o)));
+  for (const o of stack) seen.add(pointKey(o));
+  while (stack.length) {
+    const c = stack.pop()!;
+    for (const [dx, dy] of N4) {
+      const q = { x: c.x + dx, y: c.y + dy }, k = pointKey(q);
+      if (pass.has(k) && !seen.has(k)) { seen.add(k); stack.push(q); }
+    }
+  }
+  return seen;
 }
 
 const BIG: Rect = { x: 3, y: 3, w: 12, h: 8 };
@@ -151,9 +174,9 @@ describe('règle `stacks` des bibliothèques', () => {
       const inner = props.filter((p) => isShelf(p) && !touchesWall(p, inRect(BIG)));
       // parallèles au grand côté (horizontal) : empreinte 2×1 couchée
       for (const p of inner) expect([p.w, p.h], s).toEqual([2, 1]);
-      const rows = [...new Set(inner.map((p) => p.y))].sort((a, b) => a - b);
-      expect(rows.length, s).toBeGreaterThanOrEqual(2);
-      for (let i = 1; i < rows.length; i++) expect(rows[i]! - rows[i - 1]!, s).toBeGreaterThanOrEqual(2);
+      // au moins deux lignes de rayonnages (une rangée double, dos à dos, ou deux simples)
+      const lines = [...new Set(inner.map((p) => p.y))];
+      expect(lines.length, s).toBeGreaterThanOrEqual(2);
       // les rangées ne touchent aucun mur : la règle ne pose pas de rayonnage du milieu contre une paroi
       for (const p of inner) expect(p.y > BIG.y && p.y + p.h < BIG.y + BIG.h, s).toBe(true);
       expectRegularBlock(props, BIG, s);
@@ -209,6 +232,17 @@ describe('règle `stacks` des bibliothèques', () => {
       const pass = new Set(shapeCells(room.shape).map(pointKey));
       for (const p of props) for (const c of cellsOf(p)) pass.delete(pointKey(c));
       expect(openingComponents(openings, pass), `${i} ${theme}`).toBe(1);
+      // toute allée (case libre voisine d'un rayonnage du milieu ou d'une table) est atteinte depuis les portes
+      const reached = reachedFrom(openings, pass);
+      for (const p of props) {
+        if (p.prop !== 'table' && !(isShelf(p) && !touchesWall(p, inRect(rect)))) continue;
+        for (const c of cellsOf(p)) for (const [dx, dy] of N4) {
+          const k = pointKey({ x: c.x + dx, y: c.y + dy });
+          if (pass.has(k)) expect(reached.has(k), `${i} ${theme} : allée ${k} isolée`).toBe(true);
+        }
+      }
+      // pas de bougie dans les allées d'une grande bibliothèque
+      expect(props.some((p) => p.prop === 'candles'), `${i}`).toBe(false);
       expect(props.filter((p) => p.prop === 'table').length, `${i}`).toBeGreaterThanOrEqual(1);
     }
     expect(seen.reading, JSON.stringify(seen)).toBeGreaterThan(40);
@@ -261,6 +295,35 @@ describe('règle `stacks` des bibliothèques', () => {
       if (tables === 2) two++;
     }
     expect(two).toBeGreaterThan(0);
+  });
+
+  test('(e bis) très grande salle : rayonnages denses, sous STACKS_DENSITY', () => {
+    const level = roomWithWestDoor({ x: 2, y: 2, w: 18, h: 17 });
+    const room = level.rooms[0]!;
+    const free = new RoomPlacer(level, room, new Rng('k'), new Set(), floorOwners(level), false, new Set()).freeCount;
+    for (const s of SEEDS.slice(0, 20)) {
+      const covered = library(level, s).reduce((n, p) => n + p.w * p.h, 0);
+      // au moins 45 % des cases libres (allées d'une case, allée centrale du cartouche, bouts dégagés des tables)
+      expect(covered, s).toBeGreaterThanOrEqual(0.45 * free);
+      // le dernier objet posé peut dépasser la limite de son empreinte (une table : 3 cases)
+      expect(covered, s).toBeLessThanOrEqual(STACKS_DENSITY * free + 3);
+    }
+  });
+
+  test('(e ter) escalier dans une grande bibliothèque : cases laissées libres, bloc régulier', () => {
+    const rect = { x: 3, y: 3, w: 14, h: 10 };
+    const level = roomWithWestDoor(rect);
+    // zone d'escalier 2×3 et ses abords, dans un angle puis au milieu
+    for (const [sx, sy] of [[12, 4], [8, 6]] as const) {
+      const keepFree = new Set<string>();
+      for (let y = sy - 1; y <= sy + 3; y++) for (let x = sx - 1; x <= sx + 2; x++) keepFree.add(pointKey({ x, y }));
+      for (const s of SEEDS.slice(0, 12)) {
+        const props = placeDecor(level, getTheme('wizard'), new Map([[0, 'library']]), [], new Set(), s, undefined, undefined, keepFree);
+        expect(props.some(isShelf), s).toBe(true);
+        for (const p of props) for (const c of cellsOf(p)) expect(keepFree.has(pointKey(c)), `${s} ${p.prop} sur l'escalier`).toBe(false);
+        expectRegularBlock(props, rect, s);
+      }
+    }
   });
 
   test('(f) À l\'abandon et Occupé : aucun rayonnage hors mur', () => {

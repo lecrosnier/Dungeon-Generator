@@ -3,14 +3,14 @@ import { pointKey, type Point } from '../src/core/geometry';
 import type { GenerationParams, Level } from '../src/core/model';
 import { normalizeParams } from '../src/core/params';
 import { Rng } from '../src/core/rng';
-import { shapeCells } from '../src/core/shapes';
+import { shapeBounds, shapeCells } from '../src/core/shapes';
 import { generate } from '../src/gen/generate';
 import { assignFunctions } from '../src/decor/assign';
 import { STATE_IDS, THEME_IDS, type StateId, type ThemeId } from '../src/decor/ids';
 import { labelCells } from '../src/decor/label';
 import { floorOwners, openingsOf } from '../src/decor/openings';
 import { floodLevels, type FloodLevels } from '../src/decor/flood';
-import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, RoomPlacer, stateRecipe, type PlacedProp } from '../src/decor/place';
+import { DECOR_DENSITY, PROP_FOOTPRINT, placeDecor, RoomPlacer, STACKS_DENSITY, STACKS_MIN_SIDE, stateRecipe, type PlacedProp } from '../src/decor/place';
 import { applyStateEffects, KEEP_RATE } from '../src/decor/stateEffects';
 import { PROP_TAG } from '../src/decor/tags';
 import { getTheme } from '../src/decor/themes';
@@ -315,7 +315,10 @@ test('balayage 30 seeds × 11 thèmes et sans thème × 5 états : densité, ouv
           const counted = mine.filter((p) => !fillProps.has(baseOf(p.prop)) && p.prop !== 'rubble');
           const cover = counted.reduce((s, p) => s + p.w * p.h, 0);
           const maxFoot = Math.max(0, ...counted.map((p) => p.w * p.h));
-          expect(cover, `${where} : densité`).toBeLessThanOrEqual(DECOR_DENSITY * free + maxFoot);
+          // grande bibliothèque dont l'état garde la règle `stacks` : les rayonnages vont jusqu'à STACKS_DENSITY
+          const rb = shapeBounds(room.shape);
+          const stacked = fn !== undefined && stateRecipe(fn.recipe, state).some((r) => r.rule === 'stacks') && Math.min(rb.w, rb.h) >= STACKS_MIN_SIDE;
+          expect(cover, `${where} : densité`).toBeLessThanOrEqual((stacked ? STACKS_DENSITY : DECOR_DENSITY) * free + maxFoot);
           // aucune salle vide si elle a de la place
           if (fn && fn.recipe.length > 0 && mine.every((p) => p.prop === 'rubble')) {
             expect(anyFits(level, room.id, mine, state, themeId as ThemeId, seed), `${where} (${fn.id}) vide`).toBe(false);

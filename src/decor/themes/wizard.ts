@@ -12,7 +12,7 @@ export const wizard: Theme = {
     { id: 'library', place: [], repeat: true, recipe: [
       { prop: 'bookshelf', rule: 'stacks', count: [5, 10] },
       { prop: 'desk', rule: 'center', count: [1, 1], unlessStacks: true },
-      { prop: 'candles', rule: 'scatter', count: [1, 2] },
+      { prop: 'candles', rule: 'scatter', count: [1, 2], unlessStacks: true },
     ] },
     { id: 'laboratory', place: [], repeat: false, recipe: [
       { prop: 'table', rule: 'center', count: [1, 1] },

@@ -20,7 +20,10 @@ export interface RecipeItem {
   prop: PropId;
   rule: Rule;
   count: readonly [number, number] | 'fill';
-  /** Omis quand un élément `stacks` a posé ses travées (le bureau d'une petite bibliothèque : la table le remplace). */
+  /**
+   * Omis quand un élément `stacks` a posé ses travées : le bureau d'une petite bibliothèque (la table le remplace), les
+   * bougies (hors des allées).
+   */
   unlessStacks?: boolean;
 }
 

@@ -21,7 +21,7 @@ export const elven: Theme = {
     { id: 'library', place: [], repeat: false, recipe: [
       { prop: 'bookshelf', rule: 'stacks', count: [5, 10] },
       { prop: 'desk', rule: 'center', count: [1, 1], unlessStacks: true },
-      { prop: 'candles', rule: 'scatter', count: [1, 1] },
+      { prop: 'candles', rule: 'scatter', count: [1, 1], unlessStacks: true },
     ] },
     { id: 'baths', place: [], repeat: false, water: 'pool', recipe: [
       { prop: 'urn', rule: 'wall', count: [1, 3] },
