@@ -38,6 +38,10 @@ export const temple: Theme = {
       { prop: 'bookshelf', rule: 'stacks', count: [5, 10] },
       { prop: 'desk', rule: 'center', count: [1, 1], unlessStacks: true },
       { prop: 'candles', rule: 'scatter', count: [1, 2], unlessStacks: true },
+      { prop: 'lectern', rule: 'scatter', count: [2, 3], onlyStacks: true },
+      { prop: 'globe', rule: 'scatter', count: [0, 1], onlyStacks: true },
+      { prop: 'library-ladder', rule: 'scatter', count: [2, 3], onlyStacks: true },
+      { prop: 'book-pile', rule: 'scatter', count: [4, 5], onlyStacks: true },
     ] },
     { id: 'reliquary', place: [], repeat: false, recipe: [
       { prop: 'urn', rule: 'wall', count: [3, 5] },

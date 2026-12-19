@@ -846,6 +846,50 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.path(s.poly(turnedRect(0.28, 0.7, 0.2, 0.07, -0.6)), s.thin());
   }),
   // variantes cassées du mobilier (spec lieux et états §8), à l'empreinte de l'objet intact
+  // grandes bibliothèques (spec bibliothèques) : lutrin, échelle de bibliothèque, pile de livres, globe
+  lectern: draw((s) => {
+    // pied et patins, pupitre incliné (plus large devant), livre ouvert
+    s.line(s.poly([[0.5, 0.7], [0.5, 0.88]], false));
+    s.line(s.poly([[0.3, 0.9], [0.7, 0.9]], false));
+    s.path(s.poly([[0.2, 0.16], [0.8, 0.16], [0.88, 0.72], [0.12, 0.72]]));
+    s.path(s.rectD(0.27, 0.28, 0.46, 0.34), s.thin());
+    s.line(s.poly([[0.5, 0.28], [0.5, 0.62]], false), true);
+    for (const v of [0.38, 0.46, 0.54]) {
+      s.line(s.poly([[0.32, v], [0.45, v]], false), true);
+      s.line(s.poly([[0.55, v], [0.68, v]], false), true);
+    }
+  }),
+  'library-ladder': draw((s) => {
+    // montants appuyés au rayonnage (v = 0), plus écartés au pied ; barreaux ; patins
+    const rail = (t: number): [Pt, Pt] => [[0.34 - 0.1 * t, 0.06 + 0.84 * t], [0.66 + 0.1 * t, 0.06 + 0.84 * t]];
+    s.path(s.poly([rail(0)[0], rail(1)[0]], false), `fill="none" stroke-width="${f(s.sw * 1.3)}"`);
+    s.path(s.poly([rail(0)[1], rail(1)[1]], false), `fill="none" stroke-width="${f(s.sw * 1.3)}"`);
+    for (const t of [0.14, 0.32, 0.5, 0.68, 0.86]) s.line(s.poly(rail(t), false), true);
+    s.dot(0.24, 0.9, 0.045);
+    s.dot(0.76, 0.9, 0.045);
+  }),
+  'book-pile': draw((s) => {
+    // trois livres empilés, un peu de travers, du plus grand au plus petit ; dos foncé, tranche des pages
+    const books: [number, number, number, number, number][] = [
+      [0.5, 0.52, 0.7, 0.5, 0.12], [0.5, 0.5, 0.58, 0.42, -0.2], [0.51, 0.49, 0.46, 0.32, 0.38],
+    ];
+    for (const [cu, cv, w, h, a] of books) {
+      const r = turnedRect(cu, cv, w, h, a);
+      s.path(s.poly(r));
+      // dos du livre : bande foncée le long d'un grand côté
+      const spine = turnedRect(cu + Math.sin(a) * (h / 2 - 0.05), cv - Math.cos(a) * (h / 2 - 0.05), w, 0.1, a);
+      s.path(s.poly(spine), `fill="${s.ink}" fill-opacity="0.45" ${s.thin()}`);
+    }
+  }),
+  globe: draw((s) => {
+    // cercle d'horizon (anneau de bois), sphère, terres en aplat, un méridien
+    s.circle(0.5, 0.5, 0.42, `fill="none" ${s.thin()}`);
+    s.circle(0.5, 0.5, 0.31);
+    s.tone(s.blobD([[0.32, 0.36], [0.46, 0.27], [0.56, 0.38], [0.48, 0.5], [0.34, 0.5]]), 0.4);
+    s.tone(s.blobD([[0.56, 0.56], [0.7, 0.5], [0.74, 0.64], [0.62, 0.74], [0.54, 0.68]]), 0.4);
+    s.ellipse(0.5, 0.5, 0.13, 0.31, `fill="none" ${s.thin()}`);
+    for (const a of [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4]) s.dot(...polar(0.5, 0.5, 0.42, a), 0.035);
+  }),
   'bed-broken': draw((s) => {
     // cadre effondré d'un côté, couverture glissée, planche détachée
     s.path(s.poly([[0.12, 0.1], [0.88, 0.1], [0.88, 1.2], [0.7, 1.36], [0.74, 1.9], [0.12, 1.9]]));

@@ -13,6 +13,10 @@ export const wizard: Theme = {
       { prop: 'bookshelf', rule: 'stacks', count: [5, 10] },
       { prop: 'desk', rule: 'center', count: [1, 1], unlessStacks: true },
       { prop: 'candles', rule: 'scatter', count: [1, 2], unlessStacks: true },
+      { prop: 'lectern', rule: 'scatter', count: [1, 2], onlyStacks: true },
+      { prop: 'globe', rule: 'scatter', count: [1, 1], onlyStacks: true },
+      { prop: 'library-ladder', rule: 'scatter', count: [2, 4], onlyStacks: true },
+      { prop: 'book-pile', rule: 'scatter', count: [4, 6], onlyStacks: true },
     ] },
     { id: 'laboratory', place: [], repeat: false, recipe: [
       { prop: 'table', rule: 'center', count: [1, 1] },

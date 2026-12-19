@@ -58,6 +58,44 @@ function backToWall(p: PlacedProp, inRoom: (x: number, y: number) => boolean): b
 const inRect = (r: Rect) => (x: number, y: number) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 const centerOf = (p: Rect) => ({ x: p.x + p.w / 2, y: p.y + p.h / 2 });
 const isShelf = (p: PlacedProp) => p.prop === 'bookshelf';
+/** Objets d'appoint des grandes bibliothèques. */
+const NOOKS = ['lectern', 'library-ladder', 'book-pile', 'globe'];
+const isNook = (p: PlacedProp) => NOOKS.includes(p.prop);
+
+/**
+ * Objets d'appoint qui ne coupent rien : chacun laisse ses voisines praticables reliées autour de lui (huit voisines
+ * parcourues dans l'ordre), ne touche aucun autre objet d'appoint par un côté, et chaque objet voisin garde un accès.
+ */
+function expectNooksClear(props: readonly PlacedProp[], inRoom: (x: number, y: number) => boolean, s: string): void {
+  const taken = new Map<string, PlacedProp>();
+  for (const p of props) for (const c of cellsOf(p)) taken.set(pointKey(c), p);
+  const open = (x: number, y: number) => inRoom(x, y) && !taken.has(pointKey({ x, y }));
+  const ring = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]] as const;
+  for (const p of props.filter(isNook)) {
+    const o = ring.map(([dx, dy]) => open(p.x + dx, p.y + dy));
+    // suites de voisines praticables qui contiennent une voisine par un côté
+    let runs = 0;
+    const start = o.indexOf(false);
+    if (start >= 0) {
+      let inRun = false, side = false;
+      for (let i = 1; i <= 8; i++) {
+        const j = (start + i) % 8;
+        if (o[j]) { inRun = true; side ||= j % 2 === 0; continue; }
+        if (inRun && side) runs++;
+        inRun = false; side = false;
+      }
+    }
+    expect(runs, `${s} ${p.prop} en ${p.x},${p.y} coupe un passage`).toBeLessThanOrEqual(1);
+    for (const [dx, dy] of N4) {
+      const q = taken.get(pointKey({ x: p.x + dx, y: p.y + dy }));
+      if (!q) continue;
+      expect(isNook(q) && q.prop !== 'book-pile' && p.prop !== 'book-pile' ? q : null, `${s} ${p.prop} contre ${q.prop}`).toBeNull();
+      // l'objet voisin garde au moins une case praticable autour de lui
+      const access = cellsOf(q).some((c) => N4.some(([ex, ey]) => open(c.x + ex, c.y + ey)));
+      expect(access, `${s} ${q.prop} en ${q.x},${q.y} sans accès`).toBe(true);
+    }
+  }
+}
 
 /**
  * Variante d'une grande bibliothèque, d'après les rayonnages du milieu (qui ne touchent aucune paroi) : rangées
@@ -221,6 +259,7 @@ describe('règle `stacks` des bibliothèques', () => {
 
   test('(d) 200 grandes bibliothèques : les deux variantes, ouvertures reliées', () => {
     const seen = { reading: 0, stacks: 0 };
+    let nooks = 0;
     for (let i = 0; i < 200; i++) {
       const w = 6 + (i % 9), h = 6 + ((i * 7) % 8);
       const rect = { x: 3, y: 3, w, h };
@@ -248,12 +287,15 @@ describe('règle `stacks` des bibliothèques', () => {
           if (pass.has(k)) expect(reached.has(k), `${i} ${theme} : allée ${k} isolée`).toBe(true);
         }
       }
-      // pas de bougie dans les allées d'une grande bibliothèque
+      // pas de bougie dans les allées d'une grande bibliothèque ; des objets d'appoint qui ne coupent rien
       expect(props.some((p) => p.prop === 'candles'), `${i}`).toBe(false);
+      expectNooksClear(props, inRect(rect), `${i} ${theme}`);
+      nooks += props.filter(isNook).length;
       expect(props.filter((p) => p.prop === 'table').length, `${i}`).toBeGreaterThanOrEqual(1);
     }
     expect(seen.reading, JSON.stringify(seen)).toBeGreaterThan(40);
     expect(seen.stacks, JSON.stringify(seen)).toBeGreaterThan(40);
+    expect(nooks).toBeGreaterThan(400);
   });
 
   test('(d bis) salles à forme, piliers et plans générés : ouvertures reliées, aucun chevauchement', () => {
@@ -308,13 +350,17 @@ describe('règle `stacks` des bibliothèques', () => {
     const level = roomWithWestDoor({ x: 2, y: 2, w: 18, h: 17 });
     const room = level.rooms[0]!;
     const free = new RoomPlacer(level, room, new Rng('k'), new Set(), floorOwners(level), false, new Set()).freeCount;
+    let total = 0;
     for (const s of SEEDS.slice(0, 20)) {
       const covered = library(level, s).reduce((n, p) => n + p.w * p.h, 0);
-      // au moins 50 % des cases libres (allées d'une case, bouts dégagés des tables)
-      expect(covered, s).toBeGreaterThanOrEqual(0.5 * free);
+      total += covered;
+      // au moins 59 % des cases libres dans chaque salle, 60 % en moyenne : rayonnages, tables et objets d'appoint (la
+      // porte au milieu du mur ouest impose une allée à sa ligne, d'où deux bandes de deux cases en travées)
+      expect(covered, s).toBeGreaterThanOrEqual(0.59 * free);
       // le dernier objet posé peut dépasser la limite de son empreinte (une table : 3 cases)
       expect(covered, s).toBeLessThanOrEqual(STACKS_DENSITY * free + 3);
     }
+    expect(total / 20).toBeGreaterThanOrEqual(0.6 * free);
   });
 
   test('(i) travées : rangées d\'un bout à l\'autre (une allée au bout sans table), rayonnages le long des deux murs longs', () => {
@@ -500,6 +546,98 @@ describe('règle `stacks` des bibliothèques', () => {
     expect(moved).toBeGreaterThan(20);
     expect(kept).toBeGreaterThan(1000);
   }, 60_000);
+
+  test('(j) objets d\'appoint : seulement dans les grandes bibliothèques, petites bibliothèques inchangées', () => {
+    // recettes : les quatre objets dans les trois bibliothèques, et nulle part ailleurs
+    for (const id of LIBRARY_THEMES) {
+      const lib = getTheme(id).functions.find((f) => f.id === 'library')!;
+      for (const prop of NOOKS) expect(lib.recipe.find((r) => r.prop === prop)?.onlyStacks, `${id} ${prop}`).toBe(true);
+    }
+    for (const id of THEME_IDS) {
+      for (const f of getTheme(id).functions) {
+        if (f.id === 'library') continue;
+        expect(f.recipe.some((r) => NOOKS.includes(r.prop)), `${id} ${f.id}`).toBe(false);
+      }
+    }
+    // petite bibliothèque : la même pose que sans ces objets, octet pour octet (aucun tirage de plus)
+    for (const theme of LIBRARY_THEMES) {
+      const base = getTheme(theme);
+      const without: Theme = {
+        ...base,
+        functions: base.functions.map((f) => (f.id !== 'library' ? f : { ...f, recipe: f.recipe.filter((r) => !r.onlyStacks) })),
+      };
+      for (const rect of [{ x: 3, y: 3, w: 12, h: 5 }, { x: 3, y: 3, w: 5, h: 9 }]) {
+        const level = roomWithWestDoor(rect);
+        const fns = new Map([[0, 'library']]);
+        for (const s of SEEDS.slice(0, 10)) {
+          for (const state of [undefined, 'ruined', 'occupied'] as const) {
+            const props = placeDecor(level, base, fns, [], new Set(), s, undefined, state);
+            expect(props, `${theme} ${s} ${state}`).toEqual(placeDecor(level, without, fns, [], new Set(), s, undefined, state));
+            expect(props.some(isNook), s).toBe(false);
+          }
+        }
+      }
+    }
+    // grande bibliothèque : des objets d'appoint, sauf Occupé (rayonnages contre les murs)
+    let found = 0;
+    for (const s of SEEDS.slice(0, 10)) {
+      found += library(big, s).filter(isNook).length;
+      expect(library(big, s, 'wizard', 'occupied').some(isNook), s).toBe(false);
+    }
+    expect(found).toBeGreaterThan(30);
+  });
+
+  test('(j bis) objets d\'appoint : à leur place, et à l\'abandon échelles tombées et livres jetés', () => {
+    const rect = { x: 2, y: 2, w: 18, h: 17 };
+    const level = roomWithWestDoor(rect);
+    const inside = inRect(rect);
+    const kinds = new Set<string>();
+    let ladders = 0, againstEnd = 0, lecterns = 0, byTable = 0;
+    for (const s of SEEDS.slice(0, 20)) {
+      const props = library(level, s);
+      expectNooksClear(props, inside, s);
+      const at = new Map<string, PlacedProp>();
+      for (const p of props) for (const c of cellsOf(p)) at.set(pointKey(c), p);
+      for (const p of props.filter(isNook)) {
+        kinds.add(p.prop);
+        expect(p.tilt, s).toBeUndefined();
+        if (p.prop === 'library-ladder') {
+          ladders++;
+          // dos au bout d'un rayonnage ou à un mur
+          const [dx, dy] = ({ 0: [0, -1], 90: [1, 0], 180: [0, 1], 270: [-1, 0] } as const)[p.rot];
+          const back = at.get(pointKey({ x: p.x + dx, y: p.y + dy }));
+          const wall = !inside(p.x + dx, p.y + dy);
+          expect(wall || (back !== undefined && isShelf(back)), `${s} échelle en ${p.x},${p.y}`).toBe(true);
+          if (back && (dx !== 0 ? back.w > back.h : back.h > back.w)) againstEnd++;
+        }
+        if (p.prop === 'lectern') {
+          lecterns++;
+          if (props.some((t) => t.prop === 'table' && Math.max(t.x - p.x, p.x - (t.x + t.w - 1), t.y - p.y, p.y - (t.y + t.h - 1)) === 1)) byTable++;
+        }
+      }
+    }
+    expect([...kinds].sort()).toEqual([...NOOKS].sort());
+    expect(againstEnd / ladders).toBeGreaterThan(0.1);
+    expect(byTable).toBeGreaterThanOrEqual(20);
+    expect(lecterns).toBeGreaterThan(byTable);
+    // À l'abandon : toutes les échelles tombées (50 à 80°), deux fois plus de livres, portes reliées
+    let piles = 0, ruinedPiles = 0;
+    for (const s of SEEDS.slice(0, 20)) {
+      piles += library(level, s).filter((p) => p.prop === 'book-pile').length;
+      const props = library(level, s, 'wizard', 'ruined');
+      expect(library(level, s, 'wizard', 'ruined'), s).toEqual(props);
+      ruinedPiles += props.filter((p) => p.prop === 'book-pile').length;
+      for (const p of props.filter((q) => q.prop === 'library-ladder')) {
+        expect(Math.abs(p.tilt ?? 0), s).toBeGreaterThanOrEqual(50);
+        expect(Math.abs(p.tilt ?? 0), s).toBeLessThanOrEqual(80);
+      }
+      const room = level.rooms[0]!;
+      const pass = new Set(shapeCells(room.shape).map(pointKey));
+      for (const p of props) for (const c of cellsOf(p)) pass.delete(pointKey(c));
+      expect(openingComponents(openingsOf(room, floorOwners(level)), pass), s).toBe(1);
+    }
+    expect(ruinedPiles).toBeGreaterThan(piles);
+  });
 
   test('(g) même seed, même disposition', () => {
     for (const s of SEEDS.slice(0, 10)) expect(library(big, s)).toEqual(library(big, s));

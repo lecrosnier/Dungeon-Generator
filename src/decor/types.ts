@@ -25,6 +25,12 @@ export interface RecipeItem {
    * bougies (hors des allées).
    */
   unlessStacks?: boolean;
+  /**
+   * Posé seulement quand un élément `stacks` a posé ses travées (lutrins, échelles, piles de livres, globes d'une grande
+   * bibliothèque), dans les places libres qui ne coupent aucune allée (`RoomPlacer.placeNooks`) ; sinon omis, sans
+   * aucun tirage.
+   */
+  onlyStacks?: boolean;
 }
 
 export type WaterItem = 'pool' | 'flood';

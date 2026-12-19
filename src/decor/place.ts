@@ -135,6 +135,11 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   'shelf-broken': { w: 2, h: 1 },
   'tool-rack-broken': { w: 2, h: 1 },
   'weapon-rack-broken': { w: 2, h: 1 },
+  // grandes bibliothèques (spec bibliothèques) : lutrin, échelle de bibliothèque, pile de livres, globe
+  lectern: { w: 1, h: 1 },
+  'library-ladder': { w: 1, h: 1 },
+  'book-pile': { w: 1, h: 1 },
+  globe: { w: 1, h: 1 },
 };
 
 /**
@@ -167,11 +172,19 @@ const STACKS_RUIN_TILT = 0.8;
 const STACKS_RUIN_BROKEN = 0.25;
 /** Inclinaison des rayonnages penchés d'une bibliothèque à l'abandon (degrés, en valeur absolue). */
 const STACKS_TILT = [10, 35] as const;
+/** À l'abandon : inclinaison d'une échelle de bibliothèque tombée (degrés, en valeur absolue). */
+const NOOK_LADDER_TILT = [50, 80] as const;
+/** À l'abandon : part des piles de livres jetées n'importe où (sinon posées comme en activité). */
+const NOOK_SCATTERED = 0.7;
 /** Deux tables de travail : très grande salle dont le grand côté a au moins ce nombre de cases. */
 const STACKS_TWO_TABLES = 14;
 /** Variantes d'une grande bibliothèque : travées (table à un bout) ou salle de lecture (table au centre). */
 export type StacksVariant = 'aisles' | 'reading';
 
+/** Objets d'appoint d'une grande bibliothèque (`placeNooks`). */
+const NOOK_PROPS: ReadonlySet<PropId> = new Set(['lectern', 'library-ladder', 'book-pile', 'globe']);
+/** Objets d'appoint multipliés dans une très grande salle (la moitié du facteur de taille) ; le globe non. */
+const NOOK_FILLERS: ReadonlySet<PropId> = new Set(['lectern', 'library-ladder', 'book-pile']);
 /** Seuls la grille d'égout et les débris flottants (Inondé) se posent dans l'eau. */
 const WATER_PROPS: ReadonlySet<PropId> = new Set(['grate', 'flotsam']);
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
@@ -931,6 +944,134 @@ export class RoomPlacer {
   }
 
   /**
+   * Objets d'appoint d'une grande bibliothèque (éléments `onlyStacks`, après les travées) : jusqu'à `n` exemplaires 1×1,
+   * chacun dans une case libre qui ne coupe rien : ni passage (ses voisines praticables restent reliées autour d'elle),
+   * ni seul accès d'un rayonnage, d'une table ou d'un objet voisin, ni contre un autre objet d'appoint (sauf une pile de
+   * livres, par un coin), et toutes les allées restent atteintes depuis les ouvertures. Places préférées : le lutrin au
+   * bout d'une table (à défaut à côté d'elle, puis au bout d'une rangée) ; l'échelle contre le bout d'un rayonnage,
+   * sinon contre un mur, dos à lui ; la pile de livres contre un rayonnage ou une table ; le globe là où le sol est le
+   * plus dégagé ; à préférence égale, ordre tiré. À l'abandon, une échelle est tombée (`tilt` de 50 à 80°) et les piles
+   * de livres sont deux fois plus nombreuses, la plupart jetées n'importe où (seul le passage entre les ouvertures est
+   * gardé). Renvoie le nombre d'objets posés.
+   */
+  placeNooks(prop: PropId, n: number, allowed: () => boolean): number {
+    const open = (x: number, y: number) => { const k = `${x},${y}`; return this.full.has(k) && this.pass.has(k); };
+    const occ = (x: number, y: number) => this.occupied.has(`${x},${y}`);
+    const propAt = new Map<string, PlacedProp>();
+    for (const p of this.out) for (const c of rectCellsOf(p)) propAt.set(pointKey(c), p);
+    /** Le pas de côté `(dx, dy)` depuis `c` mène-t-il au bout (côté court) d'un rayonnage ? */
+    const shelfEnd = (c: Point, dx: number, dy: number): boolean => {
+      const p = propAt.get(`${c.x + dx},${c.y + dy}`);
+      return p !== undefined && /^bookshelf/.test(p.prop) && (dx !== 0 ? p.w > p.h : p.h > p.w);
+    };
+    const near = (c: Point, r: Rect) => Math.max(r.x - c.x, c.x - (r.x + r.w - 1), r.y - c.y, c.y - (r.y + r.h - 1), 0);
+    const tables = this.out.filter((p) => p.prop === STACKS_TABLE || p.prop === `${STACKS_TABLE}-broken`);
+    const extras = (): PlacedProp[] => this.out.filter((p) => NOOK_PROPS.has(p.prop));
+    /** La case `c` est-elle le seul accès d'un objet voisin (aucune autre case praticable ne le borde) ? */
+    const soleAccess = (c: Point): boolean => N4.some(([dx, dy]) => {
+      const q = { x: c.x + dx, y: c.y + dy };
+      if (!occ(q.x, q.y)) return false;
+      const cells = rectCellsOf(propAt.get(pointKey(q)) ?? { x: q.x, y: q.y, w: 1, h: 1 });
+      const mine = new Set(cells.map(pointKey));
+      return !cells.some((r) => N4.some(([ex, ey]) => {
+        const t = { x: r.x + ex, y: r.y + ey };
+        return !mine.has(pointKey(t)) && (t.x !== c.x || t.y !== c.y) && open(t.x, t.y);
+      }));
+    });
+    /**
+     * Les cases praticables autour de `c` restent-elles reliées entre elles sans passer par `c` ? Parcours des huit
+     * voisines dans l'ordre : les voisines par un côté doivent tomber dans une seule suite de cases praticables.
+     */
+    const RING = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]] as const;
+    const simple = (c: Point): boolean => {
+      const o = RING.map(([dx, dy]) => open(c.x + dx, c.y + dy));
+      const start = o.indexOf(false);
+      if (start < 0) return true;
+      let runs = 0, inRun = false, side = false;
+      for (let i = 1; i <= 8; i++) {
+        const j = (start + i) % 8;
+        if (o[j]) { inRun = true; if (j % 2 === 0) side = true; continue; }
+        if (inRun && side) runs++;
+        inRun = false;
+        side = false;
+      }
+      return runs <= 1;
+    };
+    const scattered = this.ruined && prop === 'book-pile';
+    let placed = 0;
+    // à l'abandon, deux fois plus de livres, jetés au sol
+    for (let k = 0; k < (scattered ? 2 * n : n) && allowed(); k++) {
+      const loose = scattered && this.rng.chance(NOOK_SCATTERED);
+      const before = this.reachable();
+      // allées : cases praticables voisines d'un objet, atteintes depuis les ouvertures
+      const aisles = [...before].filter((key) => {
+        const [x, y] = key.split(',').map(Number) as [number, number];
+        return N4.some(([dx, dy]) => occ(x + dx, y + dy));
+      });
+      const list: { c: Point; score: number; rot: Rot }[] = [];
+      for (const c of this.rng.shuffle(this.cells)) {
+        const key = pointKey(c);
+        if (!this.free.has(key) || occ(c.x, c.y) || !before.has(key)) continue;
+        if (!loose) {
+          if (!simple(c)) continue;
+          if (soleAccess(c)) continue;
+        }
+        // dos à l'objet ou au mur voisin le plus parlant
+        const sides = (['n', 'e', 's', 'w'] as const).map((side) => {
+          const [dx, dy] = SIDE_VEC[side];
+          const end = shelfEnd(c, dx, dy);
+          const shelf = /^bookshelf/.test(propAt.get(`${c.x + dx},${c.y + dy}`)?.prop ?? '');
+          return { side, rank: end ? 0 : shelf ? 1 : this.isWall(c.x + dx, c.y + dy) ? 2 : occ(c.x + dx, c.y + dy) ? 3 : 4 };
+        }).sort((a, b) => a.rank - b.rank);
+        const back = prop === 'library-ladder' ? sides.find((q) => q.rank !== 1) ?? sides[0]! : sides[0]!;
+        let score: number;
+        switch (prop) {
+          case 'lectern': {
+            // au bout d'une table (dans l'axe), sinon à côté, sinon au bout d'une rangée
+            const t = tables.find((r) => near(c, r) === 1);
+            const inLine = t !== undefined && (t.w > t.h ? c.y >= t.y && c.y < t.y + t.h : c.x >= t.x && c.x < t.x + t.w);
+            score = inLine ? 0 : t ? 2 : back.rank === 0 ? 3 : 5;
+            break;
+          }
+          case 'library-ladder': score = back.rank; break;
+          case 'book-pile': score = back.rank <= 1 || tables.some((t) => near(c, t) === 1) ? 0 : 2; break;
+          default: {
+            let openN = 0;
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (open(c.x + dx, c.y + dy)) openN++;
+            score = 9 - openN;
+          }
+        }
+        // échelle : contre le bout d'un rayonnage ou contre un mur
+        if (prop === 'library-ladder' && back.rank !== 0 && back.rank !== 2) continue;
+        // jamais contre un autre objet d'appoint (une pile de livres peut en toucher un par un coin)
+        const touches = (p: Rect) => N4.some(([dx, dy]) => near({ x: c.x + dx, y: c.y + dy }, p) === 0);
+        if (!loose && extras().some((p) => near(c, p) === 1 && (prop !== 'book-pile' || touches(p)))) continue;
+        const rot = back.rank <= 3 ? SIDE_ROT[back.side] : this.rng.pick([0, 90, 180, 270] as const);
+        list.push({ c, score: loose ? 0 : score, rot });
+      }
+      list.sort((a, b) => a.score - b.score);
+      let ok = false;
+      for (const { c, rot } of list) {
+        if (!this.tryPlace(prop, { x: c.x, y: c.y, w: 1, h: 1, rot })) continue;
+        const now = this.reachable();
+        // les objets d'appoint voisins (par un coin) ne coupent toujours aucun passage
+        const cut = !loose && extras().some((p) => p !== this.out[this.out.length - 1] && near(c, p) === 1 && !simple(p));
+        if (cut || (!loose && !aisles.every((key) => key === pointKey(c) || now.has(key)))) { this.undo(1); continue; }
+        const p = this.out[this.out.length - 1]!;
+        if (this.ruined && prop === 'library-ladder') {
+          p.tilt = Math.round(NOOK_LADDER_TILT[0] + this.rng.next() * (NOOK_LADDER_TILT[1] - NOOK_LADDER_TILT[0])) * (this.rng.chance(0.5) ? 1 : -1);
+        }
+        propAt.set(pointKey(c), p);
+        ok = true;
+        break;
+      }
+      if (!ok) break;
+      placed++;
+    }
+    return placed;
+  }
+
+  /**
    * Place du cartouche déplacé d'une grande bibliothèque : une ou deux cases côte à côte (selon sa largeur) libres et
    * non prises, chacune entourée de cases de la salle (dans une allée, jamais contre une paroi), au plus près d'un
    * angle de l'emprise ; null sans place.
@@ -1023,6 +1164,10 @@ const mod = (a: number, m: number): number => ((a % m) + m) % m;
  */
 export function placeItem(placer: RoomPlacer, item: RecipeItem, n: number, allowed: () => boolean, spaced = false): void {
   if (item.unlessStacks && placer.stacked) return;
+  if (item.onlyStacks) {
+    if (placer.stacked) placer.placeNooks(item.prop, n, allowed);
+    return;
+  }
   if (item.rule === 'stacks' && placer.minSide >= STACKS_MIN_SIDE) {
     placer.placeStacks(item.prop, n, allowed);
     return;
@@ -1105,15 +1250,21 @@ export function placeDecor(
     const k = Math.max(1, Math.floor(placer.freeCount / CELLS_PER_FACTOR));
     const recipe = stateRecipe(fn.recipe, state);
     recipe.forEach((item, i) => {
+      // objets d'appoint d'une grande bibliothèque : rien, pas même un tirage, sans travées
+      if (item.onlyStacks && !placer.stacked) return;
       const fill = item.count === 'fill';
       // travées d'une grande bibliothèque : rayonnages posés jusqu'à la densité
       const stacks = item.rule === 'stacks' && placer.minSide >= STACKS_MIN_SIDE;
       const base = item.count === 'fill' || stacks ? Infinity : rng.int(item.count[0], item.count[1]);
       // l'unicité tient à l'objet central de la recette d'origine, pas à la règle de l'état : un télescope repoussé
       // contre les murs (Occupé) reste unique ; `stateRecipe` garde l'ordre des éléments
-      const factor = UNIQUE_CENTER.has(item.prop) && fn.recipe[i]!.rule === 'center' ? 1 : k;
+      // objets d'appoint : nombre tiré pour une grande salle, multiplié par la moitié du facteur de taille pour les
+      // lutrins, les échelles et les piles de livres ; jusqu'à `STACKS_DENSITY` comme les travées
+      const nook = NOOK_FILLERS.has(item.prop) ? Math.max(1, Math.floor(k / 2)) : 1;
+      const factor = UNIQUE_CENTER.has(item.prop) && fn.recipe[i]!.rule === 'center' ? 1 : item.onlyStacks ? nook : k;
       const n = base * factor;
-      const allowed = fill ? () => true : () => !dense();
+      const allowed = fill ? () => true
+        : item.onlyStacks ? () => placer.covered < STACKS_DENSITY * placer.freeCount : () => !dense();
       placer.countsCover = !fill;
       const before = placer.out.length;
       placeItem(placer, item, n, allowed, item.rule === 'center' && factor >= 2);

@@ -74,6 +74,11 @@ const BASE_TAG: Record<PropId, PropTag> = {
   flotsam: 'other',
   campfire: 'light',
   'fur-bedroll': 'furniture',
+  // grandes bibliothèques : lutrin, échelle et globe (renversés à l'abandon), piles de livres
+  lectern: 'furniture',
+  'library-ladder': 'furniture',
+  globe: 'furniture',
+  'book-pile': 'other',
 };
 
 /** Variantes cassées existantes : elles gardent l'étiquette de leur objet. */
