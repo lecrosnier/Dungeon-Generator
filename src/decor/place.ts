@@ -535,17 +535,20 @@ export class RoomPlacer {
    * allée d'une case entre deux rangées et tout autour du bloc (paroi, tables). Le bloc est cherché parmi toutes ses
    * positions et tailles : aucune rangée n'est coupée, le cartouche du numéro, les piliers, les escaliers et les abords
    * des ouvertures tombent dans une allée ou hors du bloc ; s'ils gênent, le bloc rétrécit. Deux variantes :
-   * - `aisles` (travées) : rangées parallèles au grand côté ; une allée centrale plus large (deux ou trois cases) peut
-   *   séparer le bloc en deux, pour y laisser le cartouche ; à un bord du bloc, une rangée simple, de même longueur,
-   *   quand une double n'y tient pas ; la table de travail, perpendiculaire aux rangées, se pose en travers du bout du
-   *   bloc, après une allée ;
+   * - `aisles` (travées) : rangées parallèles au grand côté, à deux cases au moins des murs longs (un rayonnage mural
+   *   et une allée de chaque côté) ; elles vont d'un bout à l'autre de la salle, à une case d'allée des murs, sauf au
+   *   bout de la table de travail : perpendiculaire aux rangées, elle se pose en travers de ce bout du bloc, après une
+   *   allée ; une allée centrale plus large (deux ou trois cases) peut séparer le bloc en deux autour d'un obstacle ; à
+   *   un bord du bloc, une rangée simple, de même longueur, quand une double n'y tient pas ;
    * - `reading` (salle de lecture) : la table au centre, une allée d'une case autour ; tout autour, des rangées :
    *   perpendiculaires au grand côté de part et d'autre (autant de chaque côté, même longueur), parallèles aux deux
    *   bouts quand la place le permet (même longueur, autant que la place en laisse de chaque bout), chacune séparée des
-   *   autres par une allée qui mène à celle de la table.
-   * Sans disposition possible pour la variante tirée, l'autre est essayée. Deux tables (côte à côte au centre, ou
-   * une à chaque bout) dans une très grande salle : facteur de taille ≥ 2 et grand côté d'au moins
-   * `STACKS_TWO_TABLES` cases. Puis des rayonnages contre les murs, jointifs, à une case au moins du bloc et des
+   *   autres par une allée qui mène à celle de la table ; le choix compte aussi les rayonnages muraux que la
+   *   disposition laisse poser (`wallEst`).
+   * Sans disposition possible pour la variante tirée, l'autre est essayée. Une table en travées ; deux tables jointes
+   * au centre d'une salle de lecture très grande : facteur de taille ≥ 2 et grand côté d'au moins
+   * `STACKS_TWO_TABLES` cases. Le cartouche du numéro quitte le centre (`moveLabel`) pour une allée près d'un angle
+   * (`labelSpot`). Puis des rayonnages contre les murs, murs longs d'abord, jointifs, à une case au moins du bloc et des
    * tables, tant que toutes les allées restent atteintes depuis les ouvertures. Les rayonnages étant l'objet de la
    * salle, la pose dépasse `DECOR_DENSITY`, jusqu'à `STACKS_DENSITY` des cases libres (tables comprises) et `max`.
    * `variant` : tirée à pile ou face sur le flux de la salle si absente. Renvoie le nombre de rayonnages posés.
@@ -619,6 +622,26 @@ export class RoomPlacer {
     /** Table possible : cases libres, une allée d'une case tout autour dans la salle. */
     const tableOk = (c: Rect): boolean => rectCellsOf(c).every((p) => (horizontal ? ok(p.x, p.y) : ok(p.y, p.x)));
 
+    /** Étendue d'un groupe d'objets en coordonnées de la salle : `a0 ≤ a < a1`, `o0 ≤ o < o1`. */
+    interface Span { a0: number; a1: number; o0: number; o1: number }
+    const span = (r: Rect): Span => (horizontal
+      ? { a0: r.x, a1: r.x + r.w, o0: r.y, o1: r.y + r.h }
+      : { a0: r.y, a1: r.y + r.h, o0: r.x, o1: r.x + r.w });
+    /**
+     * Estimation des cases de rayonnages muraux que laissent les groupes `spans` : cases des quatre lignes du bord de
+     * l'emprise (angles comptés sur les murs longs) à une case au moins de tout groupe.
+     */
+    const wallEst = (spans: readonly Span[]): number => {
+      const line = (lo: number, hi: number, near: (g: Span) => boolean, from: (g: Span) => number, to: (g: Span) => number): number => {
+        let n = 0;
+        for (let i = lo; i < hi; i++) if (!spans.some((g) => near(g) && i >= from(g) - 1 && i <= to(g))) n++;
+        return n;
+      };
+      return line(alo, ahi, (g) => g.o0 <= olo + 1, (g) => g.a0, (g) => g.a1)
+        + line(alo, ahi, (g) => g.o1 >= ohi - 1, (g) => g.a0, (g) => g.a1)
+        + line(olo + 1, ohi - 1, (g) => g.a0 <= alo + 1, (g) => g.o0, (g) => g.o1)
+        + line(olo + 1, ohi - 1, (g) => g.a1 >= ahi - 1, (g) => g.o0, (g) => g.o1);
+    };
     interface Layout { shelves: Candidate[]; tables: Candidate[]; score: number }
     const best: Layout[] = [];
     const KEEP = 8;
@@ -630,13 +653,15 @@ export class RoomPlacer {
     };
 
     const aislesLayouts = (): void => {
+      // rangées à deux cases au moins des murs longs : un rayonnage mural et une allée de chaque côté
+      const rowIn = (v: number, D: number, s: number, L: number) => v >= olo + 2 && v + D <= ohi - 2 && rowA(v, D, s, L);
       for (const D of [2, 1]) {
         for (let s = alo + 1; s < ahi - 1; s++) {
           for (let L = 2; s + L <= ahi - 1; L += 2) {
             const maxRows = Math.floor(budget / (L * D));
             if (maxRows < 1) break;
             for (let v0 = olo + 1; v0 <= ohi - 1 - D; v0++) {
-              if (!rowA(v0, D, s, L)) continue;
+              if (!rowIn(v0, D, s, L)) continue;
               for (const G of [1, 2, 3]) {
                 for (let p = 1; p <= (G === 1 ? 1 : maxRows); p++) {
                   const rows: number[] = [];
@@ -644,12 +669,12 @@ export class RoomPlacer {
                   let fine = true;
                   // première moitié (p rangées, sauf sans allée centrale), puis l'allée centrale, puis la seconde
                   for (let i = 0; i < p && G > 1; i++, v += D + 1) {
-                    if (!rowA(v, D, s, L)) { fine = false; break; }
+                    if (!rowIn(v, D, s, L)) { fine = false; break; }
                     rows.push(v);
                   }
                   if (!fine) break;
                   if (G > 1) v = v - 1 + G;
-                  while (rows.length < maxRows && rowA(v, D, s, L)) { rows.push(v); v += D + 1; }
+                  while (rows.length < maxRows && rowIn(v, D, s, L)) { rows.push(v); v += D + 1; }
                   if (G > 1 && rows.length <= p) continue;
                   // rangées doubles : une rangée simple de plus à un bord du bloc quand une double n'y tient pas
                   // (son allée s'élargit jusqu'à trois cases si le cartouche la borde)
@@ -660,7 +685,7 @@ export class RoomPlacer {
                       for (let g = 1; g <= 3; g++) {
                         const e = dir < 0 ? edge - g : edge + g;
                         if ((rows.length * D + extra.length + 1) * L > budget) break;
-                        if (rowA(e, 1, s, L)) { extra.push(e); break; }
+                        if (rowIn(e, 1, s, L)) { extra.push(e); break; }
                       }
                     }
                   }
@@ -677,8 +702,9 @@ export class RoomPlacer {
                     return null;
                   };
                   const tables: Candidate[] = [];
-                  for (const e of tableCount === 2 ? [true, false] : [highEnd, !highEnd]) {
-                    if (tables.length >= tableCount) break;
+                  // une table, au bout du bloc : les rangées vont d'une allée le long du mur à l'autre bout
+                  for (const e of [highEnd, !highEnd]) {
+                    if (tables.length >= 1) break;
                     const t = spot(e);
                     if (t) tables.push(t);
                   }
@@ -701,7 +727,7 @@ export class RoomPlacer {
     };
 
     const readingLayouts = (): void => {
-      // tables au plus près du centre, une allée tout autour ; deux tables côte à côte le long du grand côté
+      // tables au plus près du centre, une allée tout autour ; deux tables jointes bout à bout le long du grand côté
       const groups: Candidate[][] = [];
       const centre = (ts: Rect[]) => {
         const x0 = Math.min(...ts.map((t) => t.x)), x1 = Math.max(...ts.map((t) => t.x + t.w));
@@ -710,10 +736,11 @@ export class RoomPlacer {
       };
       const singles = this.centerCandidates(STACKS_TABLE).filter(tableOk);
       if (tableCount === 2) {
-        // paires côte à côte le long du grand côté, la paire au plus près du centre
+        // paires jointes bout à bout le long du grand côté (largeur paire : rangées des deux côtés symétriques), la paire
+        // au plus près du centre
         const pairs: Candidate[][] = [];
         for (const c of singles.slice(0, 60)) {
-          const step = (horizontal ? c.w : c.h) + 1;
+          const step = horizontal ? c.w : c.h;
           const twin = { ...c, x: c.x + (horizontal ? step : 0), y: c.y + (horizontal ? 0 : step) };
           if (tableOk(twin)) pairs.push([c, twin]);
         }
@@ -763,7 +790,14 @@ export class RoomPlacer {
                 cells += above.length * Le * D;
                 const below = ends(1);
                 cells += below.length * Le * D;
-                const score = cells * 4 + stacksTableBonus(tables.length) + (D === 2 ? STACKS_DOUBLE_BONUS : 0) - d * 2 - dist * 4 - Math.abs(s + L / 2 - oc);
+                const groups: Span[] = [
+                  { a0: left[left.length - 1]!, a1: left[0]! + D, o0: s, o1: s + L },
+                  { a0: right[0]!, a1: right[right.length - 1]! + D, o0: s, o1: s + L },
+                  ...tables.map(span),
+                ];
+                if (above.length > 0) groups.push({ a0: es, a1: es + Le, o0: above[above.length - 1]!, o1: above[0]! + D });
+                if (below.length > 0) groups.push({ a0: es, a1: es + Le, o0: below[0]!, o1: below[below.length - 1]! + D });
+                const score = (cells + wallEst(groups)) * 4 + stacksTableBonus(tables.length) + (D === 2 ? STACKS_DOUBLE_BONUS : 0) - d * 2 - dist * 4 - Math.abs(s + L / 2 - oc);
                 offer(score, () => ({
                   tables,
                   score,

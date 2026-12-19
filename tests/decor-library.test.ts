@@ -310,11 +310,44 @@ describe('règle `stacks` des bibliothèques', () => {
     const free = new RoomPlacer(level, room, new Rng('k'), new Set(), floorOwners(level), false, new Set()).freeCount;
     for (const s of SEEDS.slice(0, 20)) {
       const covered = library(level, s).reduce((n, p) => n + p.w * p.h, 0);
-      // au moins 45 % des cases libres (allées d'une case, allée centrale du cartouche, bouts dégagés des tables)
-      expect(covered, s).toBeGreaterThanOrEqual(0.45 * free);
+      // au moins 50 % des cases libres (allées d'une case, bouts dégagés des tables)
+      expect(covered, s).toBeGreaterThanOrEqual(0.5 * free);
       // le dernier objet posé peut dépasser la limite de son empreinte (une table : 3 cases)
       expect(covered, s).toBeLessThanOrEqual(STACKS_DENSITY * free + 3);
     }
+  });
+
+  test('(i) travées : rangées d\'un bout à l\'autre (une allée au bout sans table), rayonnages le long des deux murs longs', () => {
+    let seen = 0;
+    for (const rect of [BIG, { x: 2, y: 2, w: 18, h: 17 }, { x: 3, y: 3, w: 10, h: 14 }, { x: 3, y: 3, w: 14, h: 10 }]) {
+      const level = roomWithWestDoor(rect);
+      const wide = rect.w >= rect.h;
+      const inside = inRect(rect);
+      for (const s of SEEDS.slice(0, 16)) {
+        const props = library(level, s);
+        if (variantOf(props, rect) !== 'stacks') continue;
+        seen++;
+        const inner = props.filter((p) => isShelf(p) && !touchesWall(p, inside));
+        const [a0, a1] = wide ? [rect.x, rect.x + rect.w] : [rect.y, rect.y + rect.h];
+        const [o0, o1] = wide ? [rect.y, rect.y + rect.h] : [rect.x, rect.x + rect.w];
+        const lo = Math.min(...inner.map((p) => (wide ? p.x : p.y))), hi = Math.max(...inner.map((p) => (wide ? p.x + p.w : p.y + p.h)));
+        // le bloc touche l'allée d'un bout (à une case du mur) ; la table est à l'autre bout
+        const table = props.find((p) => p.prop === 'table')!;
+        const ta = wide ? table.x : table.y;
+        if (ta >= hi) expect(lo, `${s} ${JSON.stringify(rect)}`).toBe(a0 + 1);
+        else expect(hi, `${s} ${JSON.stringify(rect)}`).toBe(a1 - 1);
+        // rangées à deux cases au moins des murs longs
+        for (const p of inner) {
+          expect(wide ? p.y : p.x, s).toBeGreaterThanOrEqual(o0 + 2);
+          expect(wide ? p.y + p.h : p.x + p.w, s).toBeLessThanOrEqual(o1 - 2);
+        }
+        // rayonnages dos aux deux murs longs
+        const walls = props.filter((p) => isShelf(p) && backToWall(p, inside)).map((p) => p.rot);
+        expect(walls, s).toContain(wide ? 0 : 270);
+        expect(walls, s).toContain(wide ? 180 : 90);
+      }
+    }
+    expect(seen).toBeGreaterThan(10);
   });
 
   test('(e ter) escalier dans une grande bibliothèque : cases laissées libres, bloc régulier', () => {
@@ -395,6 +428,7 @@ describe('règle `stacks` des bibliothèques', () => {
       const level = roomWithWestDoor(rect);
       const room = level.rooms[0]!;
       const centre = labelRect(room);
+      let centreUsed = 0;
       for (const state of [undefined, 'webs', 'flooded', 'ruined'] as const) {
         for (const s of SEEDS.slice(0, 10)) {
           const labels = new Map<number, Rect>();
@@ -414,13 +448,14 @@ describe('règle `stacks` des bibliothèques', () => {
           for (const c of touchedCells(lr!)) {
             for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) expect(inRect(rect)(c.x + dx, c.y + dy), `${s}`).toBe(true);
           }
-          // le milieu de la salle est rendu au bloc : des objets couvrent des cases de l'ancien cartouche
           if (state === undefined) {
             const old = new Set(touchedCells(centre).map(pointKey));
-            expect(props.some((p) => cellsOf(p).some((c) => old.has(pointKey(c)))), `${s} centre vide`).toBe(true);
+            if (props.some((p) => cellsOf(p).some((c) => old.has(pointKey(c))))) centreUsed++;
           }
         }
       }
+      // le milieu de la salle est rendu au bloc (ou à l'allée de la table de lecture)
+      expect(centreUsed, JSON.stringify(rect)).toBeGreaterThanOrEqual(5);
       // Occupé (rayonnages contre les murs) et petite bibliothèque : le numéro reste au centre
       const labels = new Map<number, Rect>();
       library(level, 'lib0', 'wizard', 'occupied', labels);
