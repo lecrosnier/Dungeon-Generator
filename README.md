@@ -97,7 +97,7 @@ La seed du plan affiché est indiquée sous le bouton. Le lien **modifier** perm
 
 Chaque lieu propose sa propre architecture : un château ou un temple est un bâtiment symétrique, une mine mêle galeries taillées et grottes, un antre de dragon est un chapelet de grottes autour d'une très grande salle. La case **Symétrique** reste modifiable, pour un château en désordre ou une forteresse naine bien ordonnée.
 
-La **Flottille indépendantiste** propose un entrepôt de contrebande, un quai, une voilerie, une imprimerie, une cale sèche, un conseil des équipages et un magasin aux doubles fonds. L’aperçu interactif et le PDF **Plan MJ** dévoilent la cache derrière le râtelier.
+La **Flottille indépendantiste** propose un entrepôt de contrebande, un quai, une voilerie, une imprimerie, une cale sèche, un conseil des équipages et un magasin aux doubles fonds. L’aperçu interactif et le PDF **Plan MJ** dévoilent un réduit derrière le râtelier dès que l’emprise offre assez de place. Dans un plan serré, la cache reste intégrée au meuble. Les PDF **Grand format** et **Salles** ainsi que les images et SVG montrent le plan joueur.
 
 ![Changer de lieu sur la même seed](docs/images/lieux.gif)
 

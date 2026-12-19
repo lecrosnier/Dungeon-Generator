@@ -38,6 +38,7 @@ const BASE_TAG: Record<PropId, PropTag> = {
   'chart': 'other',
   'ballot-box': 'furniture',
   'false-rack': 'other',
+  'slid-rack': 'other',
   'nest-small': 'other',
   'chasm-small': 'other',
   'coffin-niche': 'other',

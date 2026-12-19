@@ -241,6 +241,10 @@ Sur les 24 quais, six reçoivent une embarcation et sa grue, dont trois embarcat
 - **Mine et ateliers.** Les wagonnets privilégient les cases où une longueur de rail est disponible. La forge et l’enclume forment un poste de travail. Dans le laboratoire, le chaudron et les étagères privilégient les emplacements proches de la table.
 - **Flottille et états.** Les petits ateliers disposent de variantes de pavillon et de table. Les braseros d’appoint dépendent de la fonction de la salle. Les torches évitent l’eau, y compris dans les couloirs, et l’éclairage peut rester allumé sous blocus. Les débris flottants se placent en priorité le long des parois.
 
-La cache du magasin reste représentée dans le râtelier sur le plan MJ. Une réserve jouable demanderait de définir son lien avec la génération des salles, les retouches et les exports joueurs. [Aperçus de six compositions](../apercus-prototype/composition-salles.png)
+[Aperçus de six compositions](../apercus-prototype/composition-salles.png)
 
 Les mêmes 288 plans ont été rejoués dans les six états. Sur 29 244 configurations de salles, aucune empreinte ne coupe une ouverture, aucun passage sec des quais ou des bains n’est dégradé et aucune torche n’occupe une case d’eau.
+
+## Réserve secrète du magasin
+
+Quand le râtelier peut s’adosser à trois cases de mur qui donnent sur une poche libre, le plan MJ ajoute une réserve de 3 × 3 cases, une porte secrète et les coffres. Le réduit garde le même emplacement dans les six états. Le plan joueur, les PDF Grand format et Salles et les images conservent la géométrie publique et le râtelier fermé. Dans les plans serrés, le meuble garde sa cache miniature. [Vues joueur et MJ](../apercus-prototype/reserve-joueurs-mj.png)

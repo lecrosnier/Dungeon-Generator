@@ -1,6 +1,7 @@
 import { pointKey, type Rect } from '../../core/geometry';
 import type { Level } from '../../core/model';
 import { Rng } from '../../core/rng';
+import type { RoomFunction } from '../../decor/types';
 import { assignFunctions } from '../../decor/assign';
 import { floodCells, floodLevels } from '../../decor/flood';
 import { barricadeMarks, torchMarks, type Mark } from '../../decor/marks';
@@ -21,6 +22,11 @@ import type { RenderStyle, StylePalette } from '../styles';
 
 export interface DecorContext {
   revealSecrets?: boolean;
+  /** Mobilier fixe issu de l'implantation d'une réserve. */
+  fixedProps?: ReadonlyMap<number, PlacedProp>;
+  extraFunction?: RoomFunction;
+  publicProps?: readonly PlacedProp[];
+  annexRooms?: ReadonlySet<number>;
   /** Salles à piliers (retouches) : les objets évitent leurs cases. */
   pillars: readonly number[];
   /** Fonctions imposées par le MJ (salle ⇒ fonction). */
@@ -103,6 +109,12 @@ export function decorLayout(
     ? new Set(buildGeometry(level).partialCells.map(pointKey))
     : new Set(ctx.geom.partialCells.map(pointKey));
   const webs = state === 'webs' ? webLayout(level, seed, partial) : null;
+  if (webs && ctx.fixedProps?.size) {
+    const occupied = new Set([...ctx.fixedProps.values()].flatMap(r => touchedCells(r).map(pointKey)));
+    const clear = (c: { x: number; y: number }) => !occupied.has(pointKey({ x: Math.floor(c.x), y: Math.floor(c.y) }));
+    if (webs.lair) webs.lair.cocoons = webs.lair.cocoons.filter(clear);
+    for (const sheet of webs.sheets) sheet.cocoons = sheet.cocoons.filter(clear);
+  }
   const cocoons = webs && new Set([
     ...(webs.lair?.cocoons ?? []), ...webs.sheets.flatMap((sheet) => sheet.cocoons),
   ].map(c => pointKey({ x: Math.floor(c.x), y: Math.floor(c.y) })));
@@ -114,11 +126,12 @@ export function decorLayout(
   let theme: Theme | null = null;
   let functions: ReadonlyMap<number, string> = new Map();
   if (themeId !== 'none') {
-    theme = getTheme(themeId);
+    const baseTheme = getTheme(themeId);
+    theme = ctx.extraFunction ? { ...baseTheme, functions: [...baseTheme.functions, ctx.extraFunction] } : baseTheme;
     functions = assignFunctions(level, theme, seed, ctx.functionOverrides, ctx.stairs?.downRooms);
     water = waterCells(level, theme, functions, seed, partial, ctx.pillars);
     // pose avec les modificateurs de l'état (stocks pleins, rangées en désordre, mobilier contre les murs)
-    if (decor) props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state, keepFree, labels, cocoons ?? undefined, aisles);
+    if (decor) props = placeDecor(level, theme, functions, ctx.pillars, water, seed, partial, state, keepFree, labels, cocoons ?? undefined, aisles, ctx.fixedProps);
   }
   // numéros déplacés par les travées d'une grande bibliothèque : laissés libres par la suite du décor
   if (labels.size > 0 || aisles.size > 0) {
@@ -139,6 +152,16 @@ export function decorLayout(
   if (props.length > 0 || state === 'ruined' || state === 'occupied') {
     props = applyStateEffects(props, state, seed, { level, theme, functions, pillarRooms: ctx.pillars, water, partial, flood, keepFree, cocoons: cocoons ?? undefined },
       state === 'ruined' ? rubble : undefined);
+  }
+  if (ctx.publicProps && ctx.annexRooms) {
+    const annexRooms = ctx.annexRooms;
+    props = [
+      ...ctx.publicProps.map(p => {
+        const rack = ctx.fixedProps?.get(p.roomId);
+        return p.prop === 'false-rack' && rack ? { ...p, ...rack } : p;
+      }),
+      ...props.filter(p => annexRooms.has(p.roomId)),
+    ];
   }
   const out: DecorLayout = { ...empty, props, water, labels, webs };
   if (flood) out.flood = floodCells(level, flood, water);
