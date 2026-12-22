@@ -48,13 +48,14 @@ test('les rails du wagonnet s’arrêtent avant les piliers', () => {
   expect(rails.every(r => r.cells.every(c => !pillars.has(pointKey(c))))).toBe(true);
 });
 
-test('un petit quai reçoit une bitte sur le sec quand la paire chaloupe et grue ne tient pas', () => {
+test('un petit quai reçoit son embarcation seule quand la grue ne tient pas, sans couper le passage sec', () => {
   const level = levelOf([{ x: 2, y: 2, w: 3, h: 3 }], [], [{ x: 1, y: 3 }, { x: 5, y: 3 }]);
   const layout = decorLayout(level, normalizeRender({ theme: 'flotilla' }), 'review', {
     pillars: [], geom: buildGeometry(level), functionOverrides: new Map([[0, 'dock']]),
   });
   const fixtures = layout.props.filter(p => ['moored-boat', 'moored-boat-small', 'dock-crane', 'bollard'].includes(p.prop));
-  expect(fixtures.map(p => p.prop)).toEqual(['bollard']);
-  expect(rectCells(fixtures[0]!).every(c => !layout.water.has(pointKey(c)))).toBe(true);
-  expect(layout.water.has('2,3') || layout.water.has('4,3')).toBe(false);
+  expect(fixtures).toHaveLength(1);
+  expect(fixtures[0]!.prop).toMatch(/^moored-boat/);
+  expect(rectCells(fixtures[0]!).every(c => layout.water.has(pointKey(c)))).toBe(true);
+  expect(['2,3', '3,3', '4,3'].every(k => !layout.water.has(k))).toBe(true);
 });

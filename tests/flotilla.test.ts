@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { pointKey, rectCells } from '../src/core/geometry';
+import { pointKey, rectCells, type Point } from '../src/core/geometry';
+import { normalizeParams } from '../src/core/params';
+import { shapeCells } from '../src/core/shapes';
+import { assignFunctions } from '../src/decor/assign';
+import { floorOwners, openingsOf } from '../src/decor/openings';
+import { touchedCells } from '../src/decor/place';
+import { generate } from '../src/gen/generate';
+import { PLACE_PLAN_PRESETS } from '../src/ui/placePresets';
 import type { StateId } from '../src/decor/ids';
 import { getTheme } from '../src/decor/themes';
 import { buildGeometry } from '../src/render/geometry';
@@ -105,5 +112,60 @@ describe('flottille indépendantiste', () => {
       expect(props).toEqual(decorLayout(level, options, seed, { pillars: [], geom, functionOverrides: new Map([[0, 'false-store']]) }).props);
       expect(props.filter(p => p.prop === 'false-rack')).toHaveLength(1);
     }
+  });
+
+  test('quais générés : une embarcation dès que l’eau le permet, sans couper le chemin sec', () => {
+    let boats = 0;
+    for (let i = 0; i < 24; i++) {
+      const params = normalizeParams({ seed: `revue-placement-${i}`, ...PLACE_PLAN_PRESETS.flotilla });
+      const plan = generate(params).levels[0]!;
+      const geo = buildGeometry(plan);
+      const { props, water, labels } = decorLayout(plan, options, params.seed, { pillars: [], geom: geo, functionOverrides: new Map() });
+      const partial = new Set(geo.partialCells.map(pointKey));
+      for (const [id, fn] of assignFunctions(plan, theme, params.seed)) {
+        if (fn !== 'dock') continue;
+        const room = plan.rooms.find(r => r.id === id)!;
+        const mine = props.filter(p => p.roomId === id);
+        if (mine.some(p => p.prop === 'moored-boat' || p.prop === 'moored-boat-small')) boats++;
+        const openings = openingsOf(room, floorOwners(plan));
+        const taken = new Set(mine.flatMap(p => rectCells(p).map(pointKey)));
+        const label = labels.get(id);
+        if (label) expect(touchedCells(label).some(c => taken.has(pointKey(c)))).toBe(false);
+        // composantes sèches contenant une ouverture, avec et sans le mobilier
+        const parts = (blocked: ReadonlySet<string>) => {
+          const dry = new Set(shapeCells(room.shape).map(pointKey).filter(k => !water.has(k) && !blocked.has(k)
+            && (!partial.has(k) || openings.some(o => pointKey(o) === k))));
+          const seen = new Set<string>();
+          let n = 0;
+          for (const o of openings) {
+            if (seen.has(pointKey(o))) continue;
+            n++;
+            const queue: Point[] = [o];
+            seen.add(pointKey(o));
+            for (const p of queue) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+              const q = { x: p.x + dx, y: p.y + dy }, k = pointKey(q);
+              if (dry.has(k) && !seen.has(k)) { seen.add(k); queue.push(q); }
+            }
+          }
+          return n;
+        };
+        expect(openings.every(o => !water.has(pointKey(o)) && !taken.has(pointKey(o)))).toBe(true);
+        expect(parts(taken), `${params.seed} salle ${id}`).toBe(parts(new Set()));
+      }
+    }
+    // quatre quais gardent leur bitte : une seule case d'eau, ou une eau entièrement sous le numéro et sa marge
+    expect(boats).toBe(20);
+  });
+
+  test('quai étroit : l’embarcation accoste sans grue plutôt que d’être remplacée par une bitte', () => {
+    const narrow = levelOf([{ x: 2, y: 2, w: 4, h: 3 }], [], [{ x: 1, y: 3 }, { x: 6, y: 3 }]);
+    let boats = 0;
+    for (let i = 0; i < 16; i++) {
+      const { props } = decorLayout(narrow, options, `etroit-${i}`, {
+        pillars: [], geom: buildGeometry(narrow), functionOverrides: new Map([[0, 'dock']]),
+      });
+      if (props.some(p => p.prop.startsWith('moored-boat'))) boats++;
+    }
+    expect(boats).toBe(16);
   });
 });

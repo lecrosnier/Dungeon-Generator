@@ -283,7 +283,9 @@ test('balayage 30 seeds × 11 thèmes et sans thème × 5 états : densité, ouv
               const k = pointKey(c);
               expect(label.has(k), `${where} : ${p.prop} sur le numéro`).toBe(false);
               expect(openingKeys.has(k), `${where} : ${p.prop} sur une ouverture`).toBe(false);
-              if (free > 0) expect(nearOpening.has(k), `${where} : ${p.prop} aux abords d'une ouverture`).toBe(false);
+              // une embarcation peut accoster aux abords d'une ouverture : l'eau ne sert pas au passage
+              const moored = p.prop.startsWith('moored-boat') && water.has(k);
+              if (free > 0 && !moored) expect(nearOpening.has(k), `${where} : ${p.prop} aux abords d'une ouverture`).toBe(false);
             }
           }
           // passage entre les ouvertures

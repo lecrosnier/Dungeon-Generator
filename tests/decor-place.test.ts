@@ -239,7 +239,12 @@ test('balayage de 25 plans par thème : invariants du placeur', () => {
           const where = `plan ${i}, salle ${room.id}, ${p.prop} en ${k}`;
           expect(inRoom.has(k), `${where} : hors salle`).toBe(true);
           expect(partial.has(k), `${where} : case partielle`).toBe(false);
-          expect(ban(c), `${where} : case interdite (ouverture, cartouche, pilier ou case partielle)`).toBe(false);
+          // une embarcation peut accoster aux abords d'une ouverture : l'eau ne sert pas au passage
+          const moored = p.prop.startsWith('moored-boat') && water.has(k) && !openingKeys.has(k);
+          const banned = moored && !relaxed
+            ? partial.has(k) || pillarTouched.has(k) || (ml ? inMoved(c) : inLabelBy(0.5)(c))
+            : ban(c);
+          expect(banned, `${where} : case interdite (ouverture, cartouche, pilier ou case partielle)`).toBe(false);
           if (p.prop !== 'grate') expect(water.has(k), `${where} : eau`).toBe(p.prop.startsWith('moored-boat'));
         }
       }

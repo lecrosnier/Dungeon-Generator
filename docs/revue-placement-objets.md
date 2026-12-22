@@ -230,7 +230,7 @@ Les mesures d’origine ci-dessus servent de référence. Sur les mêmes 288 pla
 | Table ronde du conseil elfique | 1/24 | 24/24 |
 | Quai avec au moins une ouverture dans l’eau | 22/24 | 0/24 |
 
-Sur les 24 quais, six reçoivent une embarcation et sa grue, dont trois embarcations compactes. Les dix-huit autres reçoivent une bitte d’amarrage. Le placement privilégie le chemin sec même dans les salles étroites. Dans trois quais irréguliers, les cases partielles séparent déjà des ouvertures sur le plan nu. Le décor préserve leurs composantes existantes.
+Sur les 24 quais (graines `revue-placement-0` à `revue-placement-23`, réglages du lieu Flottille), vingt reçoivent une embarcation, dont quatre compactes, et douze d’entre elles leur grue. Les quatre autres gardent une bitte d’amarrage : l’un n’a qu’une case d’eau, les trois autres ont toute leur eau sous le numéro ou sa marge. Le décompte est le même dans les six états. Avant cette passe, la même mesure donnait sept embarcations sur 24 (six sous les toiles d’araignée), dont une compacte, et dix-sept bittes. Quand la paire embarcation et grue ne tient pas, le numéro quitte le centre pour un angle de la rive sèche. Si cela ne suffit pas, l’embarcation accoste seule, au besoin contre un seuil : une case d’eau ne sert pas au passage. Le chemin sec entre les ouvertures reste garanti dans tous les cas. Dans trois quais irréguliers, les cases partielles séparent déjà des ouvertures sur le plan nu. Le décor préserve leurs composantes existantes.
 
 ## Composition des pièces après la revue
 

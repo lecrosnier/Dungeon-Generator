@@ -320,6 +320,10 @@ export class RoomPlacer {
   label: Rect | null = null;
   /** Cases que seul le cartouche au centre (marge comprise) retire des cases libres strictes. */
   private readonly labelHeld: string[] = [];
+  /** Cases d'eau que seul le cartouche au centre (marge comprise) retire des cases d'eau libres. */
+  private readonly labelWet: string[] = [];
+  /** Cases d'eau où une embarcation peut accoster en dernier recours, aux abords des ouvertures compris. */
+  private readonly lastWet: string[] = [];
   /** Une case de la salle est-elle `keepFree` (escalier, numéro déplacé par un escalier) ? */
   private readonly keepsFree: boolean;
 
@@ -360,6 +364,7 @@ export class RoomPlacer {
       return { dry, wet };
     };
     let cells = freeCells(false);
+    let relaxedCells = false;
     this.keepsFree = this.cells.some((c) => keepFree.has(pointKey(c)));
     const label = labelCells(room);
     for (const c of this.cells) {
@@ -372,9 +377,23 @@ export class RoomPlacer {
     this.freeCount = cells.dry.size;
     // repli des petites salles (spec 5a §6.1) : sans case libre, ni marge autour du cartouche ni exclusion des
     // voisines des ouvertures ; cartouche, ouvertures, eau, piliers et allée de circulation restent exigés
-    if (cells.dry.size === 0) cells = freeCells(true);
+    if (cells.dry.size === 0) {
+      cells = freeCells(true);
+      relaxedCells = true;
+    }
     this.free = cells.dry;
     this.wetFree = cells.wet;
+    // eau sous le cartouche (marge comprise) : rendue à l'embarcation d'un quai si le numéro quitte le centre
+    // (`placeMooring`) ; eau de dernier recours : aux abords des ouvertures, jamais sur l'une d'elles ni sous le numéro
+    const labelArea = labelCells(room, relaxedCells ? 0 : 0.5);
+    const doorCells = new Set(this.openings.map(pointKey));
+    const nearOpening = new Set(this.openings.flatMap(o => [o, ...N4.map(([dx, dy]) => ({ x: o.x + dx, y: o.y + dy }))]
+      .slice(0, relaxedCells ? 1 : 5).map(pointKey)));
+    for (const k of this.full) {
+      if (!water.has(k) || doorCells.has(k) || pillarCells.has(k) || keepFree.has(k) || cocoons?.has(k)) continue;
+      if (!labelArea.has(k)) this.lastWet.push(k);
+      else if (!nearOpening.has(k)) this.labelWet.push(k);
+    }
     for (const k of cocoons ?? []) {
       this.free.delete(k);
       this.wetFree.delete(k);
@@ -1250,26 +1269,75 @@ export class RoomPlacer {
     return best?.r ?? null;
   }
 
-  /** La grue et la chaloupe se posent ensemble. Sans paire accessible, une bitte marque le bord du quai. */
+  /**
+   * La grue et la chaloupe se posent ensemble. Si le cartouche du numéro, au centre, leur prend la place, il
+   * gagne un angle de la rive sèche (`moveLabel`). Sans paire accessible, une bitte marque le bord du quai.
+   */
   placeMooring(): void {
-    const shore = this.scatterCandidates('dock-crane').filter(c =>
+    const scattered = this.scatterCandidates('dock-crane');
+    const shore = () => scattered.filter(c =>
       this.free.has(pointKey(c)) && N4.some(([dx, dy]) => this.water.has(pointKey({ x: c.x + dx, y: c.y + dy }))));
     // La grue consomme une case sèche avant la dernière empreinte, comme pour le reste du mobilier.
-    if (DECOR_DENSITY * this.freeCount >= 1) {
-      for (const prop of BOATS) {
-        for (const boat of this.candidates({ rule: 'mooring' }, prop)) {
-          const alongside = shore.filter(c => boat.w > boat.h
-            ? c.x >= boat.x && c.x < boat.x + boat.w && Math.abs(boat.y - c.y) === 1
-            : c.y >= boat.y && c.y < boat.y + boat.h && Math.abs(boat.x - c.x) === 1);
-          if (alongside.length === 0 || !this.tryPlace(prop, boat)) continue;
-          if (alongside.some(c => this.tryPlace('dock-crane', c))) return;
-          this.undo(1);
-        }
-      }
-    }
-    if (!shore.some(c => this.tryPlace('bollard', c))) {
+    const crane = DECOR_DENSITY * this.freeCount >= 1;
+    if (crane && (this.moor(shore()) || this.moorAwayFromLabel(shore))) return;
+    // quai étroit : l'embarcation seule, au besoin contre un seuil, la grue si une case de rive le permet
+    if (this.moorLast(crane ? shore : () => [])) return;
+    if (!shore().some(c => this.tryPlace('bollard', c))) {
       this.wallCandidates('bollard').some(c => this.tryPlace('bollard', c));
     }
+  }
+
+  /**
+   * Pose une embarcation (la plus grande qui tient) et sa grue sur une case de rive le long de son flanc ; sans
+   * `withCrane`, l'embarcation reste seule si aucune case de rive ne reçoit la grue.
+   */
+  private moor(shore: readonly Candidate[], withCrane = true): boolean {
+    for (const prop of BOATS) {
+      for (const boat of this.candidates({ rule: 'mooring' }, prop)) {
+        const alongside = shore.filter(c => boat.w > boat.h
+          ? c.x >= boat.x && c.x < boat.x + boat.w && Math.abs(boat.y - c.y) === 1
+          : c.y >= boat.y && c.y < boat.y + boat.h && Math.abs(boat.x - c.x) === 1);
+        if ((withCrane && alongside.length === 0) || !this.tryPlace(prop, boat)) continue;
+        if (alongside.some(c => this.tryPlace('dock-crane', c)) || !withCrane) return true;
+        this.undo(1);
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Dernier essai : l'eau aux abords des ouvertures s'offre aussi à l'embarcation. Une case d'eau ne sert pas au
+   * passage, que le placeur garantit sur le sec ; le numéro et sa marge restent dégagés.
+   */
+  private moorLast(shore: () => Candidate[]): boolean {
+    const added = this.lastWet.filter(k => !this.wetFree.has(k) && !this.occupied.has(k));
+    for (const k of added) this.wetFree.add(k);
+    const done = this.moor(shore(), false);
+    for (const k of added) this.wetFree.delete(k);
+    return done;
+  }
+
+  /** Nouvel essai d'amarrage, le cartouche déplacé près d'un angle ; tout est rétabli en cas d'échec. */
+  private moorAwayFromLabel(shore: () => Candidate[]): boolean {
+    if (!this.moveLabel || this.keepsFree || this.label || (this.labelHeld.length === 0 && this.labelWet.length === 0)) {
+      return false;
+    }
+    const held = this.labelHeld.filter(k => !this.free.has(k));
+    const wet = this.labelWet.filter(k => !this.wetFree.has(k));
+    for (const k of held) this.free.add(k);
+    for (const k of wet) this.wetFree.add(k);
+    const label = this.labelSpot();
+    const under = label ? touchedCells(label).map(pointKey) : [];
+    const taken = under.filter(k => this.free.delete(k)), takenWet = under.filter(k => this.wetFree.delete(k));
+    if (label && this.moor(shore())) {
+      this.label = label;
+      return true;
+    }
+    for (const k of taken) this.free.add(k);
+    for (const k of takenWet) this.wetFree.add(k);
+    for (const k of held) this.free.delete(k);
+    for (const k of wet) this.wetFree.delete(k);
+    return false;
   }
 
   /** Classe les poses qui dépendent d'un autre objet après le tirage de leurs candidats. */
