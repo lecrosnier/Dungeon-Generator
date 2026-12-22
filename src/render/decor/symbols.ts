@@ -373,10 +373,6 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.path(s.rectD(0.13, 0.19, 0.74, 0.62)).line(s.rectD(0.33, 0.43, 0.34, 0.07), true);
   }),
   'false-rack': draw(s => falseRack(s, false)),
-  'slid-rack': draw(s => {
-    s.path(s.rectD(0.13, 0.1, 0.66, 1.8));
-    for (const y of [0.42, 0.87, 1.32, 1.65]) s.line(s.poly([[0.15, y], [0.77, y]], false), true);
-  }),
   altar: draw((s) => {
     s.path(s.rectD(0.1, 0.18, 1.8, 0.7));
     s.line(s.rectD(0.22, 0.3, 1.56, 0.46), true);

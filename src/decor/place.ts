@@ -65,7 +65,6 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   'chart': { w: 2, h: 1 },
   'ballot-box': { w: 1, h: 1 },
   'false-rack': { w: 3, h: 2, smaller: 'shelf' },
-  'slid-rack': { w: 1, h: 2 },
   altar: { w: 2, h: 1 },
   anvil: { w: 1, h: 1 },
   barrel: { w: 1, h: 1 },
@@ -264,24 +263,14 @@ function placementGap(a: Rect, b: Rect): number {
 const USABLE_PROPS = new Set([
   'bed', 'bedroll', 'fur-bedroll', 'chest', 'desk', 'table', 'table-benches',
   'round-table', 'round-table-small', 'anvil', 'forge', 'printing-press',
-  'hand-press', 'leaflet-table-small', 'table-small', 'cage', 'sarcophagus', 'valve', 'cauldron', 'coins', 'coin-pile', 'leaflet-table', 'ration-table', ...BOATS, 'false-rack', 'dock-crane', 'bollard',
+  'hand-press', 'leaflet-table-small', 'table-small', 'cage', 'sarcophagus', 'valve', 'cauldron', 'coins', 'coin-pile', 'leaflet-table', 'ration-table', ...BOATS, 'dock-crane', 'bollard',
 ]);
 
 function needsAccess(prop: PropId): boolean {
   return USABLE_PROPS.has(prop.replace(/-(broken|full|remnant)$/, ''));
 }
 
-function sidesOf(r: Rect & { rot: Rot }, prop: PropId): string[] {
-  // Le passage derrière le râtelier débouche au milieu de sa face avant.
-  if (prop === 'false-rack') {
-    const midX = r.x + Math.floor(r.w / 2), midY = r.y + Math.floor(r.h / 2);
-    switch (r.rot) {
-      case 0: return [pointKey({ x: midX, y: r.y + r.h })];
-      case 90: return [pointKey({ x: r.x - 1, y: midY })];
-      case 180: return [pointKey({ x: midX, y: r.y - 1 })];
-      case 270: return [pointKey({ x: r.x + r.w, y: midY })];
-    }
-  }
+function sidesOf(r: Rect): string[] {
   const sides: string[] = [];
   for (let x = r.x; x < r.x + r.w; x++) sides.push(`${x},${r.y - 1}`, `${x},${r.y + r.h}`);
   for (let y = r.y; y < r.y + r.h; y++) sides.push(`${r.x - 1},${y}`, `${r.x + r.w},${y}`);
@@ -404,7 +393,7 @@ export class RoomPlacer {
     if (usable.length > 0) {
       const reached = this.reachable(dryAccess);
       for (const p of usable) {
-        const sides = sidesOf(p, p.prop);
+        const sides = sidesOf(p);
         if (sides.some(k => reached.has(k))) this.access.set(p, sides);
       }
     }
@@ -448,7 +437,7 @@ export class RoomPlacer {
     const wetOk = WATER_PROPS.has(prop) || boat;
     if (!keys.every((k) => !this.occupied.has(k) && (this.free.has(k) || (wetOk && this.wetFree.has(k))))) return false;
     for (const k of keys) this.pass.delete(k);
-    const sides = this.openings.length > 0 && needsAccess(prop) ? sidesOf(c, prop) : undefined;
+    const sides = this.openings.length > 0 && needsAccess(prop) ? sidesOf(c) : undefined;
     if ((this.openings.length > 1 && this.openingComponents() > this.components)
       || (this.dryOpenings.length > 1 && this.openingComponents(this.dryOpenings, true) > this.dryComponents)
       || !this.preservesAccess(sides)) {
@@ -1480,7 +1469,6 @@ export function placeDecor(
   labels?: Map<number, Rect>,
   cocoons?: ReadonlySet<string>,
   aisles?: Set<string>,
-  fixedProps?: ReadonlyMap<number, PlacedProp>,
 ): PlacedProp[] {
   const decor = new Rng(seed).fork('decor');
   let owners: Map<string, number> | null = null;
@@ -1491,15 +1479,9 @@ export function placeDecor(
     partial ??= new Set(buildGeometry(level).partialCells.map(pointKey));
     owners ??= floorOwners(level);
     const rng = decor.fork(`room-${room.id}`);
-    const fixed = fixedProps?.get(room.id);
-    const occupied = fixed && new Set(rectCellsOf(fixed).map(pointKey));
-    const placer = new RoomPlacer(level, room, rng, partial, owners, pillarRooms.includes(room.id), water, occupied, keepFree, {
-      existing: fixed ? [fixed] : undefined, cocoons, dryAccess: fn.water === 'dock' || fn.water === 'bath',
+    const placer = new RoomPlacer(level, room, rng, partial, owners, pillarRooms.includes(room.id), water, undefined, keepFree, {
+      cocoons, dryAccess: fn.water === 'dock' || fn.water === 'bath',
     });
-    if (fixed) {
-      placer.out.push(fixed);
-      placer.covered = fixed.w * fixed.h;
-    }
     placer.ruined = state === 'ruined';
     placer.moveLabel = true;
     const dense = () => placer.covered >= DECOR_DENSITY * placer.freeCount;
@@ -1515,7 +1497,7 @@ export function placeDecor(
     if (essential) ordered.sort((a, b) => Number(!!b.item.essential) - Number(!!a.item.essential));
     for (const { item, i } of ordered) {
       // objets d'appoint d'une grande bibliothèque : rien, pas même un tirage, sans travées
-      if ((fixed && item.prop === 'false-rack') || (item.onlyStacks && !placer.stacked)) continue;
+      if (item.onlyStacks && !placer.stacked) continue;
       const fill = item.count === 'fill';
       // travées d'une grande bibliothèque : rayonnages posés jusqu'à la densité
       const stacks = item.rule === 'stacks' && placer.minSide >= STACKS_MIN_SIDE;

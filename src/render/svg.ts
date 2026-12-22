@@ -1,7 +1,6 @@
 import type { Rect } from '../core/geometry';
 import type { Level } from '../core/model';
 import { applyDoorRetouches, NO_RETOUCHES, type Retouches } from '../core/retouches';
-import { secretStores, SECRET_STORE } from '../decor/secretStores';
 import { roomNames } from '../decor/names';
 import { Rng } from '../core/rng';
 import { LABEL_FONT_FAMILY, LABEL_FONT_TTF_BASE64 } from './fontData';
@@ -9,7 +8,7 @@ import { f } from './fmt';
 import { buildGeometry } from './geometry';
 import type { RenderOptions } from './options';
 import { barricadesSvg } from './parts/barricade';
-import { decorLayout, decorSvg } from './parts/decor';
+import { decorSvg } from './parts/decor';
 import { doorsSvg } from './parts/doors';
 import { courtGroundSvg, exteriorSvg, frameMargin } from './parts/exterior';
 import { featuresSvg } from './parts/features';
@@ -66,13 +65,7 @@ const DEFAULT_PX_PER_CELL = 26;
  * (déplacés hors des zones s'il le faut), zones cliquables en dernier ; sans escalier, rien ne change.
  */
 export function renderLevel(source: Level, seed: string, options: RenderOptions, req: RenderRequest = {}): string {
-  const publicLevel = req.retouches ? applyDoorRetouches(source, req.retouches) : source;
-  const stairs = req.stairs?.length ? stairLayout(publicLevel, req.stairs) : null;
-  const revealSecrets = req.revealSecrets ?? req.interactive ?? false;
-  const annexes = secretStores(publicLevel, seed, options, req.retouches ?? NO_RETOUCHES, stairs?.decor);
-  const level = revealSecrets && annexes ? annexes.level : publicLevel;
-  const racks = annexes && new Map(annexes.stores.map(s => [s.closed.roomId, revealSecrets ? s.open : s.closed]));
-  const fixedDoors = revealSecrets && annexes ? new Set(annexes.stores.map(s => s.door.id)) : undefined;
+  const level = req.retouches ? applyDoorRetouches(source, req.retouches) : source;
   const geom = buildGeometry(level, req.floorFilter, req.floorFilter ? undefined : frameMargin(level, options), req.frame);
   const style = getStyle(options.style);
   const base = new Rng(seed).fork('render');
@@ -81,37 +74,24 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
   const fr = geom.frame;
   const view = req.view ?? fr;
   const px = req.pxPerCell ?? DEFAULT_PX_PER_CELL;
-  // Le mobilier des salles publiques est posé une fois sur leur plan, râtelier fermé.
-  const decorContext = {
-    pillars: req.retouches?.pillars ?? [],
-    functionOverrides: annexes?.functions ?? req.retouches?.functions ?? new Map(),
-    stairs: stairs?.decor,
-  };
-  const publicProps = revealSecrets && annexes
-    ? decorLayout(publicLevel, options, seed, {
-      ...decorContext,
-      geom: buildGeometry(publicLevel),
-      fixedProps: new Map(annexes.stores.map(s => [s.closed.roomId, s.closed])),
-    }).props
-    : undefined;
+  const stairs = req.stairs?.length ? stairLayout(level, req.stairs) : null;
+  // décor du thème (5a) : ses tirages sont sur `fork('decor')`, hors des flux du rendu
   const decor = decorSvg(level, options, seed, {
-    ...decorContext,
-    revealSecrets,
-    fixedProps: racks,
-    extraFunction: revealSecrets && annexes ? SECRET_STORE : undefined,
-    publicProps,
-    annexRooms: revealSecrets && annexes ? new Set(annexes.stores.map(s => s.store.id)) : undefined,
+    revealSecrets: req.revealSecrets ?? req.interactive,
+    pillars: req.retouches?.pillars ?? [],
+    functionOverrides: req.retouches?.functions ?? new Map(),
     geom,
     palette,
     style,
     floorFilter: req.floorFilter,
+    stairs: stairs?.decor,
   });
 
   // numéros déplacés : par un escalier, puis par les travées d'une grande bibliothèque (qui évitent les escaliers)
   const moved = decor.labels.size > 0 ? new Map([...(stairs?.roomLabels ?? []), ...decor.labels]) : stairs?.roomLabels;
   // noms des fonctions, pour les info-bulles de l'aperçu (5a §7) ; vides sans thème
   const names = req.interactive
-    ? roomNames(publicLevel, seed, options.theme, req.retouches ?? NO_RETOUCHES, stairs?.decor.downRooms)
+    ? roomNames(level, seed, options.theme, req.retouches ?? NO_RETOUCHES, stairs?.decor.downRooms)
     : new Map<number, string>();
 
   const font = req.embedFont
@@ -140,12 +120,12 @@ export function renderLevel(source: Level, seed: string, options: RenderOptions,
     // planches des passages sous les murs, qui en cachent les bouts (3b §7.2)
     barricadesSvg(level, palette, req.floorFilter, style.wall),
     wallsPath(geom, base.fork('walls'), { ...style.wall, color: palette.ink }),
-    req.interactive ? roomZonesSvg(publicLevel, req.retouches?.pillars ?? [], names, stairs ? stairZoneRooms(level, req.stairs!) : undefined) : '',
-    doorsSvg(level, palette, req.floorFilter, style.wall, req.interactive, fixedDoors),
+    req.interactive ? roomZonesSvg(level, req.retouches?.pillars ?? [], names, stairs ? stairZoneRooms(level, req.stairs!) : undefined) : '',
+    doorsSvg(level, palette, req.floorFilter, style.wall, req.interactive),
     labelsSvg(level, palette, req.floorFilter, moved),
     stairs ? stairLabelsSvg(stairs, palette, req.floorFilter) : '',
     // clic sur le numéro (5a §8) : au-dessus des cartouches et des zones de salle
-    req.interactive ? labelZonesSvg(publicLevel, names, moved) : '',
+    req.interactive ? labelZonesSvg(level, names, moved) : '',
     req.interactive && stairs ? stairZonesSvg(stairs) : '',
   ];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(view.x)} ${f(view.y)} ${f(view.w)} ${f(view.h)}" width="${f(view.w * px)}" height="${f(view.h * px)}">`

@@ -11,11 +11,9 @@ import type { Retouches } from '../core/retouches';
 import { WOVEN_FILL_DISTANCE, WOVEN_MAX_POCKET } from '../render/parts/hatching';
 import { renderLevel } from '../render/svg';
 import { t } from '../i18n';
-import { applyDoorRetouches } from '../core/retouches';
-import { secretStores } from '../decor/secretStores';
 import { roomNames } from '../decor/names';
 import { levelName } from '../core/stack';
-import { downStairRooms, stairLayout, type StairEnd } from '../render/parts/stairs';
+import { downStairRooms, type StairEnd } from '../render/parts/stairs';
 import { legendPage } from './legend';
 import { clipPathData, rectNear } from './clip';
 import {
@@ -86,20 +84,13 @@ function levelPages(
   const footerLevel = multi ? name : undefined;
   const page = (p: Omit<PdfPage, 'src' | 'footerLevel'>): PdfPage => ({ src: e, ...p, ...(footerLevel ? { footerLevel } : {}) });
   // cadre élargi pour le sol extérieur d'un bâtiment, comme le rendu
-  const annexes = kind === 'plan-mj' && render.theme === 'flotilla' && render.decor
-    ? secretStores(applyDoorRetouches(level, e.retouches), e.params.seed, render, e.retouches,
-      e.stairs.length ? stairLayout(level, e.stairs).decor : undefined)
-    : undefined;
-  const drawn = annexes?.level ?? level;
-  const geom = buildGeometry(drawn, undefined, frameMargin(drawn, render));
+  const geom = buildGeometry(level, undefined, frameMargin(level, render));
   switch (kind) {
     case 'plan-mj': {
       const themeTitle = render.theme === 'none' ? undefined : t(`theme.${render.theme}`);
       // plusieurs niveaux : une légende par niveau, même sans thème (ses escaliers) ; titre précédé du niveau
       const title = multi ? (themeTitle ? t('page.levelLegend', { level: name, title: themeTitle }) : name) : themeTitle;
-      const gmNames = new Map(names);
-      for (const { store } of annexes?.stores ?? []) gmNames.set(store.id, t('function.flotilla.secret-store'));
-      const legend = title === undefined ? undefined : page(legendPage(drawn, o.paper, gmNames, title, e.stairs));
+      const legend = title === undefined ? undefined : page(legendPage(level, o.paper, names, title, e.stairs));
       return { pages: [page({ spec: gmPage(geom.frame, o.paper) })], legend };
     }
     case 'grand-format': {

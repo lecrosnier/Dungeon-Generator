@@ -115,7 +115,6 @@ export function doorsSvg(
   filter?: ReadonlySet<string>,
   wall: DoorWall = { width: 0.15, jitter: 0 },
   interactive = false,
-  fixedDoors?: ReadonlySet<number>,
 ): string {
   let inside: Set<string> | null = null;
   let out = '';
@@ -125,7 +124,7 @@ export function doorsSvg(
     const span = d.passage?.width ?? 1;
     const size = d.orientation === 'h' ? `width="${span}" height="1"` : `width="1" height="${span}"`;
     const tip = d.kind === 'none' ? t('tooltip.addDoor') : t('tooltip.door', { kind: t(`doorKind.${d.outside && !d.passage ? 'normal' : d.kind}`) });
-    const hit = interactive && !fixedDoors?.has(d.id) && isRetouchable(d)
+    const hit = interactive && isRetouchable(d)
       ? { attr: ` data-door="${d.id}"`, zone: `<rect ${size} fill="transparent"/><title>${tip}</title>` }
       : { attr: '', zone: '' };
     // emplacement de passage vide : rien n'est dessiné (3b §7.2), sauf la zone de clic de l'aperçu ; la porte

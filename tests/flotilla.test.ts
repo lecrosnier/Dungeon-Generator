@@ -87,4 +87,23 @@ describe('flottille indépendantiste', () => {
       expect(player !== gm, fn.id).toBe(fn.id === 'false-store');
     }
   });
+
+  test('magasin : un seul plan, râtelier fermé pour les joueurs et ouvert pour le MJ', () => {
+    for (let i = 0; i < 8; i++) {
+      const seed = `magasin-${i}`;
+      const req = { retouches: { doors: new Map(), pillars: [], functions: new Map([[0, 'false-store']]) }, interactive: true };
+      const player = renderLevel(level, seed, options, { ...req, revealSecrets: false }).split('\n');
+      const gm = renderLevel(level, seed, options, { ...req, revealSecrets: true }).split('\n');
+      // même géométrie : sol, murs, portes, zones de salle et numéros identiques ligne à ligne
+      expect(gm).toHaveLength(player.length);
+      const differ = gm.flatMap((line, j) => (line === player[j] ? [] : [j]));
+      expect(differ).toHaveLength(1);
+      expect(gm[differ[0]!]).toContain('class="decor"');
+      expect(gm.filter(l => l.includes('data-room=')).length).toBe(player.filter(l => l.includes('data-room=')).length);
+      // la cache n'est qu'un dessin du meuble : même mobilier dans les deux vues
+      const { props } = decorLayout(level, options, seed, { pillars: [], geom, functionOverrides: new Map([[0, 'false-store']]), revealSecrets: true });
+      expect(props).toEqual(decorLayout(level, options, seed, { pillars: [], geom, functionOverrides: new Map([[0, 'false-store']]) }).props);
+      expect(props.filter(p => p.prop === 'false-rack')).toHaveLength(1);
+    }
+  });
 });

@@ -247,4 +247,4 @@ Les mêmes 288 plans ont été rejoués dans les six états. Sur 29 244 config
 
 ## Réserve secrète du magasin
 
-Quand le râtelier peut s’adosser à trois cases de mur qui donnent sur une poche libre, le plan MJ ajoute une réserve de 3 × 3 cases, une porte secrète et les coffres. Le réduit garde le même emplacement dans les six états. Le plan joueur, les PDF Grand format et Salles et les images conservent la géométrie publique et le râtelier fermé. Dans les plans serrés, le meuble garde sa cache miniature. [Vues joueur et MJ](../apercus-prototype/reserve-joueurs-mj.png)
+Un essai ajoutait au seul plan MJ un réduit de 3 × 3 cases, une porte secrète et des coffres derrière le râtelier. Il a été retiré : le MJ et les joueurs doivent partager une seule géométrie, sans salle ni porte propre à l’une des vues. La cache reste un dessin du meuble. Le râtelier à double fond (`false-rack`) est dessiné fermé sur le plan joueur, les PDF Grand format et Salles, les images et les SVG, et ouvert, cache visible, dans l’aperçu interactif et le PDF Plan MJ. Les deux vues ont les mêmes salles, portes et objets ; un test le vérifie dans `tests/flotilla.test.ts`.

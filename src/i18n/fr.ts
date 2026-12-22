@@ -249,7 +249,6 @@ export const fr = {
   'function.flotilla.print-shop': 'Imprimerie clandestine',
   'function.flotilla.dry-dock': 'Cale sèche clandestine',
   'function.flotilla.council': 'Conseil des équipages',
-  'function.flotilla.secret-store': 'Réserve secrète',
   'function.flotilla.false-store': 'Magasin aux doubles fonds',
   'function.goblin.guard-post': 'Poste de garde',
   'function.goblin.dormitory': 'Dortoir',
