@@ -34,7 +34,10 @@ export interface RecipeItem {
   cluster?: number;
   /** Pièce caractéristique, posée avant les autres éléments de la recette. */
   essential?: boolean;
-  /** Élément `center` en tête de recette : le numéro de la salle lui laisse le centre pour un angle. */
+  /**
+   * Le numéro de la salle laisse le centre à l'objet et passe dans un angle. N'a d'effet que sur le premier élément
+   * de la recette (`recipe[0]`) avec `rule: 'center'`.
+   */
   cornerLabel?: boolean;
   /** Garder le nombre prévu, même dans une très grande salle. */
   fixedCount?: boolean;

@@ -351,17 +351,19 @@ describe('règle `stacks` des bibliothèques', () => {
     const level = roomWithWestDoor({ x: 2, y: 2, w: 18, h: 17 });
     const room = level.rooms[0]!;
     const free = new RoomPlacer(level, room, new Rng('k'), new Set(), floorOwners(level), false, new Set()).freeCount;
-    let total = 0;
-    for (const s of SEEDS.slice(0, 20)) {
-      const covered = library(level, s).reduce((n, p) => n + p.w * p.h, 0);
-      total += covered;
-      // au moins 59 % des cases libres dans chaque salle, 60 % en moyenne : rayonnages, tables et objets d'appoint (la
-      // porte au milieu du mur ouest impose une allée à sa ligne, d'où deux bandes de deux cases en travées)
-      expect(covered, s).toBeGreaterThanOrEqual(0.59 * free);
-      // le dernier objet posé peut dépasser la limite de son empreinte (une table : 3 cases)
-      expect(covered, s).toBeLessThanOrEqual(STACKS_DENSITY * free + 3);
+    for (const theme of ['wizard', 'temple', 'elven'] as const) {
+      let total = 0;
+      for (const s of SEEDS.slice(0, 20)) {
+        const covered = library(level, s, theme).reduce((n, p) => n + p.w * p.h, 0);
+        total += covered;
+        // au moins 59 % des cases libres dans chaque salle, 60 % en moyenne : rayonnages, tables et objets d'appoint (la
+        // porte au milieu du mur ouest impose une allée à sa ligne, d'où deux bandes de deux cases en travées)
+        expect(covered, `${theme} ${s}`).toBeGreaterThanOrEqual(0.59 * free);
+        // le dernier objet posé peut dépasser la limite de son empreinte (une table : 3 cases)
+        expect(covered, `${theme} ${s}`).toBeLessThanOrEqual(STACKS_DENSITY * free + 3);
+      }
+      expect(total / 20, theme).toBeGreaterThanOrEqual(0.6 * free);
     }
-    expect(total / 20).toBeGreaterThanOrEqual(0.6 * free);
   });
 
   test('(i) travées : rangées d\'un bout à l\'autre (une allée au bout sans table), rayonnages le long des deux murs longs', () => {
@@ -470,6 +472,16 @@ describe('règle `stacks` des bibliothèques', () => {
     }
   });
 
+  test('`cornerLabel` : seulement sur le premier élément d’une recette, posé au centre', () => {
+    for (const id of THEME_IDS) {
+      for (const f of getTheme(id).functions) {
+        f.recipe.forEach((r, i) => {
+          if (r.cornerLabel) expect([i, r.rule], `${id} ${f.id} ${r.prop}`).toEqual([0, 'center']);
+        });
+      }
+    }
+  });
+
   test('(h) numéro d\'une grande bibliothèque : hors du centre, dans une allée près d\'un angle, jamais sous un objet', () => {
     for (const rect of [BIG, { x: 2, y: 2, w: 18, h: 17 }, { x: 3, y: 3, w: 10, h: 14 }]) {
       const level = roomWithWestDoor(rect);
@@ -560,12 +572,13 @@ describe('règle `stacks` des bibliothèques', () => {
           const same = near(l.x, lr.x) && near(l.y, lr.y) && near(l.w, lr.w);
           if (same) { kept++; continue; }
           moved++;
-          // Seules les grandes bibliothèques en travées et les ateliers avec pièce centrale déplacent le numéro.
+          // Seules les grandes bibliothèques en travées et les ateliers avec pièce centrale
+          // et les quais (accostage) déplacent le numéro.
           const fn = forced ? 'library' : theme === 'none' ? undefined : assignFunctions(level, getTheme(theme), params.seed).get(l.id);
           const recipe = theme === 'none' ? undefined : getTheme(theme).functions.find(f => f.id === fn)?.recipe;
           const workshop = recipe?.[0]?.cornerLabel === true && recipe[0].rule === 'center';
           const essential = recipe?.some(r => r.essential && r.rule === 'center') && state === 'active';
-          expect(big.has(l.id) && (workshop || essential || (fn === 'library' && state !== 'occupied')), `${params.seed} ${theme} ${state} salle ${l.id}`).toBe(true);
+          expect(fn === 'dock' || (big.has(l.id) && (workshop || essential || (fn === 'library' && state !== 'occupied'))), `${params.seed} ${theme} ${state} salle ${l.id}`).toBe(true);
         }
       }
     }

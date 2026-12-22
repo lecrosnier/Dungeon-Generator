@@ -6,7 +6,7 @@ Revue de la branche `flottille-independantiste` au commit `452c96f`, avec les re
 
 ## Ce que les tirages montrent
 
-J’ai examiné 288 plans, à raison de 24 graines par thème et de six états par plan. Le balayage porte sur 29 244 configurations de salles et 128 636 objets placés. J’ai aussi imposé chacune des 101 fonctions à des rectangles de 3 × 3, 5 × 4, 8 × 6, 12 × 8 et 18 × 12, avec deux portes opposées, quatre graines et deux états. Cela donne 4 040 configurations supplémentaires, utiles pour distinguer l’effet de la taille de l’effet de l’attribution des fonctions.
+J’ai examiné 288 plans, à raison de 24 graines par thème et de six états (dont Sous blocus, retiré depuis) par plan. Le balayage porte sur 29 244 configurations de salles et 128 636 objets placés. J’ai aussi imposé chacune des 101 fonctions à des rectangles de 3 × 3, 5 × 4, 8 × 6, 12 × 8 et 18 × 12, avec deux portes opposées, quatre graines et deux états. Cela donne 4 040 configurations supplémentaires, utiles pour distinguer l’effet de la taille de l’effet de l’attribution des fonctions.
 
 Sur les plans générés, aucun chevauchement entre empreintes de mobilier, aucune empreinte hors du sol entier, aucun numéro ou seuil occupé par une empreinte et aucune ouverture séparée d’une autre par le mobilier. Ces mesures portent sur les cases occupées. Les rotations de mobilier renversé et les éléments dessinés sur des couches séparées demandent leur propre contrôle. [Règles de collision et de circulation](../src/decor/place.ts) (`RoomPlacer.tryPlace`)
 
@@ -42,7 +42,7 @@ Un autre critère donne un résultat différent. Dans 925 des 4 874 salles en 
 ## Objets et couches ajoutés par les états
 
 - **Braseros, feux de camp, lits de fourrure, butin et os.** Ils repassent par le placeur. Les braseros ajoutés dans presque tous les types de pièce où la densité le permet occupent parfois un passage utile et tendent à uniformiser les thèmes. Je les choisirais selon la fonction et je réserverais un accès aux couchages du camp. [Pose des ajouts](../src/decor/stateEffects.ts) (classe `Adder` et `camp`)
-- **Torches et barricades.** Les torches suivent les murs et évitent les objets. Les barricades se placent devant la porte. Ces marques fonctionnent à cette échelle, avec une limite de lecture pour les torches dont la case se trouve dans l’eau et l’état Sous blocus (retiré depuis) qui éteint l’éclairage partout alors que le mobilier peut rester en service. [Marques aux murs et aux portes](../src/decor/marks.ts) (`torchMarks`) · [Éclairage selon l’état](../src/decor/stateEffects.ts) (`variant`)
+- **Torches et barricades.** Les torches suivent les murs et évitent les objets. Les barricades se placent devant la porte. Ces marques fonctionnent à cette échelle, avec une limite de lecture pour les torches dont la case se trouve dans l’eau. Sous l’état Sous blocus (retiré depuis), l’éclairage restait allumé. [Marques aux murs et aux portes](../src/decor/marks.ts) (`torchMarks`) · [Éclairage selon l’état](../src/decor/stateEffects.ts) (`variant`)
 - **Gravats, fissures et éboulis.** Les tas de gravats muraux suivent les mêmes contraintes de circulation. Une fissure peut continuer sous un meuble dessiné par-dessus. Un éboulis de couloir sert mieux s’il montre clairement le côté encore accessible. [Gravats](../src/decor/states.ts) (`rubbleProps`) · [Éboulis](../src/decor/stateEffects.ts) (`rockfallLayout`)
 - **Débris flottants.** Ils reprennent les cases autorisées par le placeur dans les salles noyées. Leur placement devrait suivre un courant ou une ligne d’accumulation si l’eau a une direction visible. [Débris des salles noyées](../src/decor/stateEffects.ts) (`floodDebris`)
 - **Cocons, toiles et objets renversés.** Les toiles peuvent passer derrière les objets. Les cocons doivent garder des cases lisibles. Un meuble incliné peut déborder de son empreinte sur le dessin, en particulier les rayonnages à l’abandon. Ce débord peut raconter la ruine, tant que les passages restent identifiables. [Rendu des couches et des rotations](../src/render/parts/decor.ts) (`decorSvg`)
@@ -216,7 +216,7 @@ Chaque nombre indique le nombre de salles en activité dans lesquelles l’objet
 
 ### Variantes et objets ajoutés
 
-- **Catalogue observé hors recettes.** `barrel-full`, `barrel-remnant`, `bed-broken`, `bookshelf-broken`, `campfire`, `chart`, `chest-full`, `chest-remnant`, `coin-pile`, `coin-pile-full`, `coin-pile-remnant`, `coins-full`, `coins-remnant`, `crate-full`, `crate-remnant`, `desk-broken`, `flotsam`, `fur-bedroll`, `hand-press`, `loot`, `minecart-broken`, `ore-full`, `ore-remnant`, `pew-broken`, `ration-table`, `rubble`, `shelf-broken`, `small-hull`, `table-broken`, `tool-rack-broken`, `urn-full`, `urn-remnant`, `weapon-rack-broken`.
+- **Catalogue observé hors recettes.** `barrel-full`, `barrel-remnant`, `bed-broken`, `bookshelf-broken`, `campfire`, `chart`, `chest-full`, `chest-remnant`, `coin-pile`, `coin-pile-full`, `coin-pile-remnant`, `coins-full`, `coins-remnant`, `crate-full`, `crate-remnant`, `desk-broken`, `flotsam`, `fur-bedroll`, `hand-press`, `loot`, `minecart-broken`, `ore-full`, `ore-remnant`, `pew-broken`, `rubble`, `shelf-broken`, `small-hull`, `table-broken`, `tool-rack-broken`, `urn-full`, `urn-remnant`, `weapon-rack-broken`.
 - **Variantes du catalogue absentes du balayage.** `barrel-broken`, `crate-broken`, `statue-broken`, `urn-broken`.
 
 ## Résultat de l’implémentation
@@ -232,7 +232,7 @@ Les mesures d’origine ci-dessus servent de référence. Sur les mêmes 288 pla
 | Table ronde du conseil elfique | 1/24 | 24/24 |
 | Quai avec au moins une ouverture dans l’eau | 22/24 | 0/24 |
 
-Sur les 24 quais (graines `revue-placement-0` à `revue-placement-23`, réglages du lieu Flottille), vingt reçoivent une embarcation, dont quatre compactes, et douze d’entre elles leur grue. Les quatre autres gardent une bitte d’amarrage : l’un n’a qu’une case d’eau, les trois autres ont toute leur eau sous le numéro ou sa marge. Le décompte est le même dans les six états. Avant cette passe, la même mesure donnait sept embarcations sur 24 (six sous les toiles d’araignée), dont une compacte, et dix-sept bittes. Quand la paire embarcation et grue ne tient pas, le numéro quitte le centre pour un angle de la rive sèche. Si cela ne suffit pas, l’embarcation accoste seule, au besoin contre un seuil : une case d’eau ne sert pas au passage. Le chemin sec entre les ouvertures reste garanti dans tous les cas. Dans trois quais irréguliers, les cases partielles séparent déjà des ouvertures sur le plan nu. Le décor préserve leurs composantes existantes.
+Sur les 24 quais (graines `revue-placement-0` à `revue-placement-23`, réglages du lieu Flottille), vingt reçoivent une embarcation, dont quatre compactes, et douze d’entre elles leur grue. Les quatre autres gardent une bitte d’amarrage : l’un n’a qu’une case d’eau, les trois autres ont toute leur eau sous le numéro ou sa marge. Le décompte est le même dans les six états (dont Sous blocus, retiré depuis). Avant cette passe, la même mesure donnait sept embarcations sur 24 (six sous les toiles d’araignée), dont une compacte, et dix-sept bittes. Quand la paire embarcation et grue ne tient pas, le numéro quitte le centre pour un angle de la rive sèche. Si cela ne suffit pas, l’embarcation accoste seule, au besoin contre un seuil : une case d’eau ne sert pas au passage. Le chemin sec entre les ouvertures reste garanti dans tous les cas. Dans trois quais irréguliers, les cases partielles séparent déjà des ouvertures sur le plan nu. Le décor préserve leurs composantes existantes.
 
 ## Composition des pièces après la revue
 
@@ -245,7 +245,7 @@ Sur les 24 quais (graines `revue-placement-0` à `revue-placement-23`, réglages
 
 [Aperçus de six compositions](../apercus-prototype/composition-salles.png)
 
-Les mêmes 288 plans ont été rejoués dans les six états. Sur 29 244 configurations de salles, aucune empreinte ne coupe une ouverture, aucun passage sec des quais ou des bains n’est dégradé et aucune torche n’occupe une case d’eau.
+Les mêmes 288 plans ont été rejoués dans les six états (dont Sous blocus, retiré depuis). Sur 29 244 configurations de salles, aucune empreinte ne coupe une ouverture, aucun passage sec des quais ou des bains n’est dégradé et aucune torche n’occupe une case d’eau.
 
 ## Réserve secrète du magasin
 
