@@ -12,7 +12,7 @@ import type { Theme } from '../../decor/types';
 import { waterCells } from '../../decor/water';
 import { filterWebs, webLayout, type WebLayout } from '../../decor/webs';
 import { floodSvg, halfSubmerged, submergedColors, wavesD } from '../decor/flood';
-import { crackSvg, MARKS, railSvg, rockfallSvg, REVEALED_RACK, SYMBOLS } from '../decor/symbols';
+import { crackSvg, MARKS, railSvg, rockfallSvg, REVEALED_SYMBOLS, SYMBOLS } from '../decor/symbols';
 import { websSvg } from '../decor/webs';
 import { f } from '../fmt';
 import { buildGeometry, type RenderGeometry } from '../geometry';
@@ -240,7 +240,7 @@ export function decorSvg(
       // même décalage à main levée pour chaque dessin de l'objet
       const rng = () => (inked ? decor.fork(`room-${p.roomId}`).fork(`ink-${p.x},${p.y}`) : null);
       const draw = (c: { ink: string; paper: string }) => {
-        const symbol = ctx.revealSecrets && p.prop === 'false-rack' ? REVEALED_RACK : SYMBOLS[p.prop]!;
+        const symbol = (ctx.revealSecrets && REVEALED_SYMBOLS[p.prop]) || SYMBOLS[p.prop]!;
         const svg = symbol(p, c.ink, c.paper, stroke, rng());
         return p.tilt ? `<g transform="rotate(${p.tilt} ${f(p.x + p.w / 2)} ${f(p.y + p.h / 2)})">${svg}</g>` : svg;
       };

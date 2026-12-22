@@ -1,7 +1,9 @@
 /**
- * Empreintes (`tests/exportHarness.ts`) des exports à un niveau des donjons `CASES`, relevées avec le code du commit
- * 61212b4, d'avant les exports multi-niveaux (ancienne forme d'`ExportContext`, même harnais).
- * Le Château et la Crypte intègrent aussi les objets essentiels, les allées et l’éclairage par fonction.
+ * Empreintes (`tests/exportHarness.ts`) des exports à un niveau des donjons `CASES`. Relevées d'abord avec le code
+ * du commit 61212b4, d'avant les exports multi-niveaux (ancienne forme d'`ExportContext`, même harnais) ; les
+ * entrées `caves` (sans thème) n'ont pas changé depuis. Mises à jour ensuite : `castle/grand-format` en c8c42fe
+ * (tuiles du décor extérieur), puis toutes les entrées `castle` et `crypt` en 37bab46 (objets essentiels, allées et
+ * éclairage par fonction).
  */
 export const SINGLE_LEVEL_EXPORTS: Record<string, string> = {
   'crypt/plan-mj': 'db1f762873565a00a5b1e5973f526ac8',

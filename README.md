@@ -112,7 +112,7 @@ Changer d'état garde exactement le même plan et ne fait que l'habiller autreme
 - **sous blocus** : stocks raréfiés, éclairage en service et table de rationnement dans l’entrepôt de la flottille ;
 - **occupé par des monstres** : camps, butin entassé, barricades aux portes.
 
-![Les cinq états sur la même mine](docs/images/etats.gif)
+![États de la même mine](docs/images/etats.gif)
 
 ### Retoucher à la souris
 

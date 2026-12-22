@@ -298,7 +298,10 @@ function falseRack(s: Pen, reveal: boolean): void {
   }
 }
 
-export const REVEALED_RACK = draw(s => falseRack(s, true));
+/** Dessins dévoilés sur le plan MJ : un objet présent ici a une variante secrète. */
+export const REVEALED_SYMBOLS: Partial<Record<PropId, PropDraw>> = {
+  'false-rack': draw(s => falseRack(s, true)),
+};
 
 export const SYMBOLS: Record<PropId, PropDraw> = {
   'cargo-bale': draw(s => {

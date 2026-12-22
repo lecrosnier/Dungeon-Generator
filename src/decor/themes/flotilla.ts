@@ -16,22 +16,22 @@ export const flotilla: Theme = {
       { prop: 'barrel', rule: 'wall', count: [2, 4] },
     ] },
     { id: 'sail-loft', place: [], repeat: true, recipe: [
-      { prop: 'sail', rule: 'center', count: [1, 1], fixedCount: true },
+      { prop: 'sail', rule: 'center', cornerLabel: true, count: [1, 1], fixedCount: true },
       { prop: 'cloth-roll', rule: 'wall', count: [2, 4] },
       { prop: 'pennant', near: 'sail', rule: 'wall', count: [1, 1], fixedCount: true },
     ] },
     { id: 'print-shop', brazier: true, place: [], repeat: false, recipe: [
-      { prop: 'printing-press', rule: 'center', count: [1, 1], fixedCount: true },
+      { prop: 'printing-press', rule: 'center', cornerLabel: true, count: [1, 1], fixedCount: true },
       { prop: 'type-case', rule: 'wall', count: [1, 2] },
       { prop: 'leaflet-table', rule: 'wall', count: [1, 2] },
     ] },
     { id: 'dry-dock', place: ['G'], repeat: false, recipe: [
-      { prop: 'careened-hull', rule: 'center', count: [1, 1], fixedCount: true },
+      { prop: 'careened-hull', rule: 'center', cornerLabel: true, count: [1, 1], fixedCount: true },
       { prop: 'ship-ribs', rule: 'wall', count: [2, 4] },
       { prop: 'tool-rack', rule: 'wall', count: [1, 2] },
     ] },
     { id: 'council', brazier: true, place: ['F'], repeat: false, recipe: [
-      { prop: 'council-chart', rule: 'center', count: [1, 1], fixedCount: true },
+      { prop: 'council-chart', rule: 'center', cornerLabel: true, count: [1, 1], fixedCount: true },
       { prop: 'ballot-box', rule: 'wall', count: [1, 1], fixedCount: true },
     ] },
     { id: 'false-store', place: [], repeat: true, recipe: [

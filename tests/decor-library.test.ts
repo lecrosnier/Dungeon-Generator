@@ -562,8 +562,9 @@ describe('règle `stacks` des bibliothèques', () => {
           moved++;
           // Seules les grandes bibliothèques en travées et les ateliers avec pièce centrale déplacent le numéro.
           const fn = forced ? 'library' : theme === 'none' ? undefined : assignFunctions(level, getTheme(theme), params.seed).get(l.id);
-          const workshop = theme === 'flotilla' && ['sail-loft', 'print-shop', 'dry-dock', 'council'].includes(fn ?? '');
-          const essential = theme !== 'none' && getTheme(theme).functions.find(f => f.id === fn)?.recipe.some(r => r.essential && r.rule === 'center') && state === 'active';
+          const recipe = theme === 'none' ? undefined : getTheme(theme).functions.find(f => f.id === fn)?.recipe;
+          const workshop = recipe?.[0]?.cornerLabel === true && recipe[0].rule === 'center';
+          const essential = recipe?.some(r => r.essential && r.rule === 'center') && state === 'active';
           expect(big.has(l.id) && (workshop || essential || (fn === 'library' && state !== 'occupied')), `${params.seed} ${theme} ${state} salle ${l.id}`).toBe(true);
         }
       }

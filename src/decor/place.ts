@@ -1557,7 +1557,7 @@ export function placeDecor(
     const k = Math.max(1, Math.floor(placer.freeCount / CELLS_PER_FACTOR));
     const recipe = stateRecipe(fn.recipe, state);
     const essential = recipe.find(item => item.essential);
-    if ((essential?.rule === 'center' && labels) || (theme.id === 'flotilla' && recipe[0]?.rule === 'center')) {
+    if ((essential?.rule === 'center' && labels) || (recipe[0]?.cornerLabel && recipe[0].rule === 'center')) {
       placer.reserveCornerLabel();
     }
     if (fn.aisle === true) placer.reserveAisle();

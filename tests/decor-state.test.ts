@@ -236,7 +236,7 @@ function anyFits(level: Level, roomId: number, props: readonly PlacedProp[], sta
   return false;
 }
 
-test('balayage 30 seeds × 11 thèmes et sans thème × 5 états : densité, ouvertures, numéro, aucune salle vide', () => {
+test('balayage 30 seeds × tous les thèmes et sans thème × tous les états : densité, ouvertures, numéro, aucune salle vide', () => {
   let rooms = 0;
   for (let i = 0; i < 30; i++) {
     const level = levelFor(i), seed = `st${i}`;

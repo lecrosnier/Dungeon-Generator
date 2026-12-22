@@ -37,7 +37,7 @@ describe('thème et état (5a)', () => {
     expect(renderToQuery(o)).toContain('et=ruined');
     expect(renderFromQuery(renderToQuery(o))).toEqual(o);
   });
-  test('aller-retour th= pour les 11 thèmes (5b)', () => {
+  test('aller-retour th= pour les 12 thèmes (5b)', () => {
     const ids = ['castle', 'crypt', 'sewer', 'cave', 'temple', 'dwarf', 'goblin', 'dragon', 'wizard', 'mine', 'elven', 'flotilla'] as const;
     for (const theme of ids) {
       const o = normalizeRender({ theme });

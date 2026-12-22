@@ -5,7 +5,7 @@ import { PLACE_PLAN_PRESETS, applyPlacePreset } from '../src/ui/placePresets';
 
 const base = { roomShapes: 'rect', symmetric: false, footprint: 'auto', roundRooms: 'auto', bigRooms: 0, bigRoomSize: 'large', connectionPreference: 'corridor' } as const;
 
-test('les 11 lieux ont une forme par défaut', () => {
+test('les 12 lieux ont une forme par défaut', () => {
   expect(Object.keys(PLACE_PLAN_PRESETS).sort()).toEqual([...THEME_IDS].sort());
 });
 test('valeurs de la spec §5', () => {

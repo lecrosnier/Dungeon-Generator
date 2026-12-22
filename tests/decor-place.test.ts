@@ -145,7 +145,7 @@ function footprintFits(
   return null;
 }
 
-// 25 plans par thème : les 11 thèmes croisés avec les 5 formes de salles restent couverts (550 plans pesaient sur la suite)
+// 25 plans par thème : tous les thèmes croisés avec les 5 formes de salles restent couverts (550 plans pesaient sur la suite)
 const SWEEP = 25 * THEME_IDS.length;
 
 test('balayage de 25 plans par thème : invariants du placeur', () => {
