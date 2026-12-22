@@ -104,7 +104,7 @@ function footprintFits(
     return footprint.some(p => N4.some(([dx, dy]) => reached.has(pointKey({ x: p.x + dx, y: p.y + dy }))));
   };
   const needsAccess = new Set(['bed', 'bedroll', 'chest', 'desk', 'table', 'table-benches', 'round-table', 'round-table-small',
-    'anvil', 'forge', 'cage', 'sarcophagus', 'valve', 'cauldron', 'coins', 'coin-pile', 'table-small', 'leaflet-table-small', 'printing-press', 'hand-press', 'leaflet-table', 'ration-table', 'moored-boat', 'moored-boat-small', 'dock-crane', 'bollard']);
+    'anvil', 'forge', 'cage', 'sarcophagus', 'valve', 'cauldron', 'coins', 'coin-pile', 'table-small', 'leaflet-table-small', 'printing-press', 'hand-press', 'leaflet-table', 'moored-boat', 'moored-boat-small', 'dock-crane', 'bollard']);
   const xsExtent = Math.max(...cells.map(c => c.x)) - Math.min(...cells.map(c => c.x)) + 1;
   const ysExtent = Math.max(...cells.map(c => c.y)) - Math.min(...cells.map(c => c.y)) + 1;
   const range = (a: number, n: number) => Array.from({ length: n }, (_, j) => a + j);

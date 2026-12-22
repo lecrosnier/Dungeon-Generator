@@ -15,7 +15,7 @@ import type { PropId, Theme } from './types';
 import { webZones } from './webs';
 
 /** Part des objets « stock », « mobilier » et « éclairage » gardés (spec lieux et états §7). */
-export const KEEP_RATE: Readonly<Record<StateId, number>> = { active: 1, ruined: 0.6, webs: 0.7, flooded: 0.7, occupied: 1, blockade: 1 };
+export const KEEP_RATE: Readonly<Record<StateId, number>> = { active: 1, ruined: 0.6, webs: 0.7, flooded: 0.7, occupied: 1 };
 /**
  * Part du mobilier touché, hors À l'abandon (`RUIN_RATE`, sur le flux de la ruine) : renversé en araignées,
  * cassé (sinon renversé) en Occupé.
@@ -46,7 +46,7 @@ const alwaysRemoved = (prop: string, state: StateId): boolean => state === 'occu
  */
 function variant(p: PlacedProp, state: StateId): PlacedProp {
   const tag = PROP_TAG[p.prop];
-  if (tag === 'light') return { ...p, lit: state === 'active' || state === 'occupied' || state === 'blockade' };
+  if (tag === 'light') return { ...p, lit: state === 'active' || state === 'occupied' };
   if (tag !== 'stock') return p;
   if (state === 'flooded') return p;
   const suffix = state === 'active' ? 'full' : state === 'occupied' ? null : 'remnant';
@@ -127,7 +127,7 @@ export function applyStateEffects(
   if (additions) out = additions(out);
   if (state === 'occupied') out = occupiedAdditions(out, looted, root, env);
   if (state === 'webs' && env.theme) out = webBones(out, root, env, seed);
-  if ((state === 'active' || state === 'blockade') && env.theme) out = activeBraziers(out, root, env);
+  if (state === 'active' && env.theme) out = activeBraziers(out, root, env);
   if (state === 'flooded' && env.theme && env.flood) out = floodDebris(out, root, env, env.flood);
   // 5. repli des petites salles
   out = refill(props, out, state, root.fork('fallback'), env);
@@ -352,7 +352,7 @@ function webBones(props: PlacedProp[], root: Rng, env: StateEnv, seed: string): 
 }
 
 /**
- * En activité et Sous blocus : un brasero mural dans les fonctions prévues à cet effet, si la salle dispose
+ * En activité : un brasero mural dans les fonctions prévues à cet effet, si la salle dispose
  * d'une place et n'a encore ni brasero ni foyer.
  */
 function activeBraziers(props: PlacedProp[], root: Rng, env: StateEnv): PlacedProp[] {

@@ -8,7 +8,7 @@ export const flotilla: Theme = {
       { prop: 'cargo-bale', rule: 'cargo', count: [2, 4] },
       { prop: 'crate', rule: 'cargo', count: [3, 5] },
       { prop: 'barrel', rule: 'cargo', count: [2, 5] },
-      { prop: 'leaflet-table', essential: true, rule: 'wall', count: [1, 1], fixedCount: true, underBlockade: 'ration-table' },
+      { prop: 'leaflet-table', essential: true, rule: 'wall', count: [1, 1], fixedCount: true },
     ] },
     { id: 'dock', place: ['E'], repeat: false, water: 'dock', recipe: [
       { prop: 'moored-boat', rule: 'mooring', count: [1, 1], fixedCount: true },

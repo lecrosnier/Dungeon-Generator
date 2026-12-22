@@ -49,6 +49,7 @@ describe('thème et état (5a)', () => {
   test('anciens liens et décor', () => {
     expect(renderFromQuery('et=bare')).toMatchObject({ state: 'active', decor: false });
     expect(renderFromQuery('et=classic')).toMatchObject({ state: 'active', decor: true });
+    expect(renderFromQuery('th=flotilla&et=blockade')).toMatchObject({ theme: 'flotilla', state: 'active', decor: true });
     expect(renderFromQuery('et=xyz')).toMatchObject({ state: 'active', decor: true });
     expect(renderToQuery(DEFAULT_RENDER)).not.toMatch(/et=|dec=/);
     const o = normalizeRender({ state: 'flooded', decor: false });

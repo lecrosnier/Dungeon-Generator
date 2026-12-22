@@ -45,9 +45,9 @@ test('panneau : menus Thème et État, lus et écrits avec le rendu', async () =
   const { normalizeRender } = await import('../src/render/options');
   const { t } = await import('../src/i18n');
   expect(PANEL_THEMES).toEqual(['none', 'castle', 'crypt', 'sewer', 'cave', 'temple', 'dwarf', 'goblin', 'dragon', 'wizard', 'mine', 'elven', 'flotilla']);
-  expect(PANEL_STATES).toEqual(['active', 'ruined', 'webs', 'flooded', 'occupied', 'blockade']);
+  expect(PANEL_STATES).toEqual(['active', 'ruined', 'webs', 'flooded', 'occupied']);
   expect(PANEL_THEMES.map((k) => t(`option.theme.${k}`))).toEqual(['Aucun', 'Château', 'Crypte', 'Égouts', 'Caverne', 'Temple', 'Forteresse naine', 'Repaire gobelin', 'Antre de dragon', 'Tour de sorcier', 'Mine', 'Demeure elfique', 'Flottille indépendantiste']);
-  expect(PANEL_STATES.map((k) => t(`option.state.${k}`))).toEqual(['En activité', "À l'abandon", 'Envahi par les araignées', 'Inondé', 'Occupé par des monstres', 'Sous blocus']);
+  expect(PANEL_STATES.map((k) => t(`option.state.${k}`))).toEqual(['En activité', "À l'abandon", 'Envahi par les araignées', 'Inondé', 'Occupé par des monstres']);
   const r = normalizeRender({ style: 'plain', theme: 'sewer', state: 'webs' });
   const c = renderToControls(r);
   expect(c.theme).toBe('sewer');

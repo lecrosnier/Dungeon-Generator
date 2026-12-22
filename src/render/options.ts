@@ -77,7 +77,7 @@ export function renderFromQuery(q: string): RenderOptions {
     gridLine: sp.get('gline') as GridLine,
     zoneBounds: sp.get('zb') === '1' ? 'marked' : 'discreet',
     theme: sp.get('th') as ThemeId,
-    // anciens liens : `bare` devient En activité sans décor, `classic` En activité
+    // anciens liens : `bare` devient En activité sans décor, `classic` et `blockade` (Sous blocus, retiré) En activité
     state: et as StateId,
     decor: et === 'bare' || sp.get('dec') === '0' ? false : undefined,
     environment: (Object.keys(ENV_KEYS) as (keyof typeof ENV_KEYS)[]).find((k) => ENV_KEYS[k] === env),

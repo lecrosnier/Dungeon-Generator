@@ -36,8 +36,6 @@ export interface RecipeItem {
   essential?: boolean;
   /** Élément `center` en tête de recette : le numéro de la salle lui laisse le centre pour un angle. */
   cornerLabel?: boolean;
-  /** Mobilier de remplacement dans une salle sous blocus. */
-  underBlockade?: PropId;
   /** Garder le nombre prévu, même dans une très grande salle. */
   fixedCount?: boolean;
   /**

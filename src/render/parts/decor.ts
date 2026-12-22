@@ -146,7 +146,7 @@ export function decorLayout(
     out.cracks = crackLayout(level, seed, partial, labels);
     out.rockfall = rockfallLayout(level, seed);
   }
-  if ((state === 'active' || state === 'blockade') && decor && theme) {
+  if (state === 'active' && decor && theme) {
     if (state === 'active' && themeId === 'mine') ({ props: out.props, rails: out.rails } = layRails(level, out.props, partial, keepFree, ctx.pillars));
     out.marks = torchMarks(level, out.props, seed, partial, out.rails, water);
   }

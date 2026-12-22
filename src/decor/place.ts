@@ -56,7 +56,6 @@ export const PROP_FOOTPRINT: Record<PropId, { w: number; h: number; smaller?: Pr
   'printing-press': { w: 2, h: 2, smaller: 'hand-press' },
   'hand-press': { w: 1, h: 1 },
   'type-case': { w: 2, h: 1 },
-  'ration-table': { w: 2, h: 1, smaller: 'table-small' },
   'leaflet-table': { w: 2, h: 1, smaller: 'leaflet-table-small' },
   'careened-hull': { w: 5, h: 2, smaller: 'small-hull' },
   'small-hull': { w: 2, h: 1 },
@@ -263,7 +262,7 @@ function placementGap(a: Rect, b: Rect): number {
 const USABLE_PROPS = new Set([
   'bed', 'bedroll', 'fur-bedroll', 'chest', 'desk', 'table', 'table-benches',
   'round-table', 'round-table-small', 'anvil', 'forge', 'printing-press',
-  'hand-press', 'leaflet-table-small', 'table-small', 'cage', 'sarcophagus', 'valve', 'cauldron', 'coins', 'coin-pile', 'leaflet-table', 'ration-table', ...BOATS, 'dock-crane', 'bollard',
+  'hand-press', 'leaflet-table-small', 'table-small', 'cage', 'sarcophagus', 'valve', 'cauldron', 'coins', 'coin-pile', 'leaflet-table', ...BOATS, 'dock-crane', 'bollard',
 ]);
 
 function needsAccess(prop: PropId): boolean {
@@ -1427,12 +1426,6 @@ export function stateRecipe(recipe: readonly RecipeItem[], state?: StateId): rea
 
 function changedRecipe(recipe: readonly RecipeItem[], state?: StateId): readonly RecipeItem[] {
   switch (state) {
-    case 'blockade':
-      return recipe.map(item => {
-        if (item.underBlockade) return { ...item, prop: item.underBlockade };
-        if (PROP_TAG[item.prop] === 'stock') return { ...item, count: [1, 1] as const };
-        return item;
-      });
     case 'active':
       return recipe.map((item) => (PROP_TAG[item.prop] === 'stock' && item.count !== 'fill'
         ? { ...item, count: [Math.ceil(item.count[0] * FULL_STOCK), Math.ceil(item.count[1] * FULL_STOCK)] as const }
@@ -1576,8 +1569,7 @@ export function placeDecor(
       // lutrins, les échelles et les piles de livres ; jusqu'à `STACKS_DENSITY` comme les travées
       const nook = NOOK_FILLERS.has(item.prop) ? Math.max(1, Math.floor(k / 2)) : 1;
       const factor = UNIQUE_CENTER.has(item.prop) && fn.recipe[i]!.rule === 'center' ? 1 : item.onlyStacks ? nook : k;
-      const limitedStock = state === 'blockade' && (PROP_TAG[item.prop] === 'stock' || item.underBlockade !== undefined);
-      const n = limitedStock || item.fixedCount ? base : base * factor;
+      const n = item.fixedCount ? base : base * factor;
       const allowed = fill ? () => true
         : item.onlyStacks ? () => placer.covered < STACKS_DENSITY * placer.freeCount : () => !dense();
       placer.countsCover = !fill;

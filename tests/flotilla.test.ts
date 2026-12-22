@@ -77,13 +77,9 @@ describe('flottille indépendantiste', () => {
     }
   });
 
-  test('blocus : réserves réduites, table de rationnement et lien partageable', () => {
-    const active = layout('warehouse'), blocked = layout('warehouse', 'blockade');
-    expect(blocked.props.length).toBeLessThan(active.props.length);
-    expect(blocked.props.filter(p => p.prop === 'ration-table')).toHaveLength(1);
-    expect(blocked.props.some(p => p.prop.endsWith('-remnant'))).toBe(true);
-    const render = { ...options, state: 'blockade' as const };
-    expect(renderFromQuery(renderToQuery(render))).toEqual(render);
+  test('ancien lien `et=blockade` (Sous blocus, retiré) : ouvre l’état En activité', () => {
+    const query = renderToQuery(options);
+    expect(renderFromQuery(`${query}&et=blockade`)).toEqual(options);
   });
 
   test('seul le magasin révèle une cache sur la vue MJ', () => {

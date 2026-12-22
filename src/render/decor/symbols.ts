@@ -346,11 +346,6 @@ export const SYMBOLS: Record<PropId, PropDraw> = {
     s.path(s.rectD(0.08, 0.09, 1.84, 0.82));
     for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) s.line(s.rectD(0.12 + i * 0.295, 0.14 + j * 0.37, 0.28, 0.34), true);
   }),
-  'ration-table': draw(s => {
-    s.path(s.rectD(0.06, 0.08, 1.88, 0.84));
-    s.path(s.rectD(0.19, 0.21, 0.46, 0.56));
-    for (const x of [1.01, 1.51]) s.circle(x, 0.5, 0.18).circle(x, 0.5, 0.12, s.thin());
-  }),
   'leaflet-table': draw(s => {
     s.path(s.rectD(0.06, 0.08, 1.88, 0.84));
     for (const x of [0.19, 0.78, 1.35]) {

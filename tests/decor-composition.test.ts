@@ -50,7 +50,7 @@ test('les bains laissent les seuils au sec et les torches évitent l’eau', () 
 
   const floodedHall = levelOf([{ x: 8, y: 2, w: 6, h: 5 }],
     [Array.from({ length: 7 }, (_, x) => ({ x, y: 4 }))], [{ x: 7, y: 4 }]);
-  for (const state of ['active', 'blockade'] as const) {
+  for (const state of ['active'] as const) {
     const sewer = decorLayout(floodedHall, normalizeRender({ theme: 'sewer', state }), 'composition', {
       pillars: [], geom: buildGeometry(floodedHall), functionOverrides: new Map(),
     });

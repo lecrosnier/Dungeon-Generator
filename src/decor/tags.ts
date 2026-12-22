@@ -29,7 +29,6 @@ const BASE_TAG: Record<PropId, PropTag> = {
   'printing-press': 'furniture',
   'hand-press': 'furniture',
   'type-case': 'furniture',
-  'ration-table': 'furniture',
   'leaflet-table': 'furniture',
   'careened-hull': 'other',
   'small-hull': 'other',

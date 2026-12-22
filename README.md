@@ -5,7 +5,7 @@
 ![Relancer le tirage jusqu'au bon plan](docs/images/autre-tirage.gif)
 
 - **12 lieux** : château, crypte, temple, mine, égouts, antre de dragon, tour de sorcier, flottille indépendantiste…
-- **6 états** : en activité, à l'abandon, envahi par les araignées, inondé, occupé par des monstres, sous blocus.
+- **5 états** : en activité, à l'abandon, envahi par les araignées, inondé, occupé par des monstres.
 - **4 dessins** : encre tissée, encre chaotique, sobre, plan bleu.
 - Des bâtiments symétriques aux grottes naturelles, avec du mobilier propre à chaque salle.
 - Des retouches à la souris : portes, piliers, fonction des salles.
@@ -109,10 +109,9 @@ Changer d'état garde exactement le même plan et ne fait que l'habiller autreme
 - **à l'abandon** : mobilier renversé ou cassé, fissures et gravats ;
 - **envahi par les araignées** : nappes de toile autour d'un repaire, cocons ;
 - **inondé** : l'eau monte avec la profondeur, des débris flottent ;
-- **sous blocus** : stocks raréfiés, éclairage en service et table de rationnement dans l’entrepôt de la flottille ;
 - **occupé par des monstres** : camps, butin entassé, barricades aux portes.
 
-![États de la même mine](docs/images/etats.gif)
+![Les cinq états sur la même mine](docs/images/etats.gif)
 
 ### Retoucher à la souris
 

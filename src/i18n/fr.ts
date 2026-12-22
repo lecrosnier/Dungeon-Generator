@@ -101,7 +101,6 @@ export const fr = {
   'option.theme.mine': 'Mine',
   'option.theme.elven': 'Demeure elfique',
   'label.state': 'État',
-  'option.state.blockade': 'Sous blocus',
   'option.state.active': 'En activité',
   'option.state.ruined': "À l'abandon",
   'option.state.webs': "Envahi par les araignées",

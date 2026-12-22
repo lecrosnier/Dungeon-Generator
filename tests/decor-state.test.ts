@@ -203,7 +203,7 @@ describe('tri, renversés et éclairage', () => {
           for (const p of layout(level, seed, themeId, state).props) {
             if (PROP_TAG[p.prop] !== 'light') continue;
             lights++;
-            expect(p.lit, `${themeId} ${state} ${p.prop}`).toBe(state === 'active' || state === 'occupied' || state === 'blockade');
+            expect(p.lit, `${themeId} ${state} ${p.prop}`).toBe(state === 'active' || state === 'occupied');
           }
         }
       }
